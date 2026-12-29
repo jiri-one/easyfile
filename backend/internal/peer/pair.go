@@ -57,6 +57,14 @@ type Welcome struct {
 	Token string `json:"token"`
 }
 
+func ValidKey(machine string) bool {
+	if len(machine) != 52 {
+		return false
+	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(machine))
+	return err == nil && len(raw) == 32 && key([32]byte(raw)) == machine
+}
+
 func (id *Identity) Accept(p Join) (string, api.Device, error) {
 	id.mu.Lock()
 	defer id.mu.Unlock()
@@ -71,8 +79,7 @@ func (id *Identity) Accept(p Join) (string, api.Device, error) {
 		}
 		return "", api.Device{}, errCode
 	}
-	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(p.Machine))
-	if err != nil || len(raw) != 32 || key([32]byte(raw)) != p.Machine {
+	if !ValidKey(p.Machine) {
 		return "", api.Device{}, &files.Error{Code: files.Invalid}
 	}
 	d := api.Device{ID: p.Machine, Name: p.Name, Paired: now, Seen: now}
@@ -85,10 +92,13 @@ func (id *Identity) Accept(p Join) (string, api.Device, error) {
 		return old.ID == d.ID
 	})
 	next.Devices = append(next.Devices, d)
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
+		return g.Subject == d.ID
+	})
 	if err := id.save(next); err != nil {
 		return "", api.Device{}, err
 	}
-	id.stop(sessionID{device: d.ID})
+	id.stopDevice(d.ID)
 	id.pairing = api.Pairing{}
 	return token, d, nil
 }

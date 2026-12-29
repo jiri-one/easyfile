@@ -189,7 +189,7 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 	}
 	for i, d := range id.state.Devices {
 		if d.ID == a.Subject {
-			if a.ID == "" && (a.Paired != d.Paired || a.IssuedAt.Unix() != time.Unix(0, d.Paired).Unix()) {
+			if a.ID == "" && a.Paired != d.Paired {
 				return nil, denied
 			}
 			if time.Since(time.Unix(0, d.Seen)) >= time.Minute {

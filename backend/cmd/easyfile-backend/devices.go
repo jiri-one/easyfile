@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -17,6 +16,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
 
 func pair(args []string) error {
@@ -61,7 +61,10 @@ func forget(args []string) error {
 	if len(rest) == 0 {
 		return ask(socket, "DELETE", "devices", nil)
 	}
-	return ask(socket, "DELETE", "devices/"+url.PathEscape(rest[0]), nil)
+	if !peer.ValidKey(rest[0]) {
+		return errors.New("invalid device id, see easyfile-backend devices")
+	}
+	return ask(socket, "DELETE", "devices/"+rest[0], nil)
 }
 
 func parse(command string, args []string, want int) (socket string, rest []string, err error) {

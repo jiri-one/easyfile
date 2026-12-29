@@ -294,3 +294,43 @@ func TestRevocationSurvivesFailedSaveAndRetry(t *testing.T) {
 		check(load(t, dir))
 	}
 }
+
+func TestPairingAgainRevokesOnlyThisDevicesTickets(t *testing.T) {
+	dir := t.TempDir()
+	id := load(t, dir)
+	first, other := otherKey(t), otherKey(t)
+	pair := func(machine string) {
+		t.Helper()
+		_, _, err := id.Accept(Join{Name: "pc", Machine: machine, Code: id.Begin(nil).Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	issue := func(machine string) api.Ticket {
+		t.Helper()
+		ticket, err := id.Issue(machine, api.TicketRequest{Paths: []string{"/shared"}, Rights: api.Read})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ticket
+	}
+	pair(first)
+	pair(other)
+	old, keep := issue(first), issue(other)
+	access, err := id.Authorize(old.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair(first)
+	if access.Context.Err() == nil {
+		t.Fatal("old session still open")
+	}
+	for _, machine := range []*Identity{id, load(t, dir)} {
+		if _, err := machine.Authorize(old.Token); err == nil {
+			t.Fatal("old grant still valid")
+		}
+		if _, err := machine.Authorize(keep.Token); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
