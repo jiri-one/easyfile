@@ -163,6 +163,15 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if r.URL.Query().Get("parents") == "1" {
+		ids, err := sourceParents(place, req.Paths)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, ids)
+		return
+	}
 	out := make([]api.StatResult, len(req.Paths))
 	var paths []string
 	var positions []int
