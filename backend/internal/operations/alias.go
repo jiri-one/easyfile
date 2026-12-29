@@ -85,13 +85,14 @@ func (p *plan) probeFolders(t *item, pair folderPair) (err error) {
 	} else {
 		marker := join(pair.target, name)
 		err = p.dest.Mkdir(ctx, marker, 0700)
-		if err != nil && files.CodeOf(err) != files.Offline {
-			// A crash can leave this job's marker in the target.
-			d, e := p.dest.Stat(ctx, marker)
-			if e != nil || d.Entry.Kind != files.Dir {
-				return err
+		if err != nil {
+			// A crash or lost reply can leave this job's marker in the target.
+			if d, e := p.dest.Stat(ctx, marker); e == nil {
+				if d.Entry.Kind != files.Dir {
+					return err
+				}
+				err = nil
 			}
-			err = nil
 		}
 		remove = func(c context.Context) error { return p.dest.Remove(c, marker) }
 	}

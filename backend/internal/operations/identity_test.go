@@ -152,7 +152,7 @@ func TestLostMarkerReplyStillCleansUp(t *testing.T) {
 	spec.Dest.FS = "other"
 	p := &plan{ctx: t.Context(), spec: spec, dest: lostProbe{&local.FS{}}}
 	err := p.distinct(&item{entry: files.Entry{Kind: files.Dir}, paths: &paths{place: &local.FS{}, source: spec.Sources[0], target: dir}})
-	if files.CodeOf(err) != files.Offline {
+	if files.CodeOf(err) != files.Invalid {
 		t.Fatal(err)
 	}
 	list, err := os.ReadDir(dir)
