@@ -264,12 +264,14 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	}
 	defer active.unlock()
 	defer func() {
-		if tmp == "" || !created || sameOutput(out, tmp) != nil {
+		if tmp == "" || sameOutput(out, tmp) != nil {
 			return
 		}
-		if options.Part == "" {
-			os.Remove(tmp)
-		} else if info, err := out.Stat(); err == nil && info.Size() == 0 {
+		info, err := out.Stat()
+		empty := err == nil && info.Size() == 0
+		// The next flush no longer sees this file, so it could not report a write lost below.
+		lost := options.Part != "" && onStackedDisk(out) && active.sync(true) != nil
+		if lost || created && (empty || options.Part == "") {
 			os.Remove(tmp)
 		}
 	}()

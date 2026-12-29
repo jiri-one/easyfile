@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -128,6 +130,26 @@ func TestLostWriteBehindFUSE(t *testing.T) {
 	}
 	if err := finish(); !errors.Is(err, syscall.EIO) {
 		t.Error("the writer missed the failure:", err)
+	}
+}
+
+func TestInterruptedPartBehindFUSE(t *testing.T) {
+	_, above := mountLate(t)
+	disk, err := new(FS).OpenDisk(t.Context(), above)
+	must(t, err)
+	defer disk.Close()
+	for name, kept := range map[string]int64{"/film": 1 << 20, "/lost film": 0} {
+		half := io.MultiReader(bytes.NewReader(make([]byte, 1<<20)), iotest.ErrReader(syscall.ECONNRESET))
+		err := new(FS).Put(t.Context(), above+name, half, files.PutOptions{Size: 2 << 20, Part: "abc"})
+		if !errors.Is(err, syscall.ECONNRESET) {
+			t.Fatal(err)
+		}
+		must(t, disk.Flush(t.Context()))
+		size, err := new(FS).Partial(t.Context(), above+name, "abc")
+		must(t, err)
+		if size != kept {
+			t.Errorf("%s: the next attempt goes on from %d, not %d", name, size, kept)
+		}
 	}
 }
 
