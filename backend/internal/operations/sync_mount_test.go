@@ -22,7 +22,7 @@ type diskProgress struct {
 	step  func(int64)
 }
 
-func (r *diskProgress) Advance(_ string, _, n int64) {
+func (r *diskProgress) Advance(_ string, n int64) {
 	r.bytes += n
 	if r.step != nil && n > 0 {
 		r.step(r.bytes)

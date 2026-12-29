@@ -222,6 +222,6 @@ func (p *plan) smallResult(t *item, r *remote.BatchResult) error {
 	} else if t.parent.existing != nil {
 		t.stamps().output = r.ETag
 	}
-	p.control.Advance(t.entry.Name, 0, t.size())
+	p.control.Advance(t.entry.Name, t.size())
 	return nil
 }

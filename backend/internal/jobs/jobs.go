@@ -56,18 +56,17 @@ type record struct {
 
 type task struct {
 	record
-	manager   *Manager
-	volatile  bool
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wake      chan struct{}
-	paused    chan struct{}
-	pause     api.JobState
-	lastEvent time.Time
-	lastBytes int64
-	waiters   int
-	waiting   *api.Error
-	stored    api.JobState
+	manager  *Manager
+	volatile bool
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wake     chan struct{}
+	paused   chan struct{}
+	pause    api.JobState
+	speed    meter
+	waiters  int
+	waiting  *api.Error
+	stored   api.JobState
 }
 
 var (
@@ -151,8 +150,7 @@ func (t *task) launch() {
 	t.ctx, t.cancel = context.WithCancel(t.manager.ctx)
 	t.wake = make(chan struct{})
 	t.paused = make(chan struct{}, 1)
-	t.lastEvent = time.Now()
-	t.lastBytes = 0
+	t.speed.reset()
 	t.emit()
 	if t.Remote != nil {
 		go t.follow(t.ctx, *t.Remote, cmp.Or(t.Request, t.Job.ID), t.Spec)
@@ -481,6 +479,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 		}
 	}
 	t.pause = pause
+	t.speed.reset()
 	close(t.wake)
 	t.wake = make(chan struct{})
 	t.emit()

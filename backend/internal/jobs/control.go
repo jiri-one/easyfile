@@ -70,7 +70,7 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 	if err := t.persist(next); err != nil {
 		return api.Answer{}, err
 	}
-	t.lastEvent = time.Now()
+	t.speed.reset()
 	t.emit()
 	if err := t.waitForUser(); err != nil {
 		return api.Answer{}, err
@@ -97,7 +97,11 @@ func (t *task) Grow(count, bytes int64) {
 	t.Job.Bytes.Total += bytes
 }
 
-func (t *task) Advance(name string, count, bytes int64) {
+func (t *task) Advance(name string, bytes int64) { t.progress(name, 0, bytes, bytes) }
+
+func (t *task) Count(name string, items, bytes int64) { t.progress(name, items, bytes, 0) }
+
+func (t *task) progress(name string, items, bytes, moved int64) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
 	if t.waitForUser() != nil {
@@ -106,17 +110,15 @@ func (t *task) Advance(name string, count, bytes int64) {
 	if t.stored == api.Waiting && t.Job.State == api.Running {
 		t.saveState()
 	}
-	t.Job.Current = path.Base(name)
-	t.Job.Files.Done += count
-	t.Job.Bytes.Done += bytes
-	elapsed := time.Since(t.lastEvent)
-	if elapsed < time.Second/4 {
-		return
+	if name != "" {
+		t.Job.Current = path.Base(name)
 	}
-	t.Job.Speed = max(0, int64(float64(t.Job.Bytes.Done-t.lastBytes)/elapsed.Seconds()))
-	t.lastEvent = time.Now()
-	t.lastBytes = t.Job.Bytes.Done
-	t.emit()
+	t.Job.Files.Done += items
+	t.Job.Bytes.Done += bytes
+	if speed, due := t.speed.add(moved); due {
+		t.Job.Speed = speed
+		t.emit()
+	}
 }
 
 func (t *task) confirm(point operations.Checkpoint) error {
@@ -160,6 +162,7 @@ func (t *task) flushing(active bool) {
 	if t.ctx.Err() == nil {
 		t.Job.Flushing = active
 		t.Job.Speed = 0
+		t.speed.reset()
 		t.emit()
 	}
 }
@@ -233,6 +236,7 @@ func (t *task) Wait(err error, delay time.Duration) error {
 	t.waiters--
 	if t.waiters == 0 {
 		t.waiting = nil
+		t.speed.reset()
 		if t.Job.State == api.Paused {
 			t.pause = api.Running
 		} else {

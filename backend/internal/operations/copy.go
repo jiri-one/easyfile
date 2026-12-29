@@ -174,7 +174,7 @@ func (p *plan) copyFile(task *item) (err error) {
 	}
 	sent := options.Offset
 	if sent != 0 {
-		p.control.Advance(task.entry.Name, 0, sent)
+		p.control.Count(task.entry.Name, 0, sent)
 	}
 	advance := func(n int64) error {
 		if err := p.control.Check(); err != nil {
@@ -183,7 +183,7 @@ func (p *plan) copyFile(task *item) (err error) {
 		if err := p.ctx.Err(); err != nil {
 			return err
 		}
-		p.control.Advance(task.entry.Name, 0, n)
+		p.control.Advance(task.entry.Name, n)
 		sent += n
 		if inflight != nil {
 			inflight.written.Store(sent)
@@ -199,7 +199,7 @@ func (p *plan) copyFile(task *item) (err error) {
 		err = p.stream(task, options, advance)
 	}
 	if err != nil {
-		p.control.Advance(task.entry.Name, 0, -sent)
+		p.control.Count(task.entry.Name, 0, -sent)
 	}
 	return err
 }

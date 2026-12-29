@@ -78,7 +78,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 			}
 			control.Problem(Failure{Location: step.Location}, err)
 		} else {
-			control.Advance(step.Location.Path, 1, 0)
+			control.Count(step.Location.Path, 1, 0)
 		}
 	}
 	return ctx.Err()
@@ -92,7 +92,8 @@ func (c reverseControl) Plan(_, _ int64, conflicts Conflicts) (api.Answer, error
 	}
 	return api.Answer{}, nil
 }
-func (c reverseControl) Advance(string, int64, int64) {}
+func (c reverseControl) Advance(string, int64)      {}
+func (c reverseControl) Count(string, int64, int64) {}
 
 func (p *plan) verifyUndo(steps []Step) []Step {
 	valid := steps[:0]

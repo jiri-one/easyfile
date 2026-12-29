@@ -195,6 +195,6 @@ func (p *plan) stored(task *item) (bool, error) {
 	}
 	task.existing = &d
 	task.resumed = true
-	p.control.Advance(task.entry.Name, 0, task.size())
+	p.control.Count(task.entry.Name, 0, task.size())
 	return true, nil
 }

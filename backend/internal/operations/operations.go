@@ -21,7 +21,9 @@ type Control interface {
 	Plan(int64, int64, Conflicts) (api.Answer, error)
 	RememberNames(map[string]string) error
 	Grow(count, bytes int64)
-	Advance(name string, count, bytes int64)
+	Advance(name string, bytes int64)
+	// Count settles items and bytes for which no data moved now.
+	Count(name string, items, bytes int64)
 	Problem(Failure, error)
 	Wait(error, time.Duration) error
 }

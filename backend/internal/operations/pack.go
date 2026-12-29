@@ -263,7 +263,7 @@ func (p *plan) writeArchive(output io.Writer, name string) (remaining []*item, e
 			err = closeErr
 		}
 		if err != nil {
-			p.control.Advance("", -count, -size)
+			p.control.Count("", -count, -size)
 		}
 	}()
 	for i, task := range p.items {
@@ -280,9 +280,9 @@ func (p *plan) writeArchive(output io.Writer, name string) (remaining []*item, e
 		}
 		if task.skip {
 			size += task.size()
-			p.control.Advance(task.entry.Name, 0, task.size())
+			p.control.Count(task.entry.Name, 0, task.size())
 		}
-		p.control.Advance(task.entry.Name, 1, 0)
+		p.control.Count(task.entry.Name, 1, 0)
 		count++
 	}
 	return nil, nil
@@ -292,7 +292,7 @@ func (p *plan) writeArchive(output io.Writer, name string) (remaining []*item, e
 func (p *plan) checkReads(remaining []*item) error {
 	buffer := make([]byte, 128<<10)
 	var size int64
-	defer func() { p.control.Advance("", 0, -size) }()
+	defer func() { p.control.Count("", 0, -size) }()
 	for _, task := range remaining {
 		if task.skip || task.entry.Kind != files.File {
 			continue
@@ -346,7 +346,7 @@ func (p *plan) packMember(archive *archiveWriter, task *item, buffer []byte) (in
 			return sent, err
 		}
 		sent += int64(len(block))
-		p.control.Advance(task.entry.Name, 0, int64(len(block)))
+		p.control.Advance(task.entry.Name, int64(len(block)))
 	}
 	if err == nil {
 		err = p.unchanged(task)

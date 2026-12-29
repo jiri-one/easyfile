@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ type testRun struct {
 	disk   *local.FS
 	other  files.FS
 	answer api.Answer
+	moved  atomic.Int64
 	errors []error
 }
 
@@ -34,7 +36,8 @@ func (r *testRun) Plan(int64, int64, Conflicts) (api.Answer, error) { return r.a
 func (r *testRun) RememberNames(map[string]string) error            { return nil }
 func (r *testRun) Grow(int64, int64)                                {}
 func (r *testRun) Check() error                                     { return nil }
-func (r *testRun) Advance(string, int64, int64)                     {}
+func (r *testRun) Advance(_ string, n int64)                        { r.moved.Add(n) }
+func (r *testRun) Count(string, int64, int64)                       {}
 func (r *testRun) Problem(_ Failure, err error)                     { r.errors = append(r.errors, err) }
 func (r *testRun) Wait(err error, d time.Duration) error            { return err }
 
@@ -91,7 +94,7 @@ type watchedRun struct {
 	advance func()
 }
 
-func (r watchedRun) Advance(string, int64, int64) { r.advance() }
+func (r watchedRun) Advance(string, int64) { r.advance() }
 
 func TestPrivateFolderStaysPrivateDuringCopy(t *testing.T) {
 	src, dest := t.TempDir()+"/private", t.TempDir()

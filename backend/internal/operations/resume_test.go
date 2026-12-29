@@ -160,8 +160,8 @@ func TestResumeCountsOnlyRemainingSpace(t *testing.T) {
 	must(t, err)
 	got, err := os.ReadFile(dst + "/data")
 	must(t, err)
-	if !bytes.Equal(got, body) {
-		t.Fatal("resumed contents differ")
+	if !bytes.Equal(got, body) || run.moved.Load() != 1<<20-1234 {
+		t.Fatal("resumed contents differ", run.moved.Load())
 	}
 }
 

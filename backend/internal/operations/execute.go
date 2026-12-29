@@ -291,13 +291,13 @@ func (p *plan) schedule(pending chan<- []*item, cancel context.CancelCauseFunc) 
 		if current.skip || current.parent != nil && current.parent.skip {
 			current.skip = true
 			p.recordWrite(current, nil)
-			p.control.Advance(current.entry.Name, 1, current.size())
+			p.control.Count(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.resumed || current.renamed {
 			current.complete = true
 			p.recordWrite(current, nil)
-			p.control.Advance(current.entry.Name, 1, current.size())
+			p.control.Count(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.entry.Kind == files.Dir && p.spec.Kind != api.Trash {
@@ -382,7 +382,7 @@ func (p *plan) file(task *item, result *remote.BatchResult) error {
 	if p.dest == nil {
 		removed = task.size()
 	}
-	p.control.Advance(task.entry.Name, 1, removed)
+	p.control.Count(task.entry.Name, 1, removed)
 	return nil
 }
 
@@ -415,7 +415,7 @@ func (p *plan) apply(task *item) error {
 		}
 		if moved, err := p.rename(task); moved || err != nil {
 			if moved {
-				p.control.Advance(task.entry.Name, 0, task.size())
+				p.control.Count(task.entry.Name, 0, task.size())
 			}
 			return err
 		}
@@ -509,7 +509,7 @@ func (p *plan) finishedDirectory(t *item, err error) {
 		p.problem(t, err, false)
 	}
 	t.complete = !t.incomplete
-	p.control.Advance(t.entry.Name, 1, 0)
+	p.control.Count(t.entry.Name, 1, 0)
 }
 
 func (p *plan) originals(pending chan<- []*item) {

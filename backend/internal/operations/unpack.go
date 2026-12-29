@@ -106,7 +106,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 		}
 		if task.skip {
 			x.recordWrite(task, nil)
-			control.Advance(task.target(), 1, task.size())
+			control.Count(task.target(), 1, task.size())
 			continue
 		}
 		if task.entry.Kind != files.Dir {
@@ -116,7 +116,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			x.problem(task, err, true)
 			task.skip = true
 		}
-		control.Advance(task.target(), 1, 0)
+		control.Count(task.target(), 1, 0)
 	}
 	if err := archive.walk(false, x.extract); err != nil {
 		if cause := context.Cause(ctx); cause != nil {
@@ -278,7 +278,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		x.problem(task, files.Wrap(task.target(), err), false)
 	} else {
 		task.complete = true
-		x.control.Advance(task.target(), 1, 0)
+		x.control.Count(task.target(), 1, 0)
 	}
 	x.recordWrite(task, err)
 	return nil
@@ -304,6 +304,6 @@ func (r *memberReader) Read(buf []byte) (int, error) {
 		return 0, err
 	}
 	n, err := r.input.Read(buf)
-	r.control.Advance(r.name, 0, int64(n))
+	r.control.Advance(r.name, int64(n))
 	return n, err
 }
