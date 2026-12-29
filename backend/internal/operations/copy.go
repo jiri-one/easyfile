@@ -46,13 +46,14 @@ func (p *plan) writeLink(task *item) error {
 	return nil
 }
 
-func partID(task *item) string {
+func (p *plan) partID(task *item) string {
 	source := task.source
 	id := orLocal(source.FS)
 	if source.Peer != nil {
 		id = source.Peer.Key
 	}
-	key := fmt.Sprintf("%s\x00%s\x00%d:%d", id, source.Path, task.entry.Size, task.entry.Modified)
+	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d:%d",
+		p.options.JobID, id, source.Path, task.entry.Size, task.entry.Modified)
 	hash := sha256.Sum256([]byte(key))
 	return fmt.Sprintf("%x", hash[:16])
 }
@@ -65,7 +66,7 @@ func (p *plan) copyFile(task *item) error {
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place.(*local.FS)
 	if !localDest || !localSource || options.Size >= 1<<20 {
-		options.Part = partID(task)
+		options.Part = p.partID(task)
 		offset, err := p.dest.Partial(p.ctx, task.target, options.Part)
 		if err != nil {
 			return err

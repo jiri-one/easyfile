@@ -25,6 +25,7 @@ type Control interface {
 }
 
 type Options struct {
+	JobID    string
 	Original map[string]api.Resolution
 	Resume   bool
 	Retry    []api.Location

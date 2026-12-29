@@ -33,7 +33,11 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 					continue
 				}
 				task.complete = true
-				p.control.Advance(task.source.Path, 1, 0)
+				var removed int64
+				if p.dest == nil {
+					removed = task.size()
+				}
+				p.control.Advance(task.source.Path, 1, removed)
 			}
 		})
 	}

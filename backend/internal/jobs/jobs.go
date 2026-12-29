@@ -139,7 +139,9 @@ func (t *task) run(resume bool) {
 	if t.Undo != nil {
 		err = operations.Reverse(t.ctx, m.resolver, *t.Undo, t)
 	} else {
-		options := operations.Options{Resume: resume, Retry: t.Retry, Original: t.Original}
+		options := operations.Options{
+			JobID: t.Job.ID, Resume: resume, Retry: t.Retry, Original: t.Original,
+		}
 		undo, err = operations.Run(t.ctx, m.resolver, t.Spec, t, options)
 	}
 	m.mu.Lock()

@@ -212,3 +212,17 @@ func TestRestartKeepsSkippedSource(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovalProgress(t *testing.T) {
+	dir := t.TempDir()
+	m := manager(t, dir)
+	for _, kind := range []api.JobKind{api.Delete, api.Trash} {
+		check(t, os.WriteFile(dir+"/gone", []byte("data"), 0600))
+		job, err := m.Start("", api.JobSpec{Kind: kind, Sources: []api.Location{{Path: dir + "/gone"}}})
+		check(t, err)
+		finished := wait(t, m, job.ID, api.Done)
+		if finished.ErrorCount != 0 || finished.Bytes != (api.Progress{Done: 4, Total: 4}) {
+			t.Fatal(finished)
+		}
+	}
+}
