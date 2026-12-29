@@ -226,11 +226,10 @@ class _TargetState extends State<_Target> {
     final title = operation(t, widget.kind);
     final touch = usesTouch(context);
     final dest = _destination;
-    final machine = dest == null
-        ? null
-        : dest.isLocal
-        ? t.opLocal
-        : _backend.machine(dest.fs);
+    final place = dest == null
+        ? '—'
+        : '${dest.isLocal ? t.opLocal : _backend.machine(dest.fs)}: '
+              '${folderName(t, dest)}';
     return FileDialog(
       title: title,
       width: 760,
@@ -246,7 +245,7 @@ class _TargetState extends State<_Target> {
             selection(context, widget.files),
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          Text('${t.jobTo}  ${machine ?? '—'}'),
+          Text('${t.jobTo}  $place'),
           Row(
             children: [
               Expanded(

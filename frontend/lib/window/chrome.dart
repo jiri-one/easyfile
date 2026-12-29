@@ -249,7 +249,7 @@ class FunctionBar extends StatelessWidget {
                   ),
                   onPressed: action(cmd),
                   child: phone
-                      ? Icon(cmd.icon, size: 26)
+                      ? Icon(cmd.icon, size: 26, semanticLabel: cmd.label(t))
                       : FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(

@@ -225,8 +225,9 @@ void main() {
     expect(find.text('emulated'), findsNothing);
     await tester.longPress(find.text('notes.txt'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.file_copy_outlined));
+    await tester.tap(find.bySemanticsLabel('Copy'));
     await tester.pumpAndSettle();
+    expect(find.text('To  This machine: Storage'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
     await press(tester, LogicalKeyboardKey.enter);
     expect(s.client.lastJob?.dest, storage);

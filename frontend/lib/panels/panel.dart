@@ -234,6 +234,7 @@ class PanelView extends StatelessWidget {
           style: TextButton.styleFrom(padding: EdgeInsets.zero),
           child: Text(
             command == Command.parent ? '..' : '/',
+            semanticsLabel: command.label(t),
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
