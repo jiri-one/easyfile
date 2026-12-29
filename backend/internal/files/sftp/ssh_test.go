@@ -14,7 +14,9 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -116,6 +118,10 @@ func TestSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	if err := f.Put(ctx, dir+"/bad", iotest.ErrReader(&files.Error{Code: files.Internal, Err: syscall.EIO}), files.PutOptions{Size: 1}); files.CodeOf(err) != files.Internal || !errors.Is(err, syscall.EIO) {
+		t.Fatal("source error", err)
+	}
+
 	p := dir + "/data"
 	o := files.PutOptions{Size: 6, Part: "x"}
 	if err = f.Put(ctx, p, strings.NewReader("abc"), o); err == nil {

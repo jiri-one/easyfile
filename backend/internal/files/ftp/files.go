@@ -389,7 +389,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 		} else {
 			defer c.Delete(tmp)
 		}
-		if err := c.StorFrom(tmp, r, uint64(o.Offset)); err != nil {
+		if err := c.StorFrom(tmp, remote.UploadReader{Reader: r}, uint64(o.Offset)); err != nil {
 			return err
 		}
 		if err := ctx.Err(); err != nil {

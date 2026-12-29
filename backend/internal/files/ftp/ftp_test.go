@@ -18,7 +18,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -171,6 +173,10 @@ func TestFTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
+	if err := f.Put(ctx, "/bad", iotest.ErrReader(&files.Error{Code: files.Internal, Err: syscall.EIO}), files.PutOptions{Size: 1}); files.CodeOf(err) != files.Internal || !errors.Is(err, syscall.EIO) {
+		t.Fatal("source error", err)
+	}
+
 	o := files.PutOptions{Part: "part", Size: 6}
 	if err = f.Put(ctx, "/data", strings.NewReader("abc"), o); err == nil {
 		t.Fatal("short write")

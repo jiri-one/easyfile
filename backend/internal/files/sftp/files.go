@@ -50,6 +50,9 @@ func wrap(p string, err error) error {
 	if err == nil {
 		return nil
 	}
+	if coded, ok := errors.AsType[*files.Error](err); ok {
+		return coded
+	}
 	if e, ok := errors.AsType[*sftp.StatusError](err); ok {
 		switch e.FxCode() {
 		case sftp.ErrSSHFxNoConnection, sftp.ErrSSHFxConnectionLost:
@@ -300,7 +303,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	}
 	var n int64
 	if err == nil {
-		n, err = upload(ctx, out, r, o.Size-o.Offset)
+		n, err = upload(ctx, out, remote.UploadReader{Reader: r}, o.Size-o.Offset)
 	}
 	if err == nil && o.Size >= 0 && n+o.Offset != o.Size {
 		err = io.ErrUnexpectedEOF

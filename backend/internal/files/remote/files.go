@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -87,17 +88,65 @@ func (c *Client) Stats(ctx context.Context, paths []string) ([]files.StatResult,
 	return out, nil
 }
 
+type interruption struct {
+	offset   int64
+	at       time.Time
+	attempts int
+}
+
 type stream struct {
 	io.ReadCloser
-	ctx context.Context
+	ctx    context.Context
+	client *Client
+	path   string
+	offset int64
+	err    error
 }
 
 func (r *stream) Read(p []byte) (int, error) {
-	n, err := r.ReadCloser.Read(p)
-	if err != nil && err != io.EOF {
-		return n, offline(r.ctx, err)
+	if r.err != nil {
+		return 0, r.err
 	}
-	return n, err
+	n, err := r.ReadCloser.Read(p)
+	r.offset += int64(n)
+	if err == nil {
+		return n, nil
+	}
+	switch {
+	case err == io.EOF:
+		r.client.cutsMu.Lock()
+		delete(r.client.cuts, r.path)
+		r.client.cutsMu.Unlock()
+		r.err = err
+	case r.ctx.Err() == nil && r.repeatedCut():
+		r.err = &files.Error{Code: files.Internal, Path: r.path,
+			Err: fmt.Errorf("read stopped three times at byte %d: %w", r.offset, err)}
+	default:
+		r.err = offline(r.ctx, err)
+	}
+	return n, r.err
+}
+
+// Each new stream already received a successful reply from the machine.
+func (r *stream) repeatedCut() bool {
+	c := r.client
+	c.cutsMu.Lock()
+	defer c.cutsMu.Unlock()
+	cut := c.cuts[r.path]
+	if cut.offset != r.offset || time.Since(cut.at) > 2*time.Minute {
+		cut = interruption{offset: r.offset}
+	}
+	cut.attempts++
+	if cut.attempts >= 3 {
+		delete(c.cuts, r.path)
+		return true
+	}
+	if c.cuts == nil || len(c.cuts) >= 256 {
+		c.cuts = make(map[string]interruption)
+	}
+	cut.at = time.Now()
+	c.cuts[r.path] = cut
+	return false
 }
 
 const SnapshotLimit = 1<<20 - 1
@@ -114,7 +163,7 @@ func (c *Client) OpenSnapshot(ctx context.Context, p string, e files.Entry) (io.
 		resp.Body.Close()
 		return nil, &files.Error{Code: files.Invalid, Path: p, Err: errors.New("file changed after scan")}
 	}
-	return &stream{resp.Body, ctx}, nil
+	return &stream{ReadCloser: resp.Body, ctx: ctx, client: c, path: p}, nil
 }
 
 func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
@@ -131,7 +180,17 @@ func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCl
 		resp.Body.Close()
 		return nil, &files.Error{Code: files.Invalid, Path: path, Err: errors.New("source range changed")}
 	}
-	return &stream{resp.Body, ctx}, nil
+	return &stream{ReadCloser: resp.Body, ctx: ctx, client: c, path: path, offset: offset}, nil
+}
+
+type UploadReader struct{ io.Reader }
+
+func (r UploadReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = files.Wrap("", err)
+	}
+	return n, err
 }
 
 func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutOptions) error {
@@ -158,7 +217,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 	if o.Modified != nil {
 		q.Set("modified", number(*o.Modified))
 	}
-	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(r), 0, "")
+	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(UploadReader{r}), 0, "")
 	if err != nil {
 		return err
 	}

@@ -301,6 +301,9 @@ func wrap(p string, err error) error {
 	if err == nil {
 		return nil
 	}
+	if coded, ok := errors.AsType[*files.Error](err); ok {
+		return coded
+	}
 	if e, ok := errors.AsType[*textproto.Error](err); ok {
 		code := files.Denied
 		switch e.Code {

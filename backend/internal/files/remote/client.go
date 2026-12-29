@@ -28,6 +28,8 @@ type Client struct {
 	observe   func(error)
 	mu        sync.Mutex
 	retry     time.Time
+	cutsMu    sync.Mutex
+	cuts      map[string]interruption
 }
 
 func New(target api.Peer) *Client {

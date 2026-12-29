@@ -2,12 +2,15 @@ package remote
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -202,5 +205,32 @@ func TestSmallReplyLimit(t *testing.T) {
 	})
 	if _, err := c.Space(t.Context(), "/"); files.CodeOf(err) != files.Invalid {
 		t.Fatal(err)
+	}
+}
+
+func TestBadSource(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) })
+	bad := iotest.ErrReader(syscall.EIO)
+	err := c.Put(t.Context(), "/bad", bad, files.PutOptions{Size: 1})
+	if files.CodeOf(err) != files.Internal || !errors.Is(err, syscall.EIO) {
+		t.Fatal(err)
+	}
+}
+
+func TestRepeatedInterruptions(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		fmt.Fprint(w, "12345")
+	})
+	for i, want := range []files.Code{files.Offline, files.Offline, files.Internal, files.Offline} {
+		f, err := c.Open(t.Context(), "/file", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.Copy(io.Discard, f)
+		f.Close()
+		if files.CodeOf(err) != want {
+			t.Fatal(i, err)
+		}
 	}
 }
