@@ -36,7 +36,7 @@ func New(target api.Peer) *Client {
 	return &Client{target: target, transport: &http.Transport{
 		DialContext: dial, TLSClientConfig: peer.ClientTLS(target.Key),
 		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 25 * time.Second,
-		MaxIdleConnsPerHost: 12, ResponseHeaderTimeout: Timeout, ExpectContinueTimeout: time.Second,
+		MaxIdleConnsPerHost: 12, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
 	}}
 }
@@ -81,7 +81,13 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+number(offset)+"-")
 	}
-	resp, err := c.transport.RoundTrip(req)
+	var resp *http.Response
+	switch endpoint {
+	case "list", "stats", "size", "space", "sync", "trash":
+		resp, err = c.waitForHeaders(req, Timeout/2)
+	default:
+		resp, err = c.transport.RoundTrip(req)
+	}
 	if err != nil {
 		err = offline(ctx, err)
 		if c.observe != nil && ctx.Err() == nil {

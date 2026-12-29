@@ -2,8 +2,12 @@ package remote
 
 import (
 	"context"
+	"crypto/tls"
 	"net"
+	"net/http"
+	"net/http/httptrace"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -62,4 +66,38 @@ func dial(ctx context.Context, network, address string) (net.Conn, error) {
 	conn := Bound(raw)
 	conn.Active()
 	return conn, nil
+}
+
+// A disk can take longer than the connection timeout to list or flush.
+func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	var conn atomic.Pointer[Conn]
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		if secure, ok := info.Conn.(*tls.Conn); ok {
+			bounded, _ := secure.NetConn().(*Conn)
+			conn.Store(bounded)
+		}
+	}}
+	timer := time.AfterFunc(interval, func() {
+		for ctx.Err() == nil {
+			// Even a ticket can request an empty batch without touching any files.
+			probe, stop := context.WithTimeout(ctx, 5*time.Second)
+			_, err := c.Stats(probe, []string{})
+			stop()
+			if err != nil || ctx.Err() != nil {
+				return
+			}
+			if active := conn.Load(); active != nil {
+				active.progress()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(interval):
+			}
+		}
+	})
+	defer timer.Stop()
+	return c.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
 }

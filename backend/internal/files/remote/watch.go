@@ -25,6 +25,7 @@ func (c *Client) Watch(ctx context.Context, p string, changed func()) error {
 
 func (c *Client) watch(ctx context.Context, p string, changed func()) {
 	tr := c.transport.Clone()
+	tr.ResponseHeaderTimeout = Timeout
 	tr.DialContext = c.dial((&net.Dialer{Timeout: 5 * time.Second}).DialContext)
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error {
