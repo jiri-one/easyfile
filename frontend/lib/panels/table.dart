@@ -38,7 +38,7 @@ class _FileTableState extends State<FileTable> {
   double _height = 0;
   double _viewport = 0;
   DateTime? _lastTap;
-  int? _lastIndex;
+  Key? _lastRow;
   List<double>? _widths;
 
   @override
@@ -68,17 +68,19 @@ class _FileTableState extends State<FileTable> {
     }
   }
 
-  void _tap(int i, PointerDeviceKind? kind) {
+  Key _rowKey(int i) => ValueKey((panel.folder, panel.item(i)?.id));
+
+  void _tap(int i, Key key, PointerDeviceKind? kind) {
     final keyboard = HardwareKeyboard.instance;
     final touch =
         kind == PointerDeviceKind.touch || kind == PointerDeviceKind.stylus;
     final stamp = DateTime.now();
     final doubleTap =
-        i == _lastIndex &&
+        key == _lastRow &&
         _lastTap != null &&
         stamp.difference(_lastTap!) < kDoubleTapTimeout;
-    final again = touch && i == panel.cursor && _lastIndex == i;
-    _lastIndex = i;
+    final again = touch && i == panel.cursor && _lastRow == key;
+    _lastRow = key;
     _lastTap = stamp;
     panel.move(i, range: keyboard.isShiftPressed);
     if (keyboard.isShiftPressed) return;
@@ -87,7 +89,7 @@ class _FileTableState extends State<FileTable> {
       panel.toggle();
       _lastTap = null;
     } else if (isPhone(context) || again || doubleTap) {
-      _lastIndex = null;
+      _lastRow = null;
       widget.run(Command.open);
     }
   }
@@ -200,19 +202,28 @@ class _FileTableState extends State<FileTable> {
               _cell(date, widths[3], fit: true),
             ],
           );
+    final key = _rowKey(i);
+    bool current() =>
+        mounted && widget.tabs.panel == panel && key == _rowKey(i);
     return GestureDetector(
+      key: key,
       behavior: HitTestBehavior.opaque,
-      onTapUp: (event) => _tap(i, event.kind),
+      onTapUp: (event) {
+        if (current()) _tap(i, key, event.kind);
+      },
       onLongPress: () {
+        if (!current()) return;
         panel.move(i);
         panel.toggle();
       },
       onSecondaryTapUp: (_) {
+        if (!current()) return;
         panel.move(i);
         if (!selected && panel.selected.isNotEmpty) panel.select(false);
         widget.run(Command.fileMenu);
       },
       onTertiaryTapUp: (_) {
+        if (!current()) return;
         if (row == null || row.entry.isFolder) {
           widget.tabs.add(
             row == null

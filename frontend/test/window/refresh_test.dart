@@ -1,6 +1,7 @@
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/ui/ui.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,42 @@ import 'screen.dart';
 
 void main() {
   const home = Location('/home');
+
+  testWidgets('a tap cannot finish on a replacement row', (tester) async {
+    final s = Screen();
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester, size: const Size(360, 800));
+    final point = tester.getCenter(find.text('alpha.txt'));
+    final touch = await tester.startGesture(
+      point,
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump();
+    s.client.entries = [file('bravo.txt')];
+    s.backend.refresh(home);
+    await tester.pumpAndSettle();
+    await touch.up();
+    await tester.pumpAndSettle();
+    expect(s.host.opened, isNull);
+    await tester.tap(find.text('bravo.txt'));
+    await tester.pumpAndSettle();
+    expect(s.host.opened, [home.child('bravo.txt')]);
+  });
+
+  testWidgets('two clicks on different files cannot form a double click', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    await tester.tap(find.text('alpha').first);
+    s.client.entries = [file('bravo.txt')];
+    s.backend.refresh(home);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('bravo').first);
+    await tester.pumpAndSettle();
+    expect(s.host.opened, isNull);
+  });
 
   testWidgets('a file menu cannot trash the next file after a refresh', (
     tester,
