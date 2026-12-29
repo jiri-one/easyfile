@@ -328,7 +328,7 @@ class _JobView extends StatelessWidget {
                 ),
               if (_needsAttention(job) || state == JobState.cancelled)
                 FileButton(
-                  t.dialogRetry,
+                  state == JobState.done ? t.dialogRetry : t.jobResume,
                   () => _act(context, () => client.retry(id)),
                 ),
               FileButton(

@@ -459,10 +459,14 @@ void main() {
       expect(find.textContaining('permission'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Resume'));
+      backend.jobs = [job(JobState.done, error: 'denied')];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('Try again'));
       await tester.tap(find.text('Dismiss'));
       await tester.pump();
-      expect(client.actions, ['retry 1', 'forget 1']);
+      expect(client.actions, ['retry 1', 'retry 1', 'forget 1']);
     },
   );
 }
