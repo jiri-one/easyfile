@@ -122,6 +122,15 @@ func TestStorageRoots(t *testing.T) {
 	if len(p) != 2 || p[0].Path != f.Storage[0] || p[1].Path != f.Storage[1] || p[1].Kind != api.Storage {
 		t.Fatal(p)
 	}
+	must(t, os.Mkdir(f.Storage[0]+"/dir", 0700))
+	must(t, os.WriteFile(f.Storage[0]+"/file", nil, 0600))
+	entries, err := f.List(t.Context(), f.Storage[0])
+	must(t, err)
+	for _, e := range entries {
+		if want := map[string]uint32{"dir": 0755, "file": 0644}[e.Name]; e.Mode != want {
+			t.Errorf("%s: %o", e.Name, e.Mode)
+		}
+	}
 }
 
 func TestBrowseLinkAndAvoidAutomount(t *testing.T) {

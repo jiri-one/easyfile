@@ -42,10 +42,17 @@ func kind(mode fs.FileMode) files.Kind {
 	}
 }
 
-func entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
+func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
 	e := files.Entry{
 		Name: Encode(name), Kind: kind(info.Mode()), Size: info.Size(),
 		Modified: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm()),
+	}
+	if len(f.Storage) > 0 {
+		// Android makes up private modes, which would follow the files to other machines.
+		e.Mode = 0644
+		if e.Kind == files.Dir {
+			e.Mode = 0755
+		}
 	}
 	if e.Kind == files.Link {
 		p := filepath.Join(dir, name)
@@ -124,7 +131,7 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 			info, err := os.Lstat(folder + "/" + name)
 			var e files.Entry
 			if err == nil {
-				e, err = entry(name, info, folder)
+				e, err = f.entry(name, info, folder)
 			}
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -153,7 +160,7 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 			return d, err
 		}
 	}
-	d.Entry, err = entry(i.Name(), i, filepath.Dir(p))
+	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)
 	d.Inode = stat.Ino
 	d.ETag = Identity(i)
