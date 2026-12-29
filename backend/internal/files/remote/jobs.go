@@ -9,7 +9,7 @@ import (
 )
 
 func (c *Client) WithTicket(ticket api.Ticket) *api.Peer {
-	return &api.Peer{Key: c.target.Key, Address: c.target.Address, Token: ticket.Token}
+	return &api.Peer{Key: c.target.Key, Address: c.address(), Token: ticket.Token}
 }
 
 func (c *Client) ListTrash(ctx context.Context) ([]api.Trashed, error) {

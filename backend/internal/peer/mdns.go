@@ -1,0 +1,180 @@
+package peer
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	dns "golang.org/x/net/dns/dnsmessage"
+)
+
+const unicast = dns.ClassINET | 1<<15
+
+type route struct {
+	network string
+	local   *net.UDPAddr
+	group   *net.UDPAddr
+	iface   *net.Interface
+}
+
+func routes() []route {
+	group4 := &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}
+	networks, _ := Interfaces()
+	var out []route
+	for _, iface := range networks {
+		if iface.Network.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		for _, ip := range iface.Addresses {
+			if !ip.IsGlobalUnicast() {
+				continue
+			}
+			r := route{network: "udp4", local: &net.UDPAddr{IP: ip}, group: group4, iface: &iface.Network}
+			if ip.To4() == nil {
+				r.network = "udp6"
+				r.group = &net.UDPAddr{IP: net.ParseIP("ff02::fb"), Port: 5353, Zone: iface.Network.Name}
+			}
+			out = append(out, r)
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, route{network: "udp4", group: group4})
+	}
+	return out
+}
+
+func service(key string) string { return key + "._easyfile._tcp.local." }
+
+func (id *Identity) Respond(ctx context.Context, addr net.Addr) {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok || tcp.IP.IsLoopback() {
+		return
+	}
+	for _, r := range routes() {
+		if !tcp.IP.IsUnspecified() && r.local != nil && !tcp.IP.Equal(r.local.IP) {
+			continue
+		}
+		c, err := net.ListenMulticastUDP(r.network, r.iface, r.group)
+		if err == nil {
+			go id.answer(ctx, c, uint16(tcp.Port))
+		}
+	}
+}
+
+func (id *Identity) answer(ctx context.Context, c *net.UDPConn, port uint16) {
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	defer c.Close()
+	name := dns.MustNewName(service(id.Key()))
+	target := dns.MustNewName(id.Key() + ".local.")
+	var buf [1500]byte
+	for {
+		n, source, err := c.ReadFromUDP(buf[:])
+		if err != nil {
+			return
+		}
+		var q dns.Message
+		if q.Unpack(buf[:n]) != nil || q.Response || len(q.Questions) != 1 {
+			continue
+		}
+		question := q.Questions[0]
+		if question.Class != unicast || question.Type != dns.TypeSRV || question.Name != name {
+			continue
+		}
+		id.mu.Lock()
+		paired := len(id.state.Devices) > 0
+		id.mu.Unlock()
+		if !paired {
+			continue
+		}
+		m := dns.Message{
+			Header:    dns.Header{ID: q.ID, Response: true, Authoritative: true},
+			Questions: q.Questions,
+			Answers: []dns.Resource{{
+				Header: dns.ResourceHeader{Name: name, Class: dns.ClassINET, TTL: 10},
+				Body:   &dns.SRVResource{Target: target, Port: port},
+			}},
+		}
+		if reply, err := m.Pack(); err == nil {
+			c.WriteToUDP(reply, source)
+		}
+	}
+}
+
+func Find(ctx context.Context, key, address string) string {
+	host, _, _ := net.SplitHostPort(address)
+	if key == "" || net.ParseIP(host).IsLoopback() || strings.EqualFold(host, "localhost") {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	candidates := routes()
+	responses := make(chan string, len(candidates))
+	for _, r := range candidates {
+		go func() { responses <- r.lookup(ctx, key) }()
+	}
+	for range candidates {
+		select {
+		case addr := <-responses:
+			if addr != "" {
+				return addr
+			}
+		case <-ctx.Done():
+			return ""
+		}
+	}
+	return ""
+}
+
+func (r route) lookup(ctx context.Context, key string) string {
+	name, err := dns.NewName(service(key))
+	if err != nil {
+		return ""
+	}
+	var nonce [2]byte
+	rand.Read(nonce[:])
+	q := dns.Message{
+		Header:    dns.Header{ID: binary.BigEndian.Uint16(nonce[:])},
+		Questions: []dns.Question{{Name: name, Type: dns.TypeSRV, Class: unicast}},
+	}
+	request, err := q.Pack()
+	if err != nil {
+		return ""
+	}
+	c, err := net.ListenUDP(r.network, r.local)
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if _, err = c.WriteToUDP(request, r.group); err != nil {
+		return ""
+	}
+	var buf [1500]byte
+	for {
+		n, source, err := c.ReadFromUDP(buf[:])
+		if err != nil {
+			return ""
+		}
+		var reply dns.Message
+		if reply.Unpack(buf[:n]) != nil || !reply.Response || reply.ID != q.ID {
+			continue
+		}
+		for _, rr := range reply.Answers {
+			srv, ok := rr.Body.(*dns.SRVResource)
+			if ok && rr.Header.Name == name && srv.Port != 0 {
+				// Never connect to a third address suggested by an untrusted reply.
+				host := source.IP.String()
+				if source.Zone != "" {
+					host += "%" + source.Zone
+				}
+				return net.JoinHostPort(host, strconv.Itoa(int(srv.Port)))
+			}
+		}
+	}
+}

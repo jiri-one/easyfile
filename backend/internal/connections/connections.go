@@ -45,6 +45,7 @@ type Manager struct {
 	name    func() string
 	publish func(api.Event)
 	SSH     sftp.Config
+	lookup  func(context.Context, string, string) string
 }
 
 var (
@@ -54,7 +55,7 @@ var (
 
 func Load(d config.Dirs, name func() string, publish func(api.Event)) (*Manager, error) {
 	m := &Manager{path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry), name: name, publish: publish,
-		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")}}
+		lookup: peer.Find, SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")}}
 	b, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
@@ -272,7 +273,7 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 			return api.Connection{}, nil, ctx.Err()
 		}
 	}
-	if e.fs != nil && a == (api.Connect{}) {
+	if e.fs != nil && e.State == api.Online && a == (api.Connect{}) {
 		c, f := e.Connection, e.fs
 		m.mu.Unlock()
 		return c, f, nil
@@ -289,7 +290,7 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		}
 	}
 	m.mu.Unlock()
-	f, target, err := m.dial(ctx, in, a)
+	f, target, err := m.dial(ctx, e, in, a)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	close(e.dialing)
@@ -334,7 +335,7 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 	return e.Connection, f, nil
 }
 
-func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, api.Peer, error) {
+func (m *Manager) dial(ctx context.Context, e *entry, v saved, a api.Connect) (files.FS, api.Peer, error) {
 	var empty api.Peer
 	switch v.Kind {
 	case api.SFTP:
@@ -362,7 +363,7 @@ func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, a
 	if target.Key == "" || target.Token == "" {
 		return nil, empty, &files.Error{Code: files.NeedsCode}
 	}
-	client := remote.New(target)
+	client := m.paired(e, target)
 	_, err := client.Info(ctx)
 	if files.CodeOf(err) == files.Unauthorized {
 		err = &files.Error{Code: files.NeedsCode}

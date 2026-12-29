@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -19,6 +21,11 @@ import (
 type Client struct {
 	target    api.Peer
 	transport *http.Transport
+	current   atomic.Pointer[string]
+	find      func(context.Context, string) string
+	observe   func(error)
+	mu        sync.Mutex
+	retry     time.Time
 }
 
 func New(target api.Peer) *Client {
@@ -46,7 +53,7 @@ func offline(ctx context.Context, err error) error {
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, q url.Values, body io.Reader, offset int64) (*http.Response, error) {
-	u := url.URL{Scheme: "https", Host: c.target.Address, Path: "/v1/" + endpoint, RawQuery: q.Encode()}
+	u := url.URL{Scheme: "https", Host: c.address(), Path: "/v1/" + endpoint, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, &files.Error{Code: files.Invalid}
@@ -68,7 +75,18 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	}
 	resp, err := c.transport.RoundTrip(req)
 	if err != nil {
-		return nil, offline(ctx, err)
+		err = offline(ctx, err)
+		if c.observe != nil && ctx.Err() == nil {
+			c.observe(err)
+		}
+		return nil, err
+	}
+	if c.observe != nil {
+		if resp.StatusCode == http.StatusUnauthorized {
+			c.observe(&files.Error{Code: files.Unauthorized})
+		} else {
+			c.observe(nil)
+		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil

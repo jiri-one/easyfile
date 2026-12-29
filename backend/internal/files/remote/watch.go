@@ -25,12 +25,12 @@ func (c *Client) Watch(ctx context.Context, p string, changed func()) error {
 
 func (c *Client) watch(ctx context.Context, p string, changed func()) {
 	tr := c.transport.Clone()
-	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	tr.DialContext = c.dial((&net.Dialer{Timeout: 5 * time.Second}).DialContext)
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	ws, _, err := websocket.Dial(ctx, "wss://"+c.target.Address+"/v1/events", &websocket.DialOptions{
+	ws, _, err := websocket.Dial(ctx, "wss://"+c.address()+"/v1/events", &websocket.DialOptions{
 		HTTPClient: client, HTTPHeader: http.Header{"Authorization": {"Bearer " + c.target.Token}},
 	})
 	if err != nil {
