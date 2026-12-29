@@ -3,12 +3,13 @@ package local
 import (
 	"context"
 	"errors"
-	"github.com/jiri-one/easyfile/backend/internal/api"
-	"github.com/jiri-one/easyfile/backend/internal/files"
 	"io"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 func must(t *testing.T, err error) {
@@ -21,7 +22,8 @@ func TestNamesLinksAndPermissions(t *testing.T) {
 	f := &FS{}
 	d := t.TempDir()
 	ctx := t.Context()
-	for _, name := range []string{"č", "\xfe\xff", "\U0010fffe", "\U0010ff00", "\xef\xbf\xbd", strings.Repeat("x", 255)} {
+	names := []string{"č", "\xfe\xff", "\U0010fffe", "\U0010ff00", "\xef\xbf\xbd", strings.Repeat("x", 255)}
+	for _, name := range names {
 		p := d + "/" + name
 		must(t, f.Put(ctx, Encode(p), strings.NewReader("x"), files.PutOptions{Size: 1}))
 		if data, err := os.ReadFile(p); err != nil || string(data) != "x" {
@@ -41,7 +43,8 @@ func TestNamesLinksAndPermissions(t *testing.T) {
 		if e != stat.Entry || stat.Inode == 0 {
 			t.Fatal(stat, e)
 		}
-		if e.Name == "link" && e.TargetKind != files.File || e.Name == "broken" && (e.Kind != files.Link || e.TargetKind != "") {
+		if e.Name == "link" && e.TargetKind != files.File ||
+			e.Name == "broken" && (e.Kind != files.Link || e.TargetKind != "") {
 			t.Fatal(e)
 		}
 	}
@@ -87,7 +90,8 @@ func TestResumeAndReplace(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := f.Put(cancelled, p, strings.NewReader(""), files.PutOptions{Replace: true}); !errors.Is(err, context.Canceled) {
+	err = f.Put(cancelled, p, strings.NewReader(""), files.PutOptions{Replace: true})
+	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(p); string(data) != "abcdef" {
@@ -97,7 +101,10 @@ func TestResumeAndReplace(t *testing.T) {
 func TestPlacesUseOnlyMountTable(t *testing.T) {
 	d := t.TempDir()
 	f := &FS{Home: d, MountInfo: d + "/table"}
-	must(t, os.WriteFile(f.MountInfo, []byte("1 0 0:1 / / rw - ext4 /dev/x rw\n2 1 0:2 / /srv/nas\\040disk rw - autofs systemd rw\n3 2 0:3 / /srv/nas\\040disk rw - nfs4 nas:/srv/data rw\n4 1 0:4 / /media/disk rw - vfat /dev/y rw\n"), 0600))
+	must(t, os.WriteFile(f.MountInfo, []byte("1 0 0:1 / / rw - ext4 /dev/x rw\n"+
+		"2 1 0:2 / /srv/nas\\040disk rw - autofs systemd rw\n"+
+		"3 2 0:3 / /srv/nas\\040disk rw - nfs4 nas:/srv/data rw\n"+
+		"4 1 0:4 / /media/disk rw - vfat /dev/y rw\n"), 0600))
 	v, err := f.Places(t.Context())
 	must(t, err)
 	if len(v) != 4 || v[2].Kind != api.Network || v[2].Path != "/srv/nas disk" || v[3].Kind != api.Removable {
@@ -111,5 +118,28 @@ func TestStorageRoots(t *testing.T) {
 	must(t, err)
 	if len(p) != 2 || p[0].Path != f.Storage[0] || p[1].Path != f.Storage[1] || p[1].Kind != api.Storage {
 		t.Fatal(p)
+	}
+}
+
+func TestBrowseLinkAndAvoidAutomount(t *testing.T) {
+	root := t.TempDir()
+	disk := &FS{MountInfo: root + "/mounts"}
+	must(t, os.Mkdir(root+"/dir", 0700))
+	must(t, os.Symlink("dir", root+"/link"))
+	must(t, os.WriteFile(root+"/dir/drive", nil, 0600))
+	line := "9 3 1:1 / " + root + "/dir/drive rw - autofs systemd rw\n"
+	must(t, os.WriteFile(disk.MountInfo, []byte(line), 0600))
+	entries, err := disk.List(t.Context(), root+"/dir")
+	must(t, err)
+	if len(entries) != 1 || entries[0].Kind != files.Dir {
+		t.Fatal(entries)
+	}
+	entries, err = disk.List(t.Context(), root+"/link")
+	must(t, err)
+	if len(entries) != 1 || entries[0].Name != "drive" {
+		t.Fatal(entries)
+	}
+	if _, err := ListTree(t.Context(), disk, root+"/link"); err == nil {
+		t.Fatal("traversed a link")
 	}
 }

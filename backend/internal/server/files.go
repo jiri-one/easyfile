@@ -3,141 +3,80 @@ package server
 import (
 	"context"
 	"errors"
-	"github.com/jiri-one/easyfile/backend/internal/api"
-	"github.com/jiri-one/easyfile/backend/internal/files"
-	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
 func (s *Server) registerFiles() {
-	for _, p := range []string{"GET /v1/places", "GET /v1/list", "GET /v1/stat", "GET /v1/size", "GET /v1/content", "PUT /v1/content", "GET /v1/partial", "DELETE /v1/partial", "DELETE /v1/entry", "POST /v1/mkdir", "POST /v1/create", "POST /v1/symlink", "POST /v1/rename", "POST /v1/attributes", "POST /v1/localpath"} {
-		s.Mux.HandleFunc(p, s.file)
-	}
+	s.Mux.HandleFunc("GET /v1/places", s.places)
+	s.Mux.HandleFunc("GET /v1/list", s.file(list))
+	s.Mux.HandleFunc("GET /v1/stat", s.file(stat))
+	s.Mux.HandleFunc("GET /v1/size", s.file(size))
+	s.Mux.HandleFunc("GET /v1/content", s.content)
+	s.Mux.HandleFunc("PUT /v1/content", s.file(put))
+	s.Mux.HandleFunc("GET /v1/partial", s.file(partial))
+	s.Mux.HandleFunc("DELETE /v1/partial", s.file(dropPartial))
+	s.Mux.HandleFunc("DELETE /v1/entry", s.file(remove))
+	s.Mux.HandleFunc("POST /v1/mkdir", s.file(s.mkdir))
+	s.Mux.HandleFunc("POST /v1/create", s.file(create))
+	s.Mux.HandleFunc("POST /v1/symlink", s.file(symlink))
+	s.Mux.HandleFunc("POST /v1/rename", s.file(s.rename))
+	s.Mux.HandleFunc("POST /v1/attributes", s.file(attributes))
+	s.Mux.HandleFunc("POST /v1/localpath", s.file(s.localPath))
 }
 
 type fileRequest struct {
 	api.Location
 	files.Attributes
-	From    string
-	To      string
-	Target  string
-	Replace bool
+	From, To, Target string
+	Replace          bool
+	place            files.FS
+	request          *http.Request
 }
 
-func (s *Server) file(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	q := r.URL.Query()
-	op := path.Base(r.URL.Path)
-	var req fileRequest
+func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
+	req := &fileRequest{request: r}
 	if r.Method == http.MethodPost {
-		if !decode(w, r, &req) {
-			return
+		if !decode(w, r, req) {
+			return nil
 		}
-		if op == "rename" {
-			if !local.ValidPath(req.From) || !local.ValidPath(req.To) {
-				writeError(w, invalid)
-				return
-			}
-			req.Path = path.Clean(req.From)
-			req.To = path.Clean(req.To)
+		if r.Pattern == "POST /v1/rename" {
+			req.Path = req.From
 		}
 	} else {
-		req.FS = q.Get("fs")
-		req.Path = q.Get("path")
+		query := r.URL.Query()
+		req.FS = query.Get("fs")
+		req.Path = query.Get("path")
 	}
-	if op != "places" {
-		if !local.ValidPath(req.Path) {
-			writeError(w, invalid)
-			return
-		}
-		req.Path = path.Clean(req.Path)
+	if !local.ValidPath(req.Path) {
+		writeError(w, invalid)
+		return nil
 	}
-	f, err := s.Resolve(ctx, req.Location)
+	req.Path = path.Clean(req.Path)
+	place, err := s.Resolve(r.Context(), req.Location)
 	if err != nil {
 		writeError(w, err)
-		return
+		return nil
 	}
-	p := req.Path
-	var result any
-	switch op {
-	case "places":
-		if v, ok := f.(interface {
-			Places(context.Context) ([]api.Place, error)
-		}); ok {
-			result, err = v.Places(ctx)
-		} else {
-			result = []api.Place{{Path: "/", Kind: api.Root}}
+	req.place = place
+	return req
+}
+
+func (s *Server) file(handler func(context.Context, *fileRequest) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if request := s.location(w, r); request != nil {
+			result, err := handler(r.Context(), request)
+			respond(w, result, err)
 		}
-	case "list":
-		if l, ok := f.(interface {
-			Listing(context.Context, string) (api.Listing, error)
-		}); ok {
-			result, err = l.Listing(ctx, p)
-			break
-		}
-		var entries []files.Entry
-		entries, err = f.List(ctx, p)
-		if err == nil {
-			if entries == nil {
-				entries = []files.Entry{}
-			}
-			listing := api.Listing{Path: p, Entries: entries}
-			if space, e := f.Space(ctx, p); e == nil {
-				listing.Space = &space
-			}
-			result = listing
-		}
-	case "stat":
-		result, err = f.Stat(ctx, p)
-	case "size":
-		var size api.TreeSize
-		err = count(ctx, f, p, &size)
-		result = size
-	case "content":
-		if r.Method != "PUT" {
-			getContent(w, r, f, p)
-			return
-		}
-		opts, e := putOptions(r)
-		if e != nil {
-			err = e
-		} else {
-			err = f.Put(ctx, p, r.Body, opts)
-		}
-	case "partial":
-		part := q.Get("part")
-		if r.Method == "DELETE" {
-			err = f.DropPartial(ctx, p, part)
-		} else {
-			var size int64
-			size, err = f.Partial(ctx, p, part)
-			result = map[string]int64{"size": size}
-		}
-	case "entry":
-		err = f.Remove(ctx, p)
-	case "mkdir":
-		err = f.Mkdir(ctx, p)
-	case "symlink":
-		err = f.Symlink(ctx, req.Target, p)
-	case "rename":
-		err = f.Rename(ctx, p, req.To, req.Replace)
-	case "create":
-		err = f.Put(ctx, p, strings.NewReader(""), files.PutOptions{})
-	case "attributes":
-		err = f.SetAttributes(ctx, p, req.Attributes)
-	case "localpath":
-		target := p
-		if f != s.Local {
-			if s.LocalPath == nil {
-				err = errors.ErrUnsupported
-			} else {
-				target, err = s.LocalPath(ctx, req.Location)
-			}
-		}
-		result = map[string]string{"path": target}
 	}
+}
+
+func respond(w http.ResponseWriter, result any, err error) {
 	if err != nil {
 		writeError(w, err)
 	} else if result != nil {
@@ -147,24 +86,135 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func count(ctx context.Context, f files.FS, p string, size *api.TreeSize) error {
-	entries, err := f.List(ctx, p)
+func (s *Server) places(w http.ResponseWriter, r *http.Request) {
+	place, err := s.Resolve(r.Context(), api.Location{FS: r.URL.Query().Get("fs")})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if provider, ok := place.(interface {
+		Places(context.Context) ([]api.Place, error)
+	}); ok {
+		places, err := provider.Places(r.Context())
+		respond(w, places, err)
+		return
+	}
+	writeJSON(w, []api.Place{{Path: "/", Kind: api.Root}})
+}
+
+func list(ctx context.Context, req *fileRequest) (any, error) {
+	if provider, ok := req.place.(interface {
+		Listing(context.Context, string) (api.Listing, error)
+	}); ok {
+		return provider.Listing(ctx, req.Path)
+	}
+	entries, err := req.place.List(ctx, req.Path)
+	if err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		entries = []files.Entry{}
+	}
+	listing := api.Listing{Path: req.Path, Entries: entries}
+	if space, err := req.place.Space(ctx, req.Path); err == nil {
+		listing.Space = &space
+	}
+	return listing, nil
+}
+
+func stat(ctx context.Context, req *fileRequest) (any, error) {
+	return req.place.Stat(ctx, req.Path)
+}
+
+func size(ctx context.Context, req *fileRequest) (any, error) {
+	var total api.TreeSize
+	err := count(ctx, req.place, req.Path, &total)
+	return total, err
+}
+
+func count(ctx context.Context, place files.FS, dir string, size *api.TreeSize) error {
+	entries, err := local.ListTree(ctx, place, dir)
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
+	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if e.Kind == files.Dir {
+		if entry.Kind == files.Dir {
 			size.Dirs++
-			if err := count(ctx, f, path.Join(p, e.Name), size); err != nil {
+			if err := count(ctx, place, path.Join(dir, entry.Name), size); err != nil {
 				return err
 			}
 		} else {
 			size.Files++
-			size.Bytes += e.Size
+			size.Bytes += entry.Size
 		}
 	}
 	return nil
+}
+
+func (s *Server) content(w http.ResponseWriter, r *http.Request) {
+	if req := s.location(w, r); req != nil {
+		getContent(w, r, req.place, req.Path)
+	}
+}
+
+func put(ctx context.Context, req *fileRequest) (any, error) {
+	options, err := putOptions(req.request)
+	if err != nil {
+		return nil, err
+	}
+	return nil, req.place.Put(ctx, req.Path, req.request.Body, options)
+}
+
+func partial(ctx context.Context, req *fileRequest) (any, error) {
+	n, err := req.place.Partial(ctx, req.Path, req.request.URL.Query().Get("part"))
+	return map[string]int64{"size": n}, err
+}
+
+func dropPartial(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.DropPartial(ctx, req.Path, req.request.URL.Query().Get("part"))
+}
+
+func remove(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.Remove(ctx, req.Path)
+}
+
+func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.Mkdir(ctx, req.Path)
+}
+
+func symlink(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.Symlink(ctx, req.Target, req.Path)
+}
+
+func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {
+	if !local.ValidPath(req.To) {
+		return nil, invalid
+	}
+	return nil, req.place.Rename(ctx, req.Path, path.Clean(req.To), req.Replace)
+}
+
+func create(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.Put(ctx, req.Path, strings.NewReader(""), files.PutOptions{})
+}
+
+func attributes(ctx context.Context, req *fileRequest) (any, error) {
+	return nil, req.place.SetAttributes(ctx, req.Path, req.Attributes)
+}
+
+func (s *Server) localPath(ctx context.Context, req *fileRequest) (any, error) {
+	target := req.Path
+	if req.place != s.Local {
+		if s.LocalPath == nil {
+			return nil, errors.ErrUnsupported
+		}
+		p, err := s.LocalPath(ctx, req.Location)
+		if err != nil {
+			return nil, err
+		}
+		target = p
+	}
+	return map[string]string{"path": target}, nil
 }

@@ -58,7 +58,10 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 		defer func() { last.Store(time.Now().UnixNano()); active.Add(-1) }()
 		s.ServeHTTP(w, r)
 	})
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{
+		Handler: handler, ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
 	if idle > 0 {
 		go func() {
 			t := time.NewTimer(idle)

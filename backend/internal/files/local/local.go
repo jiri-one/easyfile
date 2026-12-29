@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"golang.org/x/sys/unix"
 )
@@ -23,21 +24,24 @@ type FS struct {
 
 var _ files.FS = (*FS)(nil)
 
-func kind(m fs.FileMode) files.Kind {
+func kind(mode fs.FileMode) files.Kind {
 	switch {
-	case m.IsRegular():
+	case mode.IsRegular():
 		return files.File
-	case m.IsDir():
+	case mode.IsDir():
 		return files.Dir
-	case m&fs.ModeSymlink != 0:
+	case mode&fs.ModeSymlink != 0:
 		return files.Link
 	default:
 		return files.Other
 	}
 }
 
-func entry(name string, i fs.FileInfo, dir string) (files.Entry, error) {
-	e := files.Entry{Name: Encode(name), Kind: kind(i.Mode()), Size: i.Size(), Modified: i.ModTime().UnixNano(), Mode: uint32(i.Mode().Perm())}
+func entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
+	e := files.Entry{
+		Name: Encode(name), Kind: kind(info.Mode()), Size: info.Size(),
+		Modified: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm()),
+	}
 	if e.Kind == files.Link {
 		p := filepath.Join(dir, name)
 		target, err := os.Readlink(p)
@@ -53,21 +57,38 @@ func entry(name string, i fs.FileInfo, dir string) (files.Entry, error) {
 }
 
 func (f *FS) List(ctx context.Context, dir string) ([]files.Entry, error) {
+	return f.list(ctx, dir, 0)
+}
+
+func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, error) {
+	if disk, ok := place.(*FS); ok {
+		return disk.list(ctx, dir, unix.O_NOFOLLOW)
+	}
+	return place.List(ctx, dir)
+}
+
+func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, error) {
 	if err := check(dir); err != nil {
 		return nil, err
 	}
-	p := Decode(dir)
-	d, err := os.OpenFile(p, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	folder := Decode(dir)
+	handle, err := os.OpenFile(folder, os.O_RDONLY|unix.O_DIRECTORY|flags, 0)
 	if err != nil {
 		return nil, files.Wrap(dir, err)
 	}
-	defer d.Close()
+	defer handle.Close()
+	network := map[string]bool{}
+	for _, mount := range f.mounts() {
+		if mount.kind == api.Network && filepath.Dir(mount.path) == folder {
+			network[filepath.Base(mount.path)] = true
+		}
+	}
 	out := make([]files.Entry, 0)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		names, err := d.Readdirnames(256)
+		names, err := handle.Readdirnames(256)
 		if err == io.EOF {
 			return out, nil
 		}
@@ -78,19 +99,20 @@ func (f *FS) List(ctx context.Context, dir string) ([]files.Entry, error) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			info, err := os.Lstat(p + "/" + name)
+			if network[name] {
+				out = append(out, files.Entry{Name: Encode(name), Kind: files.Dir})
+				continue
+			}
+			info, err := os.Lstat(folder + "/" + name)
+			var e files.Entry
+			if err == nil {
+				e, err = entry(name, info, folder)
+			}
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 			if err != nil {
-				return nil, files.Wrap(Encode(filepath.Join(p, name)), err)
-			}
-			e, err := entry(name, info, p)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return nil, files.Wrap(Encode(filepath.Join(p, name)), err)
+				e = files.Entry{Name: Encode(name), Kind: files.Other}
 			}
 			out = append(out, e)
 		}

@@ -22,7 +22,9 @@ import (
 func testServer(t *testing.T) *Server {
 	t.Helper()
 	d := t.TempDir()
-	s, err := New(config.Dirs{Home: d, Data: d + "/data", Config: d + "/cfg", State: d + "/state", Socket: d + "/socket"})
+	s, err := New(config.Dirs{
+		Home: d, Data: d + "/data", Config: d + "/cfg", State: d + "/state", Socket: d + "/socket",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,9 +1,10 @@
 package local
 
 import (
-	"github.com/jiri-one/easyfile/backend/internal/files"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 const escape = 0x10ff00

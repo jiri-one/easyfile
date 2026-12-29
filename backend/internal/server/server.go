@@ -46,7 +46,10 @@ func New(d config.Dirs) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Dirs: d, Identity: id, Mux: http.NewServeMux(), Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage}}
+	s := &Server{
+		Dirs: d, Identity: id, Mux: http.NewServeMux(),
+		Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage},
+	}
 	s.settings.Name, _ = os.Hostname()
 	data, err := os.ReadFile(s.settingsPath())
 	if err == nil {
@@ -121,7 +124,11 @@ func (s *Server) settingsPath() string { return filepath.Join(s.Dirs.Config, "ba
 
 func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	settings := s.Settings()
-	writeJSON(w, api.Info{Name: settings.Name, API: api.Version, Version: Version, OS: runtime.GOOS, Key: s.Identity.Key(), Home: local.Encode(s.Local.Home), Listening: settings.Listen && s.SetListen != nil})
+	writeJSON(w, api.Info{
+		Name: settings.Name, API: api.Version, Version: Version, OS: runtime.GOOS,
+		Key: s.Identity.Key(), Home: local.Encode(s.Local.Home),
+		Listening: settings.Listen && s.SetListen != nil,
+	})
 }
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "PUT" {

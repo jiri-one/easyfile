@@ -84,11 +84,13 @@ func syncDir(p string) error {
 	return d.Sync()
 }
 
-func writeFile(ctx context.Context, path string, o files.PutOptions, durable bool, write func(*os.File) error) error {
-	if o.Offset < 0 || (o.Size >= 0 && o.Offset > o.Size) || (o.Part == "" && o.Offset != 0) || (o.Mode != nil && *o.Mode > 0777) {
+func writeFile(ctx context.Context, path string, options files.PutOptions, durable bool,
+	write func(*os.File) error) error {
+	if options.Offset < 0 || (options.Size >= 0 && options.Offset > options.Size) ||
+		(options.Part == "" && options.Offset != 0) || (options.Mode != nil && *options.Mode > 0777) {
 		return files.Wrap(path, unix.EINVAL)
 	}
-	part := o.Part
+	part := options.Part
 	if part == "" {
 		part = rand.Text()
 	}
@@ -97,11 +99,11 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 		return err
 	}
 	flags := os.O_WRONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK
-	if o.Offset == 0 {
+	if options.Offset == 0 {
 		flags |= os.O_CREATE | os.O_EXCL
 	}
 	mode := fs.FileMode(0666)
-	if o.Mode != nil {
+	if options.Mode != nil {
 		mode = 0600
 	}
 	out, err := os.OpenFile(tmp, flags, mode)
@@ -109,10 +111,10 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
-	if o.Part == "" {
+	if options.Part == "" {
 		defer os.Remove(tmp)
 	}
-	if o.Part != "" {
+	if options.Part != "" {
 		if err := unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 			return files.Wrap(path, err)
 		}
@@ -120,15 +122,15 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 		if err != nil {
 			return files.Wrap(path, err)
 		}
-		if !partInfo(info) || info.Size() != o.Offset {
+		if !partInfo(info) || info.Size() != options.Offset {
 			return files.Wrap(path, unix.EINVAL)
 		}
-		if _, err := out.Seek(o.Offset, io.SeekStart); err != nil {
+		if _, err := out.Seek(options.Offset, io.SeekStart); err != nil {
 			return files.Wrap(path, err)
 		}
 	}
 	if err := write(out); err != nil {
-		if o.Part != "" && o.Offset == 0 {
+		if options.Part != "" && options.Offset == 0 {
 			if i, e := out.Stat(); e == nil && i.Size() == 0 {
 				os.Remove(tmp)
 			}
@@ -138,13 +140,13 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if o.Mode != nil {
-		if err := out.Chmod(fs.FileMode(*o.Mode)); err != nil {
+	if options.Mode != nil {
+		if err := out.Chmod(fs.FileMode(*options.Mode)); err != nil {
 			return files.Wrap(path, err)
 		}
 	}
-	if o.Modified != nil {
-		if err := setTime(tmp, *o.Modified); err != nil {
+	if options.Modified != nil {
+		if err := setTime(tmp, *options.Modified); err != nil {
 			return files.Wrap(path, err)
 		}
 	}
@@ -157,7 +159,7 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 		return files.Wrap(path, err)
 	}
 	p := Decode(path)
-	if err := rename(tmp, p, o.Replace); err != nil {
+	if err := rename(tmp, p, options.Replace); err != nil {
 		return files.Wrap(path, err)
 	}
 	if durable {
@@ -168,22 +170,22 @@ func writeFile(ctx context.Context, path string, o files.PutOptions, durable boo
 
 var buffers = sync.Pool{New: func() any { return new([1 << 20]byte) }}
 
-func (f *FS) Put(ctx context.Context, path string, r io.Reader, o files.PutOptions) error {
-	return writeFile(ctx, path, o, true, func(out *os.File) error {
+func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.PutOptions) error {
+	return writeFile(ctx, path, options, true, func(out *os.File) error {
 		buf := buffers.Get().(*[1 << 20]byte)
 		defer buffers.Put(buf)
-		var written = o.Offset
+		var written = options.Offset
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 			b := buf[:]
-			if o.Size >= 0 && o.Size-written < int64(len(b)) {
-				b = b[:o.Size-written+1]
+			if options.Size >= 0 && options.Size-written < int64(len(b)) {
+				b = b[:options.Size-written+1]
 			}
 			n, err := io.ReadFull(r, b)
 			written += int64(n)
-			if o.Size >= 0 && written > o.Size {
+			if options.Size >= 0 && written > options.Size {
 				return unix.EINVAL
 			}
 			if n > 0 {
@@ -192,7 +194,7 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, o files.PutOptio
 				}
 			}
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				if o.Size >= 0 && written != o.Size {
+				if options.Size >= 0 && written != options.Size {
 					return io.ErrUnexpectedEOF
 				}
 				return nil
