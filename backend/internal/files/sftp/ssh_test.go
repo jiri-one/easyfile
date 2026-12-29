@@ -250,6 +250,12 @@ func TestLocalReadError(t *testing.T) {
 type keepaliveServer struct {
 	ssh.Conn
 	checks int
+	done   chan struct{}
+}
+
+func (s *keepaliveServer) Wait() error {
+	<-s.done
+	return nil
 }
 
 func (s *keepaliveServer) SendRequest(name string, reply bool, data []byte) (bool, []byte, error) {
@@ -264,16 +270,15 @@ func TestKeepaliveEndsWithSession(t *testing.T) {
 		conn, other := net.Pipe()
 		defer conn.Close()
 		defer other.Close()
-		server := &keepaliveServer{}
+		server := &keepaliveServer{done: make(chan struct{})}
 		f := &FS{ssh: &ssh.Client{Conn: server}, conn: remote.Bound(conn)}
-		done := make(chan struct{})
-		go f.keepAlive(done)
+		go f.keepAlive()
 		time.Sleep(31 * time.Second)
 		synctest.Wait()
 		if server.checks != 2 {
 			t.Error("keepalives during slow operation", server.checks)
 		}
-		close(done)
+		close(server.done)
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		if server.checks != 2 {

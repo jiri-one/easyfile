@@ -256,12 +256,7 @@ func (f *FS) start() error {
 	if err := session.RequestSubsystem("sftp"); err != nil {
 		return err
 	}
-	done := make(chan struct{})
-	go func() {
-		session.Wait()
-		close(done)
-	}()
-	go f.keepAlive(done)
+	go f.keepAlive()
 	f.packets = &packets{in: bufio.NewReader(output), slot: make(chan struct{}, 1)}
 	f.client, err = sftp.NewClientPipe(f.packets, input,
 		sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
@@ -276,7 +271,13 @@ func (f *FS) start() error {
 	return nil
 }
 
-func (f *FS) keepAlive(done <-chan struct{}) {
+func (f *FS) keepAlive() {
+	// Session.Wait returns immediately for a subsystem started without a shell.
+	done := make(chan struct{})
+	go func() {
+		f.ssh.Wait()
+		close(done)
+	}()
 	ticker := time.NewTicker(remote.Timeout / 2)
 	defer ticker.Stop()
 	for {
