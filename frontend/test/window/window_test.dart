@@ -270,6 +270,25 @@ void main() {
     );
   });
 
+  testWidgets('pinned places show whole names, the rest is one click away', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.pinned.addAll([
+      for (var i = 1; i <= 6; i++) Location('/home/Shared pictures $i'),
+    ]);
+    await s.show(tester);
+    final first = find.text('Shared pictures 1');
+    expect(
+      tester.renderObject<RenderParagraph>(first).didExceedMaxLines,
+      isFalse,
+    );
+    expect(find.text('Shared pictures 6'), findsNothing);
+    await tester.tap(find.byIcon(Icons.more_horiz));
+    await tester.pumpAndSettle();
+    expect(find.text('/home/Shared pictures 6'), findsOneWidget);
+  });
+
   testWidgets(
     'places start with Home, pins and connections and identify storage types',
     (tester) async {
@@ -288,7 +307,7 @@ void main() {
         id: 'nas',
         name: 'My server',
         kind: ConnectionKind.easyfile,
-        address: 'nas',
+        address: '192.0.2.5',
         path: '/data',
       );
       await s.show(tester, scale: 1.71);
@@ -298,7 +317,7 @@ void main() {
           tester.getCenter(find.text(name).last).dy,
       ];
       expect(order, orderedEquals([...order]..sort()));
-      expect(find.text('My server:/data'), findsOneWidget);
+      expect(find.text('192.0.2.5'), findsOneWidget);
       expect(find.byIcon(Icons.usb_outlined), findsOneWidget);
       expect(find.byIcon(Icons.lan_outlined).hitTestable(), findsOneWidget);
       await press(tester, LogicalKeyboardKey.arrowDown);

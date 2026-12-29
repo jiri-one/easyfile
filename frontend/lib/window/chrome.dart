@@ -106,16 +106,27 @@ class WindowHeader extends StatelessWidget {
                           .floor()
                           .clamp(0, _toolbar.length);
                   final remaining = room - height * count;
-                  final n = math.min(
-                    pins.length,
-                    math.max(0, ((remaining - height * 2) / 136).floor()),
-                  );
+                  final widths = [
+                    for (final pin in pins)
+                      math.min(
+                        260.0,
+                        boldWidth(context, backend.title(pin)) + 20,
+                      ),
+                  ];
+                  var n = 0;
+                  for (
+                    var free = remaining - height * 2;
+                    n < pins.length && widths[n] <= free;
+                    n++
+                  ) {
+                    free -= widths[n];
+                  }
                   return Row(
                     children: [
                       for (final cmd in _toolbar.take(count)) button(cmd),
                       for (var i = 0; i < n; i++)
                         SizedBox(
-                          width: 136,
+                          width: widths[i],
                           child: Tooltip(
                             message: withKeys(
                               backend.address(pins[i]),
@@ -128,6 +139,9 @@ class WindowHeader extends StatelessWidget {
                             child: TextButton(
                               style: TextButton.styleFrom(
                                 backgroundColor: wash,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                                 shape: const RoundedRectangleBorder(
                                   side: BorderSide(color: Colors.white),
                                 ),

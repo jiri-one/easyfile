@@ -122,7 +122,8 @@ Future<Location?> chooseStart(BuildContext context, List<Place> places) async {
       PlaceKind.root => t.panelFileSystem,
       _ => connections[item]?.name ?? item.name,
     },
-    detail: services.backend.address,
+    detail: (item) =>
+        connections[item]?.address ?? services.backend.address(item),
     icon: (item) => switch (local[item]) {
       PlaceKind.home => Icons.home_outlined,
       PlaceKind.root => Icons.account_tree_outlined,
