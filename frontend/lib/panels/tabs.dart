@@ -58,14 +58,15 @@ class PanelTabs extends ChangeNotifier {
   PanelController operator [](int index) => _tabs[index];
 
   Json toJson() => {
-    'index': active,
+    'index': _tabs.take(active).where((tab) => !tab.results).length,
     'tabs': [
       for (final tab in _tabs)
-        {
-          ...tab.folder.toJson(),
-          'sort': tab.sort.name,
-          'descending': tab.descending,
-        },
+        if (!tab.results)
+          {
+            ...tab.folder.toJson(),
+            'sort': tab.sort.name,
+            'descending': tab.descending,
+          },
     ],
     'widths': ?widths,
   };
@@ -106,6 +107,18 @@ class PanelTabs extends ChangeNotifier {
     show(count - 1);
   }
 
+  void addResults(SearchQuery query, Stream<Found> results) {
+    final tab = PanelController(
+      backend,
+      query.folder,
+      sort: panel.sort,
+      descending: panel.descending,
+    );
+    tab.showResults(query, results);
+    _tabs.add(tab);
+    show(count - 1);
+  }
+
   void close([int? index]) {
     if (count == 1) return;
     final i = index ?? active;
@@ -122,7 +135,7 @@ class PanelTabs extends ChangeNotifier {
   void showHidden(bool value) {
     if (hidden == value) return;
     hidden = panel.hidden = value;
-    panel.reload(cached: true);
+    if (!panel.results) panel.reload(cached: true);
   }
 
   @override

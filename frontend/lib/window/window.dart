@@ -20,6 +20,7 @@ import '../panels/panel.dart';
 import '../panels/tabs.dart';
 import '../platform/host.dart';
 import '../services.dart';
+import '../search/search.dart';
 import '../settings/settings_page.dart';
 import '../ui/ui.dart';
 import '../viewer/viewer.dart';
@@ -51,12 +52,14 @@ class _FileWindowState extends State<FileWindow> {
   WindowState _state = (maximized: false, fullScreen: false);
   int side = 0;
   bool _temporaryLine = false;
-  bool _queued = false;
+  SearchQuery? lastQuery;
+  Object? _layout;
   double _drag = 0;
   PanelTabs get tabs => sides[side];
   PanelController get panel => tabs.panel;
   PanelController get other => sides[1 - side].panel;
   bool get shell =>
+      !panel.results &&
       !Platform.isAndroid &&
       (panel.folder.isLocal ||
           backend.connection(panel.folder.fs)?.kind == ConnectionKind.sftp);
@@ -66,6 +69,7 @@ class _FileWindowState extends State<FileWindow> {
       panel.search.isNotEmpty ||
       panel.selected.isNotEmpty ||
       panel.loading ||
+      panel.results ||
       !panel.folder.isRoot;
 
   @override
@@ -109,28 +113,19 @@ class _FileWindowState extends State<FileWindow> {
   void _watch() {
     backend.watched = {
       for (final tab in sides)
-        if (!tab.panel.offline) tab.panel.folder,
+        if (!tab.panel.offline && !tab.panel.results) tab.panel.folder,
     };
   }
 
+  Object forSide(PanelTabs tabs) =>
+      (tabs.active, tabs.count, tabs.panel.folder, tabs.panel.results);
+
   void _changed() {
     _watch();
-    if (!_queued &&
-        sides.indexed.any((pair) {
-          final (i, side) = pair;
-          final data = settings.panels.elementAtOrNull(i);
-          if (data == null || data['index'] != side.active) return true;
-          final list = data['tabs'] as List?;
-          if (list == null || list.length != side.count) return true;
-          final current = list[side.active];
-          return current['path'] != side.panel.folder.path ||
-              current['fs'] != side.panel.folder.fs;
-        })) {
-      _queued = true;
-      scheduleMicrotask(() {
-        _queued = false;
-        if (mounted) _save();
-      });
+    final layout = (forSide(sides[0]), forSide(sides[1]));
+    if (_layout != layout) {
+      _layout = layout;
+      _save();
     }
     setState(() {});
   }
@@ -330,7 +325,16 @@ class _FileWindowState extends State<FileWindow> {
   Widget _status() {
     final current = panel.current;
     String label = '';
-    if (current != null) {
+    if (current?.match case (
+      line: final line?,
+      text: final text?,
+      path: _,
+      entry: _,
+      offset: _,
+    )) {
+      label =
+          '${AppLocalizations.of(context).panelLine(Formats.of(context).number(line))}  $text';
+    } else if (current != null) {
       final entry = current.entry;
       final type = host.typeOf(entry);
       label = [
@@ -359,11 +363,12 @@ class _FileWindowState extends State<FileWindow> {
         if (panel.editing != null ||
             panel.editingPath ||
             panel.search.isNotEmpty ||
-            panel.loading) {
+            panel.loading ||
+            panel.searching) {
           panel.cancel();
         } else if (panel.selected.isNotEmpty) {
           panel.select(false);
-        } else if (!panel.folder.isRoot) {
+        } else if (panel.results || !panel.folder.isRoot) {
           panel.up();
         }
       },

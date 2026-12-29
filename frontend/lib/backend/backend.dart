@@ -14,6 +14,7 @@ class Backend extends ChangeNotifier {
   final _jobs = <String, Job>{};
   final _connections = <String, Connection>{};
   final _changes = StreamController<Location>.broadcast();
+  final _finished = StreamController<Job>.broadcast();
   final _paired = StreamController<Device>.broadcast();
   Set<Location> _watched = {};
   WebSocket? _socket;
@@ -28,6 +29,7 @@ class Backend extends ChangeNotifier {
   List<Connection> get connections => _connections.values.toList();
   Connection? connection(String id) => _connections[id];
   Stream<Location> get changes => _changes.stream;
+  Stream<Job> get finishedJobs => _finished.stream;
   Stream<Device> get pairedDevices => _paired.stream;
 
   set watched(Set<Location> folders) {
@@ -75,6 +77,7 @@ class Backend extends ChangeNotifier {
         final previous = _jobs[job.id];
         _jobs[job.id] = job;
         if (job.state.isFinished && previous?.state.isFinished != true) {
+          _finished.add(job);
           final affected = {for (final source in job.sources) source.parent};
           if (job.dest case final dest?) {
             affected.add(job.kind == JobKind.pack ? dest.parent : dest);
@@ -103,6 +106,7 @@ class Backend extends ChangeNotifier {
     _retry?.cancel();
     _socket?.close();
     _changes.close();
+    _finished.close();
     _paired.close();
     client.close();
     super.dispose();

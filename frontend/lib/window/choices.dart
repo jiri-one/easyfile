@@ -100,6 +100,7 @@ Future<Command?> commandMenu(
   final t = AppLocalizations.of(context);
   const files = [
     Command.open,
+    Command.reveal,
     Command.openWith,
     Command.view,
     Command.edit,

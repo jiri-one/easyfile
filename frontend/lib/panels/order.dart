@@ -46,7 +46,7 @@ String fold(String name) =>
     });
 
 class FileItem {
-  FileItem(this.entry) : nameKey = _key(entry.name) {
+  FileItem(this.entry, [this.match]) : nameKey = _key(entry.name) {
     final name = entry.name;
     final dot = entry.isFolder ? -1 : name.lastIndexOf('.');
     if (dot > 0 && dot < name.length - 1) {
@@ -59,6 +59,8 @@ class FileItem {
   }
 
   final Entry entry;
+  final Found? match;
+  String get id => match?.path ?? entry.name;
   final String nameKey;
   late final String stem;
   late final String extension;
@@ -87,7 +89,16 @@ class Rows {
         rows.add(row);
         total += row.bytes;
       }
-      rows.sort((a, b) {
+      rows.sort(compare(sort, descending));
+      return Rows(rows, total);
+    }
+
+    if (entries.length < 2000) return build();
+    return Isolate.run(build);
+  }
+
+  static Comparator<FileItem> compare(ColumnId sort, bool descending) =>
+      (a, b) {
         if (a.entry.isFolder != b.entry.isFolder) {
           return a.entry.isFolder ? -1 : 1;
         }
@@ -99,12 +110,7 @@ class Rows {
         };
         if (order == 0) order = a.nameKey.compareTo(b.nameKey);
         if (order == 0) order = a.entry.name.compareTo(b.entry.name);
+        if (order == 0) order = a.id.compareTo(b.id);
         return descending ? -order : order;
-      });
-      return Rows(rows, total);
-    }
-
-    if (entries.length < 2000) return build();
-    return Isolate.run(build);
-  }
+      };
 }

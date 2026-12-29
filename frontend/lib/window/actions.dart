@@ -8,13 +8,19 @@ extension _Actions on _FileWindowState {
     return switch (command) {
       Command.back => p.canBack,
       Command.forward => p.canForward,
-      Command.parent || Command.root => !p.folder.isRoot,
+      Command.parent => p.results || !p.folder.isRoot,
+      Command.root => !p.folder.isRoot,
+      Command.reveal => p.ready && p.results && row != null,
+      Command.pin || Command.bookmark || Command.hidden => !p.results,
       Command.nextTab ||
       Command.previousTab ||
       Command.closeTab => tabs.count > 1,
       Command.open => p.ready && (row != null || p.onParent),
       Command.openLeft || Command.openRight =>
-        p.ready && (row?.entry.isFolder == true || p.onParent),
+        p.ready &&
+            (row?.entry.isFolder == true ||
+                p.onParent ||
+                p.results && row != null),
       Command.view ||
       Command.edit ||
       Command.openWith => p.ready && row != null && !row.entry.isFolder,
@@ -26,14 +32,14 @@ extension _Actions on _FileWindowState {
       Command.trash ||
       Command.permanent ||
       Command.delete ||
-      Command.properties ||
+      Command.properties => any,
       Command.pack ||
       Command.unpack ||
       Command.copy ||
-      Command.move => any,
+      Command.move => any && !other.results,
       Command.paste ||
       Command.mkdir ||
-      Command.newText ||
+      Command.newText => p.ready && !p.results,
       Command.search => p.ready,
       Command c when c.index >= Command.pin1.index =>
         settings.pinned.length > c.index - Command.pin1.index,
@@ -109,9 +115,9 @@ extension _Actions on _FileWindowState {
         if (p.onParent) {
           p.up();
         } else if (row!.entry.isFolder) {
-          p.go(folder.child(row.entry.name));
+          p.go(p.file(row).location);
         } else {
-          await host.open(client, [folder.child(row.entry.name)]);
+          await host.open(client, [p.file(row).location]);
         }
       case Command.parent:
         p.up();
@@ -123,10 +129,20 @@ extension _Actions on _FileWindowState {
         p.travel(-1);
       case Command.forward:
         p.travel(1);
-      case Command.openLeft || Command.openRight:
-        sides[command == Command.openLeft ? 0 : 1].panel.go(
-          p.onParent ? folder.parent : folder.child(row!.entry.name),
-        );
+      case Command.reveal || Command.openLeft || Command.openRight:
+        final destination = command == Command.reveal
+            ? p
+            : sides[command == Command.openLeft ? 0 : 1].panel;
+        if (p.onParent) {
+          destination.go(p.results ? folder : folder.parent);
+        } else {
+          final location = p.file(row!).location;
+          if (p.results) {
+            destination.go(location.parent, focus: location.name);
+          } else {
+            destination.go(location);
+          }
+        }
       case Command.editPath:
         p.edit(path: true);
       case Command.placesLeft:
@@ -178,6 +194,7 @@ extension _Actions on _FileWindowState {
           context,
           files,
           files.indexWhere((v) => v.entry == row!.entry),
+          offset: row?.match?.offset,
         );
       case Command.edit:
         await editFile(context, p.file(row!).location);
@@ -230,10 +247,32 @@ extension _Actions on _FileWindowState {
       case Command.undo:
         await client.undo();
       case Command.reload:
-        p.reload();
+        if (p.results) {
+          await p.repeat();
+        } else {
+          p.reload();
+        }
       case Command.search:
-        final found = await searchFiles(context, folder);
-        if (mounted && found != null) p.go(found.parent, focus: found.name);
+        final last = p.query ?? lastQuery;
+        final query = SearchQuery(
+          folder,
+          name: last?.name ?? const TextMatch(''),
+          text: last?.text ?? const TextMatch(''),
+          kind: last?.kind,
+          extensions: last?.extensions ?? const [],
+          modified: last?.modified ?? (min: 0, max: 0),
+          size: last?.size ?? (min: 0, max: 0),
+          hidden: last?.hidden ?? settings.showHidden,
+          subfolders: last?.subfolders ?? true,
+        );
+        final result = await askSearch(context, query);
+        if (result == null) return;
+        if (!mounted) {
+          await result.results.listen(null).cancel();
+          return;
+        }
+        lastQuery = result.query;
+        tabs.addResults(result.query, result.results);
       case Command.properties:
         await showProperties(context, p.files);
         if (mounted) p.changed();
@@ -269,7 +308,10 @@ extension _Actions on _FileWindowState {
       case Command.keys:
         await showKeys(context);
       case Command.cancel:
-        if (p.search.isEmpty && !p.loading && p.selected.isNotEmpty) {
+        if (p.search.isEmpty &&
+            !p.loading &&
+            !p.searching &&
+            p.selected.isNotEmpty) {
           p.select(false);
         }
         p.cancel();

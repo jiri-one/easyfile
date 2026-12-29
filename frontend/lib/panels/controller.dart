@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../backend/backend.dart';
 import '../backend/models.dart';
 import 'order.dart';
+import 'results.dart';
 
 class PanelController extends ChangeNotifier {
   PanelController(
@@ -22,6 +23,52 @@ class PanelController extends ChangeNotifier {
   ColumnId sort;
   bool descending;
   Listing? _listing;
+  SearchResults? _results;
+  bool get results => _position == 0 && _results != null;
+  SearchQuery? get query => results ? _results!.query : null;
+  bool get searching => results && _results!.running;
+  Object? get searchError => results ? _results!.error : null;
+  void showResults(SearchQuery query, Stream<Found> stream) {
+    _results = SearchResults(
+      backend,
+      query,
+      Rows.compare(sort, descending),
+      _showResults,
+    )..start(stream);
+    _showResults();
+  }
+
+  void _showResults() {
+    if (!results || _disposed) return;
+    final set = _results!;
+    final initial = items.isEmpty;
+    final id = set.focus ?? current?.id;
+    set.focus = null;
+    _install(set.rows, id);
+    if (initial && id == null && items.isNotEmpty) cursor = first;
+    notifyListeners();
+  }
+
+  Future<void> repeat() async {
+    final results = _results!;
+    results.stop();
+    final stream = await backend.client.search(results.query);
+    if (_disposed || !this.results) {
+      await stream.listen(null).cancel();
+      return;
+    }
+    results.start(stream);
+  }
+
+  void renamed(FileItem row, String value) {
+    endEdit();
+    if (results) {
+      _results!.renamed(row, value);
+    } else {
+      reload(focus: value);
+    }
+  }
+
   Rows _rows = Rows(const [], 0);
   Completer<void>? _request;
   final _counting = <String, Completer<void>>{};
@@ -48,23 +95,27 @@ class PanelController extends ChangeNotifier {
       !folder.isLocal &&
       backend.connection(folder.fs)?.state != ConnectionState.online;
   bool get loading => _request != null;
-  bool get ready => !offline && error == null && _listing != null;
+  bool get ready => !offline && error == null && (results || _listing != null);
   Space? get space => _listing?.space;
   List<FileItem> get items => _rows.items;
   int get totalBytes => _rows.bytes + sizes.values.fold(0, (a, b) => a + b);
-  int get first => folder.isRoot ? 0 : 1;
+  int get first => folder.isRoot && !results ? 0 : 1;
   int get length => first + items.length;
   bool get onParent => first == 1 && cursor == 0;
   FileItem? item(int index) =>
       index < first || index >= length ? null : items[index - first];
   FileItem? get current => item(cursor);
-  FileRef file(FileItem row) =>
-      (entry: row.entry, location: folder.child(row.entry.name));
+  FileRef file(FileItem row) => (
+    entry: row.entry,
+    location: row.match == null
+        ? folder.child(row.entry.name)
+        : Location(row.id, fs: folder.fs),
+  );
   List<FileRef> get files => selected.isEmpty
       ? [if (current case final row?) file(row)]
       : [
           for (final row in items)
-            if (selected.contains(row.entry.name)) file(row),
+            if (selected.contains(row.id)) file(row),
         ];
 
   void _stop() {
@@ -78,6 +129,7 @@ class PanelController extends ChangeNotifier {
   }
 
   void _reset() {
+    if (results) _results!.focus = current?.id;
     _stop();
     sizes.clear();
     _listing = null;
@@ -93,7 +145,7 @@ class PanelController extends ChangeNotifier {
   }
 
   Future<void> go(Location destination, {String? focus}) {
-    if (folder != destination) {
+    if (folder != destination || results) {
       _reset();
       _history.removeRange(_position + 1, _history.length);
       _history.add(destination);
@@ -102,7 +154,8 @@ class PanelController extends ChangeNotifier {
     return reload(focus: focus);
   }
 
-  Future<void> up() => go(folder.parent, focus: folder.name);
+  Future<void> up() =>
+      results ? go(folder) : go(folder.parent, focus: folder.name);
 
   Future<void> travel(int delta) {
     final position = (_position + delta).clamp(0, _history.length - 1);
@@ -113,6 +166,7 @@ class PanelController extends ChangeNotifier {
   }
 
   void changed() {
+    if (results) return;
     if (editing != null || loading) {
       _dirty = true;
     } else {
@@ -122,6 +176,10 @@ class PanelController extends ChangeNotifier {
 
   Future<void> reload({String? focus, bool cached = false}) async {
     if (_disposed) return;
+    if (results) {
+      _showResults();
+      return;
+    }
     _stop();
     error = null;
     if (offline) {
@@ -143,24 +201,9 @@ class PanelController extends ChangeNotifier {
         descending,
       );
       if (request != _request) return;
-      final name = focus ?? current?.entry.name;
       _listing = listing;
-      _rows = rows;
       if (!cached) sizes.clear();
-      final keep = <String>{};
-      selectedBytes = 0;
-      var index = 0;
-      for (final row in items) {
-        if (name == row.entry.name) cursor = first + index;
-        if (selected.contains(row.entry.name)) {
-          keep.add(row.entry.name);
-          selectedBytes += _size(row);
-        }
-        index++;
-      }
-      selected.retainAll(keep);
-      cursor = cursor.clamp(0, length > 0 ? length - 1 : 0);
-      _anchor = null;
+      _install(rows, focus ?? current?.id);
     } catch (e) {
       if (request == _request) error = e;
     } finally {
@@ -172,10 +215,38 @@ class PanelController extends ChangeNotifier {
     }
   }
 
-  Future<void> order(ColumnId column) {
+  void _install(Rows rows, String? id) {
+    _rows = rows;
+    if (id != null || selected.isNotEmpty || sizes.isNotEmpty) {
+      final keep = <String>{};
+      selectedBytes = 0;
+      for (final (index, row) in items.indexed) {
+        if (row.id == id) cursor = first + index;
+        if (selected.contains(row.id)) {
+          keep.add(row.id);
+          selectedBytes += _size(row);
+        }
+      }
+      selected.retainAll(keep);
+      if (sizes.isNotEmpty) {
+        sizes.keys
+            .toSet()
+            .difference(items.map((r) => r.id).toSet())
+            .forEach(sizes.remove);
+      }
+    }
+    cursor = cursor.clamp(0, length > 0 ? length - 1 : 0);
+    _anchor = null;
+  }
+
+  Future<void> order(ColumnId column) async {
     descending = sort == column && !descending;
     sort = column;
-    return reload(cached: true);
+    if (results) {
+      _results!.sort(Rows.compare(sort, descending));
+    } else {
+      await reload(cached: true);
+    }
   }
 
   void cancel() {
@@ -185,6 +256,8 @@ class PanelController extends ChangeNotifier {
     }
     if (search.isNotEmpty) {
       search = '';
+    } else if (searching) {
+      _results!.stop();
     } else {
       _stop();
       if (_listing == null && canBack) {
@@ -197,7 +270,7 @@ class PanelController extends ChangeNotifier {
 
   void edit({bool path = false}) {
     editingPath = path;
-    editing = path ? null : current?.entry.name;
+    editing = path ? null : current?.id;
     search = '';
     notifyListeners();
   }
@@ -209,10 +282,10 @@ class PanelController extends ChangeNotifier {
     if (_dirty) changed();
   }
 
-  int _size(FileItem row) => sizes[row.entry.name] ?? row.bytes;
+  int _size(FileItem row) => sizes[row.id] ?? row.bytes;
 
   void _select(FileItem row, bool value) {
-    final name = row.entry.name;
+    final name = row.id;
     if (value ? selected.add(name) : selected.remove(name)) {
       selectedBytes += value ? _size(row) : -_size(row);
     }
@@ -243,26 +316,23 @@ class PanelController extends ChangeNotifier {
     _anchor = null;
     final row = current;
     if (row != null) {
-      final name = row.entry.name;
+      final name = row.id;
       _select(row, !selected.contains(name));
       if (count &&
           row.entry.isFolder &&
           !sizes.containsKey(name) &&
           !_counting.containsKey(name)) {
-        _count(name);
+        _count(name, file(row).location);
       }
     }
     if (advance && cursor + 1 < length) cursor++;
     notifyListeners();
   }
 
-  Future<void> _count(String name) async {
+  Future<void> _count(String name, Location location) async {
     final c = _counting[name] = Completer<void>();
     try {
-      final size = await backend.client.size(
-        folder.child(name),
-        abort: c.future,
-      );
+      final size = await backend.client.size(location, abort: c.future);
       if (_counting[name] != c) return;
       sizes[name] = size.bytes;
       if (selected.contains(name)) selectedBytes += size.bytes;
@@ -290,7 +360,7 @@ class PanelController extends ChangeNotifier {
     for (final item in items) {
       final name = item.entry.name;
       if (matcher == null || matcher.hasMatch(name)) {
-        _select(item, value ?? !selected.contains(name));
+        _select(item, value ?? !selected.contains(item.id));
       }
     }
     notifyListeners();
@@ -320,6 +390,7 @@ class PanelController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _results?.dispose();
     _stop();
     super.dispose();
   }

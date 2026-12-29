@@ -1,0 +1,159 @@
+import 'dart:async';
+
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/panels/panel.dart';
+import 'package:easyfile/panels/tabs.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide ConnectionState;
+
+import '../panels/fakes.dart';
+import 'screen.dart';
+
+Found found(String path, {int size = 10, int? offset}) => (
+  entry: file(Location(path).name, size: size),
+  path: path,
+  text: offset == null ? null : 'Needle here',
+  line: offset == null ? null : 12,
+  offset: offset,
+);
+
+PanelTabs left(WidgetTester tester) =>
+    tester.widget<PanelView>(find.byType(PanelView).first).tabs;
+
+void main() {
+  testWidgets(
+    'results stream into a new tab, stay sorted and keep duplicate names separate',
+    (tester) async {
+      final s = Screen();
+      final stream = StreamController<Found>();
+      addTearDown(stream.close);
+      s.client.results = stream.stream;
+      await s.show(tester);
+      await press(tester, LogicalKeyboardKey.keyS, ctrl: true);
+      final field = find.byType(TextField).at(1);
+      await tester.enterText(field, '*.txt');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final tabs = left(tester);
+      expect(tabs.count, 2);
+      final panel = tabs.panel;
+      expect(panel.searching, isTrue);
+      expect(s.client.queries.single.name.pattern, '*.txt');
+      stream.add(found('/home/z/notes.txt', offset: 131072, size: 200000));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Needle here'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.space);
+      expect(panel.selected, {'/home/z/notes.txt'});
+      stream.add(found('/home/a/notes.txt'));
+      stream.add(found('/home/a/abc.txt'));
+      await tester.pumpAndSettle();
+      expect(panel.current!.id, '/home/z/notes.txt');
+      expect(panel.cursor, 3);
+      expect(panel.files.single.location.path, '/home/z/notes.txt');
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(stream.hasListener, isFalse);
+      expect(panel.items.length, 3);
+      expect(panel.selected, {'/home/z/notes.txt'});
+      await press(tester, LogicalKeyboardKey.f3);
+      expect(s.client.reads, contains(131072));
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.space);
+      await press(tester, LogicalKeyboardKey.keyC, ctrl: true);
+      expect(s.host.clipboard!.files.map((f) => f.path), [
+        '/home/a/notes.txt',
+        '/home/z/notes.txt',
+      ]);
+      expect((s.settings.panels.first['tabs'] as List), hasLength(1));
+      expect(s.backend.folders, {const Location('/home')});
+    },
+  );
+
+  testWidgets(
+    'reveal, back and retry use the intended folder and preserve the matches',
+    (tester) async {
+      final s = Screen();
+      await s.show(tester);
+      final tabs = left(tester);
+      tabs.addResults(
+        const SearchQuery(Location('/home')),
+        Stream.value(found('/home/sub/notes.txt')),
+      );
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowRight, ctrl: true);
+      expect(s.backend.folders, {const Location('/home/sub')});
+      expect(tabs.panel.results, isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(s.host.opened!.single.path, '/home/sub/notes.txt');
+      await press(tester, LogicalKeyboardKey.enter, shift: true);
+      expect(tabs.panel.folder.path, '/home/sub');
+      expect(tabs.panel.current!.entry.name, 'notes.txt');
+      await press(tester, LogicalKeyboardKey.arrowLeft, alt: true);
+      expect(tabs.panel.results, isTrue);
+      expect(tabs.panel.current!.id, '/home/sub/notes.txt');
+      expect(s.client.queries, isEmpty);
+      await press(tester, LogicalKeyboardKey.backspace);
+      expect(tabs.panel.folder.path, '/home');
+      expect(tabs.panel.results, isFalse);
+      await press(tester, LogicalKeyboardKey.arrowLeft, alt: true);
+      s.client.results = Stream.value(found('/home/another.txt'));
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      expect(s.client.queries, hasLength(1));
+      expect(tabs.panel.current!.id, '/home/another.txt');
+    },
+  );
+
+  testWidgets(
+    'completed operations prune exact sources in results, even in a background tab',
+    (tester) async {
+      final s = Screen();
+      await s.show(tester);
+      final tabs = left(tester);
+      tabs.addResults(
+        const SearchQuery(Location('/home')),
+        Stream.fromIterable([
+          found('/home/a/notes.txt'),
+          found('/home/b/notes.txt'),
+          found('/home/aa/notes.txt'),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      tabs.show(0);
+      for (final kind in ['move', 'trash', 'delete']) {
+        s.backend.completed.add(
+          Job.fromJson({
+            'id': kind,
+            'kind': kind,
+            'state': 'done',
+            'machine': 'local',
+            'sources': [
+              Location(switch (kind) {
+                'move' => '/home/a',
+                'trash' => '/home/b/notes.txt',
+                _ => '/home/aa/notes.txt',
+              }, fs: kind == 'delete' ? 'nas' : 'local').toJson(),
+            ],
+            'speed': 0,
+            'current': '',
+            'started': 0,
+            'finished': 1,
+            'errorCount': 0,
+          }),
+        );
+      }
+      await tester.pumpAndSettle();
+      tabs.show(1);
+      await tester.pumpAndSettle();
+      expect(tabs.panel.items.single.id, '/home/aa/notes.txt');
+      await press(tester, LogicalKeyboardKey.f7);
+      expect(find.text('New folder'), findsNothing);
+      await press(tester, LogicalKeyboardKey.f2);
+      await tester.enterText(find.byType(TextField).first, 'updated.txt');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(s.client.renamed!.path, '/home/aa/notes.txt');
+      expect(tabs.panel.current!.id, '/home/aa/updated.txt');
+    },
+  );
+}

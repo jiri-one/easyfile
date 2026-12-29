@@ -92,15 +92,25 @@ class _FileTableState extends State<FileTable> {
   ) {
     final row = panel.item(i);
     final name = row?.entry.name ?? '..';
-    final selected = panel.selected.contains(name);
+    final id = row?.id ?? '..';
+    final selected = panel.selected.contains(id);
+    final location = row == null ? null : panel.file(row).location;
+    final path = row?.match == null ? null : location!.parent.path;
+    final relative = path == null
+        ? null
+        : path == panel.folder.path
+        ? '.'
+        : path.substring(
+            panel.folder.isRoot ? 1 : panel.folder.path.length + 1,
+          );
     final cursor = panel.cursor == i;
     final dark = widget.active && cursor;
     final color = dark ? Colors.white : ink;
     final date = row == null ? '' : formats.date(row.entry.modifiedTime);
-    final size = panel.counting(name)
+    final size = panel.counting(id)
         ? '…'
-        : panel.sizes.containsKey(name)
-        ? formats.size(panel.sizes[name]!)
+        : panel.sizes.containsKey(id)
+        ? formats.size(panel.sizes[id]!)
         : row == null || row.entry.isFolder
         ? t.panelFolder
         : formats.size(row.bytes);
@@ -120,8 +130,21 @@ class _FileTableState extends State<FileTable> {
           ),
         ),
         Expanded(
-          child: Text(
-            compact ? name : row?.stem ?? name,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: compact ? name : row?.stem ?? name),
+                if (relative != null)
+                  TextSpan(
+                    text: '  $relative',
+                    style: TextStyle(
+                      color: dark ? const Color(0xffdedede) : secondaryInk,
+                      fontWeight: FontWeight.normal,
+                      fontSize: 12,
+                    ),
+                  ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -178,7 +201,9 @@ class _FileTableState extends State<FileTable> {
       onTertiaryTapUp: (_) {
         if (row == null || row.entry.isFolder) {
           widget.tabs.add(
-            row == null ? panel.folder.parent : panel.folder.child(name),
+            row == null
+                ? (panel.results ? panel.folder : panel.folder.parent)
+                : location,
           );
         }
       },
@@ -188,8 +213,8 @@ class _FileTableState extends State<FileTable> {
             : cursor
             ? const Color(0xffbdbdbd)
             : Colors.white,
-        child: panel.editing == name
-            ? InlineEdit(panel, key: ValueKey(name))
+        child: panel.editing == id
+            ? InlineEdit(panel, key: ValueKey(id))
             : DefaultTextStyle(
                 style: Theme.of(context).textTheme.bodyMedium!.copyWith(
                   color: color,

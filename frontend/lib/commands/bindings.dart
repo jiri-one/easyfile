@@ -12,6 +12,7 @@ final _names = {
   LogicalKeyboardKey.pageUp: 'Page Up',
   LogicalKeyboardKey.pageDown: 'Page Down',
   LogicalKeyboardKey.escape: 'Esc',
+  LogicalKeyboardKey.space: 'Space',
   LogicalKeyboardKey.contextMenu: 'Menu',
   LogicalKeyboardKey.numpadEnter: 'Enter',
   LogicalKeyboardKey.numpadAdd: '+',

@@ -96,6 +96,12 @@ class PanelView extends StatelessWidget {
                       ? InlineEdit(panel)
                       : _path(context, line),
                 ),
+              if (panel.searchError case final error?)
+                Text(
+                  errorMessage(context, error),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               Expanded(child: _body(context, t)),
               if (!short)
                 _line(
@@ -152,6 +158,45 @@ class PanelView extends StatelessWidget {
   Widget _path(BuildContext context, double extent) {
     final settings = Services.of(context).settings;
     final folder = panel.folder;
+    if (panel.results) {
+      final t = AppLocalizations.of(context);
+      final query = panel.query!;
+      return ColoredBox(
+        color: wash,
+        child: Row(
+          children: [
+            ToolButton(
+              Icons.search,
+              Command.search.tooltip(context, settings),
+              () => run(Command.search),
+            ),
+            Expanded(
+              child: Text(
+                [
+                  if (panel.searching) t.panelRunning,
+                  query.name.pattern,
+                  query.text.pattern,
+                  displayPath(folder),
+                ].where((s) => s.isNotEmpty).join('  '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (panel.searching)
+              ToolButton(
+                Icons.stop_outlined,
+                Command.cancel.tooltip(context, settings),
+                panel.cancel,
+              ),
+            ToolButton(
+              Icons.arrow_upward,
+              Command.parent.tooltip(context, settings),
+              panel.up,
+            ),
+          ],
+        ),
+      );
+    }
     final crumbs = <Location>[folder];
     while (!crumbs.last.isRoot) {
       crumbs.add(crumbs.last.parent);
@@ -349,7 +394,9 @@ class _TabBarState extends State<_TabBar> {
                             const Icon(Icons.cloud_off_outlined, size: 18),
                           Expanded(
                             child: Text(
-                              tab.folder.name,
+                              tab.results
+                                  ? AppLocalizations.of(context).panelResults
+                                  : tab.folder.name,
                               textAlign: TextAlign.center,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

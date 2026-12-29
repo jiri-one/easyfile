@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:easyfile/backend/backend.dart';
@@ -12,6 +13,9 @@ Entry dir(String name) => Entry(name: name, kind: EntryKind.dir);
 
 class TestBackend extends Backend {
   TestBackend(super.client);
+  final completed = StreamController<Job>.broadcast();
+  @override
+  Stream<Job> get finishedJobs => completed.stream;
   final updates = StreamController<Location>.broadcast();
   final peers = <String, Connection>{};
   Set<Location> folders = {};
@@ -26,6 +30,7 @@ class TestBackend extends Backend {
   set watched(Set<Location> value) => folders = value;
   @override
   void dispose() {
+    completed.close();
     updates.close();
     super.dispose();
   }
@@ -39,6 +44,24 @@ class TestClient extends Fake implements BackendClient {
   final errors = <Location, Object>{};
   Space? space;
   JobSpec? lastJob;
+  final queries = <SearchQuery>[];
+  final reads = <int>[];
+  Stream<Found> results = const Stream.empty();
+
+  @override
+  Future<Stream<Found>> search(SearchQuery query) async {
+    queries.add(query);
+    return results;
+  }
+
+  @override
+  Future<Uint8List> read(Location file, {int start = 0, int? end}) async {
+    reads.add(start);
+    return Uint8List.fromList(
+      List.generate((end ?? start) - start, (i) => i % 80 == 79 ? 10 : 65),
+    );
+  }
+
   Location? renamed;
   String? newPath;
 

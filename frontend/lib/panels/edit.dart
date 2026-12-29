@@ -47,7 +47,8 @@ class InlineEdit extends StatefulWidget {
 
 class _InlineEditState extends State<InlineEdit> {
   late final _folder = widget.panel.folder;
-  late final _old = widget.panel.editing;
+  late final _row = widget.panel.editing == null ? null : widget.panel.current;
+  late final _old = _row?.entry.name;
   late final _value = _old ?? displayPath(_folder);
   late final _text = TextEditingController(text: _value)
     ..selection = TextSelection(
@@ -93,13 +94,13 @@ class _InlineEditState extends State<InlineEdit> {
             value.contains('\x00')) {
           throw BackendError(ErrorCode.invalid, value);
         }
+        final location = panel.file(_row!).location;
         await panel.backend.client.rename(
-          _folder.child(_old),
-          _folder.child(value).path,
+          location,
+          location.parent.child(value).path,
         );
         if (!mounted || panel.folder != _folder) return;
-        panel.endEdit();
-        await panel.reload(focus: value);
+        panel.renamed(_row, value);
       }
     } catch (e) {
       if (mounted) await showProblem(context, e);
