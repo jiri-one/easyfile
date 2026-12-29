@@ -325,15 +325,16 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		closeFS(&entry{fs: f})
 		return api.Connection{}, nil, missing
 	}
-	if err == nil || in.Kind == api.FTP && next.Key != "" && files.CodeOf(err) == files.NeedsPassword {
-		e.Key, e.Token = next.Key, next.Token
-		if in.Kind == api.EasyFile && a.Code != "" && in.Name == in.Address {
-			e.Name = m.welcomeName(e, next.Name)
+	if in.Kind == api.EasyFile {
+		if err == nil && next.Token != e.Token {
+			err = &files.Error{Code: files.Offline}
 		}
+	} else if err == nil || in.Kind == api.FTP && next.Key != "" && files.CodeOf(err) == files.NeedsPassword {
+		e.Key = next.Key
 		if err == nil && a.Save {
 			e.Password = a.Password
 		}
-		if e.Name != in.Name || e.Key != in.Key || e.Token != in.Token || e.Password != in.Password {
+		if e.Key != in.Key || e.Password != in.Password {
 			if saveErr := m.save(); saveErr != nil {
 				err = saveErr
 				e.saved = in
@@ -382,6 +383,27 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 	return e.Connection, f, nil
 }
 
+func (m *Manager) savePairing(e *entry, v saved) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.entries[e.ID] != e {
+		return missing
+	}
+	e.Key, e.Token = v.Key, v.Token
+	if e.Name == e.Address {
+		e.Name = m.welcomeName(e, v.Name)
+	}
+	for _, other := range m.entries {
+		if other != e && other.Kind == api.EasyFile && other.Key == v.Key {
+			closeFS(other)
+			other.Token, other.fs, other.State, other.Error = v.Token, nil, api.Offline, nil
+			m.changed(other)
+		}
+	}
+	// The server has already invalidated the previous token.
+	return m.save()
+}
+
 func (m *Manager) dial(ctx context.Context, e *entry, v *saved, a api.Connect) (files.FS, error) {
 	switch v.Kind {
 	case api.SFTP:
@@ -404,8 +426,11 @@ func (m *Manager) dial(ctx context.Context, e *entry, v *saved, a api.Connect) (
 		join := m.join()
 		join.Code = a.Code
 		target, v.Name, err = peer.Pair(ctx, target, join)
-		v.Key, v.Token = target.Key, target.Token
 		if err != nil {
+			return nil, err
+		}
+		v.Key, v.Token = target.Key, target.Token
+		if err := m.savePairing(e, *v); err != nil {
 			return nil, err
 		}
 	}
