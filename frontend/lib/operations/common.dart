@@ -95,3 +95,27 @@ Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder) =>
       (context) =>
           FocusScope(autofocus: true, child: Builder(builder: builder)),
     );
+
+class CheckRow extends StatelessWidget {
+  const CheckRow(this.label, this.checked, this.toggle, {super.key});
+  final String label;
+  final bool checked;
+  final VoidCallback toggle;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    checked: checked,
+    child: FileRow(
+      onPressed: toggle,
+      child: Row(
+        children: [
+          Icon(
+            checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(label)),
+        ],
+      ),
+    ),
+  );
+}

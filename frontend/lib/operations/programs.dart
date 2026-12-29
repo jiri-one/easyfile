@@ -8,7 +8,7 @@ import '../ui/ui.dart';
 import 'common.dart';
 
 Future<Program?> pickEditor(BuildContext context) =>
-    showSheet<Program>(context, (context) => const _Programs());
+    showSheet<Program>(context, (_) => const _Programs());
 
 Future<void> editFile(BuildContext context, Location file) async {
   final services = Services.of(context);
@@ -26,8 +26,31 @@ Future<void> editFile(BuildContext context, Location file) async {
   }
 }
 
+Future<void> openWith(BuildContext context, List<FileRef> files) async {
+  if (files.isEmpty) return;
+  final services = Services.of(context);
+  final type = services.host.typeOf(files.first.entry);
+  final chosen = await showSheet<Program>(
+    context,
+    (_) => _Programs(type: type),
+  );
+  if (chosen == null) return;
+  try {
+    await services.host.open(services.backend.client, [
+      for (final f in files) f.location,
+    ], chosen);
+  } catch (error) {
+    if (context.mounted) await showProblem(context, error);
+  }
+}
+
+Future<Program?> changeDefault(BuildContext context, FileType type) =>
+    showSheet<Program>(context, (_) => _Programs(type: type, setDefault: true));
+
 class _Programs extends StatefulWidget {
-  const _Programs();
+  const _Programs({this.type, this.setDefault = false});
+  final FileType? type;
+  final bool setDefault;
 
   @override
   State<_Programs> createState() => _ProgramsState();
@@ -35,7 +58,40 @@ class _Programs extends StatefulWidget {
 
 class _ProgramsState extends State<_Programs> {
   final _filter = TextEditingController();
-  late final _programs = Services.of(context).host.allPrograms();
+  late final _programs = _load();
+  bool _always = false;
+  bool _busy = false;
+
+  Future<({List<Program> programs, Program? first})> _load() async {
+    final host = Services.of(context).host;
+    final mime = widget.type?.mime ?? 'text/plain';
+    final recommended = await host.programsFor(mime);
+    final all = await host.allPrograms();
+    final ids = <String>{};
+    return (
+      programs: [
+        for (final p in recommended.followedBy(all))
+          if (ids.add(p.id)) p,
+      ],
+      first: recommended.firstOrNull,
+    );
+  }
+
+  Future<void> _choose(Program program) async {
+    if (_busy) return;
+    if (widget.setDefault || _always) {
+      _busy = true;
+      try {
+        await Services.of(context).host
+            .setDefaultProgram(widget.type!.mime, program);
+      } catch (error) {
+        _busy = false;
+        if (mounted) await showProblem(context, error);
+        return;
+      }
+    }
+    if (mounted) Navigator.pop(context, program);
+  }
 
   @override
   void dispose() {
@@ -46,18 +102,27 @@ class _ProgramsState extends State<_Programs> {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
+    final type = widget.type;
     return FileDialog(
-      title: t.programEditor,
+      title: type == null
+          ? t.programEditor
+          : widget.setDefault
+          ? t.opDefault
+          : t.cmdOpenWith,
       scrollable: false,
       child: FutureBuilder(
         future: _programs,
         builder: (context, snapshot) {
           if (snapshot.hasError) return ErrorMessage(snapshot.error!);
           if (!snapshot.hasData) return Text(t.dialogLoading);
-          final query = _filter.text.toLowerCase();
-          final programs = snapshot.requireData
-              .where((p) => p.name.toLowerCase().contains(query))
-              .toList();
+          Iterable<Program> matching(String value) {
+            final query = value.toLowerCase();
+            return snapshot.requireData.programs.where(
+              (p) => p.name.toLowerCase().contains(query),
+            );
+          }
+
+          final programs = matching(_filter.text).toList();
           return Column(
             children: [
               FileField(
@@ -65,10 +130,9 @@ class _ProgramsState extends State<_Programs> {
                 controller: _filter,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                onSubmitted: (_) {
-                  if (programs.isNotEmpty) {
-                    Navigator.pop(context, programs.first);
-                  }
+                onSubmitted: (value) {
+                  final match = matching(value).firstOrNull;
+                  if (match != null) _choose(match);
                 },
               ),
               const SizedBox(height: 8),
@@ -76,12 +140,25 @@ class _ProgramsState extends State<_Programs> {
               Expanded(
                 child: ListView.builder(
                   itemCount: programs.length,
-                  itemBuilder: (context, i) => FileRow(
-                    onPressed: () => Navigator.pop(context, programs[i]),
-                    child: Text(programs[i].name),
-                  ),
+                  itemBuilder: (context, i) {
+                    final p = programs[i];
+                    return FileRow(
+                      onPressed: () => _choose(p),
+                      child: Text(
+                        p == snapshot.requireData.first
+                            ? '${p.name} · ${t.opDefaultMark}'
+                            : p.name,
+                      ),
+                    );
+                  },
                 ),
               ),
+              if (type != null && !widget.setDefault)
+                CheckRow(
+                  t.opAlways(type.description),
+                  _always,
+                  () => setState(() => _always = !_always),
+                ),
             ],
           );
         },

@@ -68,6 +68,18 @@ Future<void> transferFiles(
   required bool move,
 }) => chooseTarget(context, files, target, move ? JobKind.move : JobKind.copy);
 
+Future<void> packFiles(
+  BuildContext context,
+  List<FileRef> files,
+  Location target,
+) => chooseTarget(context, files, target, JobKind.pack);
+
+Future<void> unpackFiles(
+  BuildContext context,
+  List<FileRef> archives,
+  Location target,
+) => chooseTarget(context, archives, target, JobKind.unpack);
+
 Future<void> chooseTarget(
   BuildContext context,
   List<FileRef> files,
@@ -172,11 +184,13 @@ class _TargetState extends State<_Target> {
     text: displayPath(_backend, widget.target),
   );
   late final _name = TextEditingController(
-    text: widget.files.first.location.name,
+    text: widget.files.first.location.name + (_pack ? '.zip' : ''),
   );
   String? _error;
 
-  bool get _rename => widget.files.length == 1 && widget.kind != JobKind.unpack;
+  bool get _pack => widget.kind == JobKind.pack;
+  bool get _rename =>
+      _pack || widget.files.length == 1 && widget.kind != JobKind.unpack;
 
   @override
   void dispose() {
@@ -194,13 +208,19 @@ class _TargetState extends State<_Target> {
       );
       return;
     }
+    if (_pack &&
+        !const ['.zip', '.tar.gz', '.tar.zst'].any(_name.text.endsWith)) {
+      setState(() => _error = t.opArchiveFormat);
+      return;
+    }
     Navigator.pop(
       context,
       JobSpec(
         kind: widget.kind,
         sources: [for (final f in widget.files) f.location],
-        dest: dest,
-        name: _rename && _name.text != widget.files.first.location.name
+        dest: _pack ? dest.child(_name.text) : dest,
+        name:
+            !_pack && _rename && _name.text != widget.files.first.location.name
             ? _name.text
             : null,
       ),
@@ -267,9 +287,26 @@ class _TargetState extends State<_Target> {
           ),
           if (_rename)
             FileField(
-              t.opName,
+              _pack ? t.opArchive : t.opName,
               controller: _name,
               onSubmitted: (_) => _start(),
+            ),
+          if (_pack)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final ext in ['.zip', '.tar.gz', '.tar.zst'])
+                  FileButton(
+                    ext,
+                    () => _name.text =
+                        _name.text.replaceFirst(
+                          RegExp(r'\.(zip|tar\.(gz|zst))$'),
+                          '',
+                        ) +
+                        ext,
+                  ),
+              ],
             ),
           if (_error != null) Text(_error!),
         ],

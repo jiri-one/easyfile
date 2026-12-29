@@ -83,7 +83,7 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.f4);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Editor'));
+      await tester.tap(find.text('Editor · Default'));
       await tester.pumpAndSettle();
       expect(host.opened, [file.location]);
       expect(host.program?.id, 'edit');
