@@ -104,3 +104,12 @@ func TestPlacesUseOnlyMountTable(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestStorageRoots(t *testing.T) {
+	f := &FS{Storage: []string{t.TempDir(), t.TempDir()}}
+	p, err := f.Places(t.Context())
+	must(t, err)
+	if len(p) != 2 || p[0].Path != f.Storage[0] || p[1].Path != f.Storage[1] || p[1].Kind != api.Storage {
+		t.Fatal(p)
+	}
+}

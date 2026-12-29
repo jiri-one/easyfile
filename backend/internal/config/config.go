@@ -7,7 +7,8 @@ import (
 )
 
 type Dirs struct {
-	Home, Config, State, Socket, Data, MountInfo, Storage string
+	Home, Config, State, Socket, Data, MountInfo string
+	Storage                                      []string
 }
 
 func Default() Dirs {

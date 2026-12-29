@@ -18,7 +18,7 @@ type FS struct {
 	Home      string
 	DataDir   string
 	MountInfo string
-	Storage   string
+	Storage   []string
 }
 
 var _ files.FS = (*FS)(nil)

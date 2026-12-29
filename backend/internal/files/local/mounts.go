@@ -50,8 +50,12 @@ func (f *FS) mounts() []mount {
 }
 
 func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
-	if f.Storage != "" {
-		return []api.Place{{Path: Encode(f.Storage), Kind: api.Storage}}, nil
+	if len(f.Storage) > 0 {
+		places := make([]api.Place, len(f.Storage))
+		for i, root := range f.Storage {
+			places[i] = api.Place{Path: Encode(root), Kind: api.Storage}
+		}
+		return places, nil
 	}
 	out := []api.Place{{Path: Encode(f.Home), Kind: api.Home}, {Path: "/", Kind: api.Root}}
 	seen := map[string]bool{"/": true, f.Home: true}
