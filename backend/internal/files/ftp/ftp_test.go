@@ -365,3 +365,24 @@ func TestLocalReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFTPControlLimit(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		io.WriteString(c, "220 "+strings.Repeat("x", 1<<20)+"\r\n")
+	})
+	defer func() { l.Close(); wg.Wait() }()
+	_, _, err = Dial(t.Context(), api.Connection{Address: l.Addr().String()}, api.Connect{}, "")
+	if files.CodeOf(err) != files.Invalid {
+		t.Fatalf("oversized control reply returned %v", err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"net/textproto"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -96,6 +97,9 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 		return nil, f.key, err
 	}
 	home, err := c.CurrentDir()
+	if errors.Is(err, controlLimit) {
+		return nil, f.key, controlLimit
+	}
 	if err != nil {
 		home = "/"
 	}
@@ -143,6 +147,28 @@ func (t timedConn) Write(b []byte) (int, error) {
 	return t.Conn.Write(b)
 }
 
+// The FTP library collects a whole reply before returning, including the greeting.
+type controlConn struct {
+	net.Conn
+	size atomic.Int64
+}
+
+var controlLimit = &files.Error{Code: files.Invalid, Err: errors.New("FTP control reply too large")}
+
+func (c *controlConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.size.Add(int64(n)) > 1<<20 {
+		c.Close()
+		return 0, controlLimit
+	}
+	return n, err
+}
+
+func (c *controlConn) Write(p []byte) (int, error) {
+	c.size.Store(0)
+	return c.Conn.Write(p)
+}
+
 type session struct {
 	*ftp.ServerConn
 	listing *listingConn
@@ -181,6 +207,7 @@ func (f *FS) dial(ctx context.Context) (*session, error) {
 		c = timedConn{c}
 		if first {
 			first = false
+			c = &controlConn{Conn: c}
 		} else {
 			if f.tls != nil {
 				c = &dataTLS{Conn: tls.Client(c, f.tls)}
@@ -198,6 +225,9 @@ func (f *FS) dial(ctx context.Context) (*session, error) {
 	}
 	c, err := ftp.Dial(f.address, opts...)
 	if err != nil {
+		if errors.Is(err, controlLimit) {
+			return nil, controlLimit
+		}
 		if f.tls != nil && !first && files.CodeOf(wrap("", err)) == files.Unsupported {
 			return nil, &files.Error{Code: files.Unsupported}
 		}
@@ -236,7 +266,7 @@ func (f *FS) Close() error {
 func (f *FS) release(c *session, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if c != nil && (f.closed || files.CodeOf(wrap("", err)) == files.Offline) {
+	if c != nil && (f.closed || errors.Is(err, controlLimit) || files.CodeOf(wrap("", err)) == files.Offline) {
 		c.Quit()
 		c = nil
 	}
