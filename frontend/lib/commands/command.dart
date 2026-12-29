@@ -77,7 +77,7 @@ enum Command {
   fileMenu(['Shift+F10', 'Menu'], Icons.more_vert),
   commandLine(['Ctrl+E'], Icons.terminal),
   insertName(['Ctrl+Shift+Enter']),
-  zoomIn(['Ctrl++'], Icons.zoom_in),
+  zoomIn(['Ctrl++', 'Ctrl+='], Icons.zoom_in),
   zoomOut(['Ctrl+-'], Icons.zoom_out),
   zoomReset(['Ctrl+0']),
   settings(['Ctrl+,'], Icons.settings_outlined),

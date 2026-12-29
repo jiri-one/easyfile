@@ -63,11 +63,17 @@ class _InlineEditState extends State<InlineEdit> {
   @override
   void initState() {
     super.initState();
+    _focus.addListener(_focusChanged);
     _focus.requestFocus();
+  }
+
+  void _focusChanged() {
+    if (!_focus.hasFocus && !_busy) widget.panel.endEdit();
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_focusChanged);
     _focus.dispose();
     _text.dispose();
     super.dispose();

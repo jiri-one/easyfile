@@ -77,4 +77,16 @@ void main() {
       expect(screen.client.requests.length, old + 1);
     },
   );
+  testWidgets('zoom follows Ctrl with equals and the numeric keypad', (
+    tester,
+  ) async {
+    final screen = Screen();
+    await screen.show(tester);
+    await press(tester, LogicalKeyboardKey.equal, ctrl: true);
+    expect(screen.settings.zoom, closeTo(1.1, .001));
+    await press(tester, LogicalKeyboardKey.numpadAdd, ctrl: true);
+    expect(screen.settings.zoom, closeTo(1.2, .001));
+    await press(tester, LogicalKeyboardKey.numpadSubtract, ctrl: true);
+    expect(screen.settings.zoom, closeTo(1.1, .001));
+  });
 }

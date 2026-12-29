@@ -199,4 +199,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('visible').hitTestable(), findsNWidgets(2));
   });
+
+  testWidgets(
+    'a dismissed dialog and focus loss cannot trap the panel keyboard',
+    (tester) async {
+      final s = Screen();
+      await s.show(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      final panel = tester
+          .widget<PanelView>(find.byType(PanelView).first)
+          .panel;
+      await tester.sendKeyEvent(LogicalKeyboardKey.f7);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.text('New folder'), findsWidgets);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(panel.editing, 'notes.txt');
+      expect(tester.testTextInput.editingState?['text'], 'notes.txt');
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(panel.editing, isNull);
+      await press(tester, LogicalKeyboardKey.keyL, ctrl: true);
+      expect(panel.editingPath, isTrue);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(panel.editingPath, isFalse);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(panel.current!.entry.name, 'data.csv');
+      panel.edit();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(panel.editing, isNull);
+    },
+  );
 }

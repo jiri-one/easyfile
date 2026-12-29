@@ -52,6 +52,7 @@ class _FileWindowState extends State<FileWindow> {
   WindowState _state = (maximized: false, fullScreen: false);
   int side = 0;
   bool _temporaryLine = false;
+  bool _editing = false;
   SearchQuery? lastQuery;
   Object? _layout;
   double _drag = 0;
@@ -121,6 +122,9 @@ class _FileWindowState extends State<FileWindow> {
       (tabs.active, tabs.count, tabs.panel.folder, tabs.panel.results);
 
   void _changed() {
+    final editing = panel.editing != null || panel.editingPath;
+    if (_editing && !editing && !_focus.hasFocus) _focus.requestFocus();
+    _editing = editing;
     _watch();
     final layout = (forSide(sides[0]), forSide(sides[1]));
     if (_layout != layout) {
@@ -213,6 +217,12 @@ class _FileWindowState extends State<FileWindow> {
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final command = matchCommand(event, _bindings);
+    if ((panel.editingPath || panel.editing != null) &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      panel.endEdit();
+      _focus.requestFocus();
+      return KeyEventResult.handled;
+    }
     if (_lineFocus.hasFocus || panel.editingPath || panel.editing != null) {
       if (_lineFocus.hasFocus && command == Command.insertName) {
         run(command!);
