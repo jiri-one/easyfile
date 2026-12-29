@@ -130,7 +130,7 @@ func (p *plan) putOptions(task *item) files.PutOptions {
 
 func (p *plan) copyFile(task *item) error {
 	if p.lowSpace && task.repair && task.existing.Entry.Size > 0 {
-		if err := p.reclaim(task); err != nil || task.resumed {
+		if err := p.reclaim(task); err != nil {
 			return err
 		}
 	}

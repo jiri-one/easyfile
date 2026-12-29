@@ -98,7 +98,7 @@ func (p *plan) compareOutput(task *item, dest files.Entry, repairable bool, buf 
 	return true, nil
 }
 
-// A damaged file may already occupy all the space needed for its replacement.
+// Even an exact match in the page cache can hide a failed disk write.
 func (p *plan) reclaim(t *item) error {
 	d := t.existing
 	if d.ETag == "" {
@@ -115,11 +115,6 @@ func (p *plan) reclaim(t *item) error {
 	}
 	if err := p.unchanged(t); err != nil {
 		return err
-	}
-	if !t.damaged {
-		t.resumed = true
-		p.control.Advance(t.entry.Name, 0, t.size())
-		return nil
 	}
 	var tag string
 	opts := files.PutOptions{Replace: true, StoredETag: &tag, Stage: p.stage(t.target())}

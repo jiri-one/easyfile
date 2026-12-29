@@ -156,8 +156,10 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 	if p.spec.Kind == api.Trash {
 		return nil, nil
 	}
+	original := p.items
+	expanded := make(map[*item][]*item)
 	var levels directories
-	levels.add(p.items)
+	levels.add(original)
 	for i := 0; i < len(levels); i++ {
 		var create, check []*item
 		for _, t := range levels[i] {
@@ -178,7 +180,10 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 				// A cross-device rename can add new descendants to the plan.
 				count := len(p.items)
 				p.prepare(t, cancel, nil)
-				levels.add(p.items[count:])
+				if count < len(p.items) {
+					expanded[t] = p.items[count:]
+					levels.add(expanded[t])
+				}
 			case t.existing != nil:
 				check = append(check, t)
 			default:
@@ -202,6 +207,15 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 		if err := context.Cause(p.ctx); err != nil {
 			return nil, err
 		}
+	}
+	if len(expanded) != 0 {
+		// Checkpoints must use the same depth-first order as the next scan.
+		ordered := make([]*item, 0, len(p.items))
+		for _, t := range original {
+			ordered = append(ordered, t)
+			ordered = append(ordered, expanded[t]...)
+		}
+		p.items = ordered
 	}
 	return levels, nil
 }

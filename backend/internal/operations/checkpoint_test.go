@@ -73,7 +73,44 @@ func TestOnlyTrustTheConfirmedPrefix(t *testing.T) {
 	}
 }
 
-type noSpareSpace struct{ *local.FS }
+type separateMounts struct{ *local.FS }
+
+func (separateMounts) Rename(context.Context, string, string, bool) error { return syscall.EXDEV }
+
+func TestRestartAfterDirectoryRenameCrossesMounts(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	must(t, os.MkdirAll(from+"/tree/nested", 0700))
+	src, dst := from+"/tree/nested/a", to+"/tree/nested/a"
+	must(t, os.WriteFile(src, []byte("a"), 0600))
+	must(t, os.WriteFile(from+"/next", []byte("b"), 0600))
+	run := &testRun{other: separateMounts{&local.FS{}}}
+	spec := job(api.Move, to, from+"/tree", from+"/next")
+	spec.Dest.FS, spec.Sources[0].FS, spec.Sources[1].FS = "other", "other", "other"
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	p, err := scan(ctx, run, spec, run, Options{})
+	must(t, err)
+	_, err = p.prepareDirectories(cancel)
+	must(t, err)
+	p.progress = &progress{}
+	point, err := p.snapshot(ctx)
+	must(t, err)
+
+	// A power cut can leave the right metadata with none of the data.
+	info, err := os.Stat(src)
+	must(t, err)
+	must(t, os.WriteFile(dst, []byte{0}, 0600))
+	must(t, os.Chtimes(dst, info.ModTime(), info.ModTime()))
+	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: point})
+	must(t, err)
+	got, err := os.ReadFile(dst)
+	must(t, err)
+	if string(got) != "a" || len(run.errors) != 0 {
+		t.Fatal(point, got, run.errors)
+	}
+}
+
+type noSpareSpace struct{ *observedWrites }
 
 func (d noSpareSpace) Space(context.Context, string) (files.Space, error) {
 	return files.Space{Total: 4, Free: 0}, nil
@@ -88,7 +125,8 @@ func TestRepairAtCapacityOnlyReclaimsRecoverableData(t *testing.T) {
 		for _, name := range []string{from, to + "/x"} {
 			must(t, os.Chtimes(name, stamp, stamp))
 		}
-		control := &testRun{disk: &local.FS{}, other: noSpareSpace{&local.FS{}}}
+		disk := noSpareSpace{&observedWrites{FS: &local.FS{}}}
+		control := &testRun{disk: &local.FS{}, other: disk}
 		spec := job(api.Move, to, from)
 		spec.Dest.FS = "other"
 		_, err := Run(t.Context(), control, spec, control, Options{Resume: true})
@@ -100,8 +138,8 @@ func TestRepairAtCapacityOnlyReclaimsRecoverableData(t *testing.T) {
 			if err != nil || len(control.errors) != 1 || string(got) != data {
 				t.Fatal(err, control.errors, got)
 			}
-		} else if !os.IsNotExist(err) || string(got) != "abcd" || len(control.errors) != 0 {
-			t.Fatal(err, control.errors, got)
+		} else if !os.IsNotExist(err) || string(got) != "abcd" || len(control.errors) != 0 || len(disk.names) != 2 {
+			t.Fatal(data, err, control.errors, got, disk.names)
 		}
 	}
 }
