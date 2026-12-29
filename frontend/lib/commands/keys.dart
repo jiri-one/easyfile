@@ -1,22 +1,247 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
+import '../operations/common.dart';
+import '../panels/order.dart';
 import '../services.dart';
+import '../settings/settings.dart';
 import '../ui/ui.dart';
+import 'bindings.dart';
 import 'command.dart';
 
-Future<void> showKeys(BuildContext context) => showFileDialog<void>(context, (
-  context,
-) {
-  final t = AppLocalizations.of(context);
-  final settings = Services.of(context).settings;
-  return FileDialog(
-    title: t.cmdKeys,
-    scrollable: false,
-    child: ListView(
-      children: [
-        for (final cmd in Command.values) Text(cmd.tooltip(context, settings)),
-      ],
-    ),
-  );
-});
+Future<void> showKeys(BuildContext context) =>
+    showSheet<void>(context, (_) => const _Keys());
+
+class _Keys extends StatefulWidget {
+  const _Keys();
+  @override
+  State<_Keys> createState() => _KeysState();
+}
+
+class _KeysState extends State<_Keys> {
+  final _filter = TextEditingController();
+  final _scroll = ScrollController();
+  final _focus = FocusNode();
+  int _current = 0;
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _edit(Command cmd) async {
+    await showSheet<void>(context, (_) => _Edit(cmd));
+    if (!mounted) return;
+    _focus.requestFocus();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final settings = Services.of(context).settings;
+    final query = fold(_filter.text.trim());
+    final items = Command.values
+        .where((cmd) => fold(cmd.tooltip(context, settings)).contains(query))
+        .toList();
+    final height = (MediaQuery.textScalerOf(context).scale(14) * 2.5 + 14)
+        .clamp(48.0, 160.0);
+    if (_current >= items.length) _current = 0;
+    void move(int delta) {
+      if (items.isEmpty) return;
+      setState(() => _current = (_current + delta).clamp(0, items.length - 1));
+      final top = _current * height;
+      final position = _scroll.position;
+      if (top < position.pixels ||
+          top + height > position.pixels + position.viewportDimension) {
+        _scroll.jumpTo(
+          (top < position.pixels
+                  ? top
+                  : top + height - position.viewportDimension)
+              .clamp(0, position.maxScrollExtent),
+        );
+      }
+    }
+
+    return FileDialog(
+      title: t.cmdKeys,
+      scrollable: false,
+      width: 780,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () => move(1),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () => move(-1),
+        },
+        child: Column(
+          children: [
+            FileField(
+              t.panelKeyFilter,
+              controller: _filter,
+              focusNode: _focus,
+              autofocus: true,
+              onChanged: (_) {
+                if (_scroll.hasClients) _scroll.jumpTo(0);
+                setState(() => _current = 0);
+              },
+              onSubmitted: (_) {
+                if (items.isNotEmpty) _edit(items[_current]);
+              },
+            ),
+            const SizedBox(height: 8),
+            if (items.isEmpty) Text(t.panelNoMatch),
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                itemCount: items.length,
+                itemExtent: height,
+                itemBuilder: (context, index) {
+                  final cmd = items[index];
+                  final keys = cmd.bindings(settings);
+                  return FileRow(
+                    selected: index == _current,
+                    onPressed: () => _edit(cmd),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          cmd.label(t),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        if (keys.isNotEmpty)
+                          Text(
+                            keys.join(', '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Edit extends StatefulWidget {
+  const _Edit(this.command);
+  final Command command;
+  @override
+  State<_Edit> createState() => _EditState();
+}
+
+class _EditState extends State<_Edit> {
+  late final settings = Services.of(context).settings;
+  Command get cmd => widget.command;
+  bool _listening = false;
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _assign(List<String> keys) async {
+    final t = AppLocalizations.of(context);
+    final existing = shortcuts(settings);
+    final conflicts = <Command, List<String>>{};
+    for (final key in keys) {
+      final owner = existing[key];
+      if (owner != null && owner != cmd) (conflicts[owner] ??= []).add(key);
+    }
+    for (final MapEntry(:key, :value) in conflicts.entries) {
+      final ok = await confirmAction(
+        context,
+        cmd.label(t),
+        t.panelKeyUse(value.join(', '), key.label(t)),
+        t.panelKeyReplace,
+      );
+      if (!ok || !mounted) return;
+    }
+    for (final MapEntry(:key, :value) in conflicts.entries) {
+      _set(
+        settings,
+        key,
+        key.bindings(settings).where((v) => !value.contains(v)).toList(),
+      );
+    }
+    _set(settings, cmd, keys);
+    setState(() {});
+    try {
+      await settings.save();
+    } catch (error) {
+      if (mounted) await showProblem(context, error);
+    }
+  }
+
+  void _set(Settings settings, Command command, List<String> keys) {
+    if (listEquals(keys, command.defaults)) {
+      settings.keyBindings.remove(command.name);
+    } else {
+      settings.keyBindings[command.name] = keys;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final keys = cmd.bindings(settings);
+    return FileDialog(
+      title: cmd.label(t),
+      child: Focus(
+        focusNode: _focus,
+        onKeyEvent: (_, event) {
+          if (!_listening) return KeyEventResult.ignored;
+          final name = shortcut(event);
+          if (name != null && event is KeyDownEvent) {
+            setState(() => _listening = false);
+            if (name != 'Esc' && !keys.contains(name)) _assign([...keys, name]);
+          }
+          return KeyEventResult.handled;
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final key in keys)
+              Row(
+                children: [
+                  Expanded(child: Text(key)),
+                  ToolButton(
+                    Icons.remove_circle_outline,
+                    t.panelKeyRemove(key),
+                    () => _assign(keys.where((k) => k != key).toList()),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            if (_listening)
+              Text(
+                t.panelKeyAssign,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              )
+            else
+              FileButton(t.panelKeyAdd, () {
+                setState(() => _listening = true);
+                _focus.requestFocus();
+              }, autofocus: true),
+            if (settings.keyBindings.containsKey(cmd.name))
+              FileButton(t.panelKeyReset, () => _assign(cmd.defaults)),
+          ],
+        ),
+      ),
+    );
+  }
+}
