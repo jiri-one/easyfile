@@ -137,7 +137,7 @@
   "dialogClose": "Close",
   "dialogDenied": "You don’t have permission to do this.",
   "dialogDetails": "Details",
-  "dialogError": "Could not finish the operation",
+  "dialogError": "Operation failed",
   "dialogExists": "An item with that name already exists.",
   "dialogInvalid": "Check the name and path.",
   "dialogLoading": "Loading…",

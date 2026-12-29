@@ -920,7 +920,7 @@ abstract class AppLocalizations {
   /// No description provided for @dialogError.
   ///
   /// In en, this message translates to:
-  /// **'Could not finish the operation'**
+  /// **'Operation failed'**
   String get dialogError;
 
   /// No description provided for @dialogExists.

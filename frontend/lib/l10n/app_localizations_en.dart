@@ -431,7 +431,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogDetails => 'Details';
 
   @override
-  String get dialogError => 'Could not finish the operation';
+  String get dialogError => 'Operation failed';
 
   @override
   String get dialogExists => 'An item with that name already exists.';

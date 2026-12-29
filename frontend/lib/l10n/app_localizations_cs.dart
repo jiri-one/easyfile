@@ -430,7 +430,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogDetails => 'Podrobnosti';
 
   @override
-  String get dialogError => 'Operaci se nepodařilo dokončit';
+  String get dialogError => 'Operace se nezdařila';
 
   @override
   String get dialogExists => 'Položka s tímto názvem již existuje.';

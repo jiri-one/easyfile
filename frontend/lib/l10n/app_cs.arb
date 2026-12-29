@@ -137,7 +137,7 @@
   "dialogClose": "Zavřít",
   "dialogDenied": "K této akci nemáte oprávnění.",
   "dialogDetails": "Podrobnosti",
-  "dialogError": "Operaci se nepodařilo dokončit",
+  "dialogError": "Operace se nezdařila",
   "dialogExists": "Položka s tímto názvem již existuje.",
   "dialogInvalid": "Zkontrolujte název a cestu.",
   "dialogLoading": "Načítání…",
