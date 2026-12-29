@@ -35,18 +35,21 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 	}
 	owner := Machine(r.Context())
 	if owner != "" {
-		for _, source := range spec.Sources {
-			if source.FS != "" && source.FS != api.Local {
-				writeError(w, unauthorized)
-				return
-			}
-		}
-		if spec.Dest != nil && spec.Dest.FS != "" && spec.Dest.FS != api.Local {
-			writeError(w, unauthorized)
+		if err := jobs.CheckPeer(r.Context(), spec); err != nil {
+			writeError(w, err)
 			return
 		}
+	} else if spec.Kind == api.Trash {
+		for _, src := range spec.Sources {
+			if src.FS != "" && src.FS != api.Local {
+				if _, ok := s.net.connections.Peer(src.FS); !ok {
+					writeError(w, &files.Error{Code: files.NoTrash})
+					return
+				}
+			}
+		}
 	}
-	job, err := s.Jobs.Start(owner, spec)
+	job, err := s.Jobs.Submit(owner, spec, r.URL.Query().Get("request"), s.net.connections)
 	respond(w, job, err)
 }
 
@@ -65,6 +68,19 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 		action = "forget"
 	} else if action == "forget" {
 		writeError(w, invalid)
+		return
+	}
+	if action == "retry" && Machine(r.Context()) != "" && r.ContentLength > 0 {
+		var spec api.JobSpec
+		if !decode(w, r, &spec) {
+			return
+		}
+		if err := jobs.CheckPeer(r.Context(), spec); err != nil {
+			writeError(w, err)
+			return
+		}
+		err := s.Jobs.RetryWithTicket(Machine(r.Context()), r.PathValue("id"), spec)
+		respond(w, nil, err)
 		return
 	}
 	var answer api.Answer

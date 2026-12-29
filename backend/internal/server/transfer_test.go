@@ -1,0 +1,132 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+func connectPeer(t *testing.T, pc, other *Server, name string, reachable bool) string {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/jobs" && r.Method == "POST" && !reachable {
+			writeError(w, &files.Error{Code: files.Offline, Path: "peer"})
+			return
+		}
+		other.authenticated(w, r)
+	}))
+	srv.TLS = other.Identity.ServerTLS()
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	t.Cleanup(other.Jobs.Close)
+	c, err := pc.net.connections.Store("", api.Connection{
+		Name: name, Address: srv.Listener.Addr().String(), Kind: api.EasyFile,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := other.Identity.Begin(nil).Code
+	if _, _, err = pc.net.connections.Connect(t.Context(), c.ID, api.Connect{Code: code}); err != nil {
+		t.Fatal(err)
+	}
+	return c.ID
+}
+
+func waitJob(t *testing.T, s *Server, id string, state api.JobState) api.Job {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		job, err := s.Jobs.Get("", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.State == state {
+			return job
+		}
+		if job.Finished != 0 || time.Now().After(deadline) {
+			t.Fatalf("expected %s, got %+v", state, job)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDirectJobs(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		pull, push bool
+	}{{"pull", true, true}, {"push", false, true}, {"unreachable", false, false}} {
+		t.Run(test.name, func(t *testing.T) {
+			pc, a, b := testServer(t), testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			from := connectPeer(t, pc, a, "phone", test.push)
+			to := connectPeer(t, pc, b, "nas", test.pull)
+			if err := os.WriteFile(a.Dirs.Home+"/file", []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(b.Dirs.Home+"/file", []byte("old"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			spec := api.JobSpec{Kind: api.Move, Conflicts: api.Ask,
+				Sources: []api.Location{{FS: from, Path: a.Dirs.Home + "/file"}},
+				Dest:    &api.Location{FS: to, Path: b.Dirs.Home},
+			}
+			data, _ := json.Marshal(spec)
+			resp := call(t, pc, "POST", "jobs", string(data), 200)
+			var job api.Job
+			if err := json.Unmarshal(resp.Body.Bytes(), &job); err != nil {
+				t.Fatal(err)
+			}
+			if !test.pull && !test.push {
+				job = waitJob(t, pc, job.ID, api.Failed)
+				if len(job.Errors) == 0 || job.Errors[0].Code != files.Offline ||
+					!strings.Contains(job.Errors[0].Message, from) || !strings.Contains(job.Errors[0].Message, to) {
+					t.Fatal(job)
+				}
+				if contents(t, b.Local, b.Dirs.Home+"/file") != "old" {
+					t.Fatal("relayed data")
+				}
+				return
+			}
+			job = waitJob(t, pc, job.ID, api.Asking)
+			if job.Machine != to && test.pull || job.Machine != from && !test.pull {
+				t.Fatal(job.Machine)
+			}
+			pc.Jobs.Close()
+			pc.closeNetwork()
+			restarted, err := New(pc.Dirs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer restarted.closeNetwork()
+			defer restarted.Jobs.Close()
+			restarted.Jobs.Restart()
+			waitJob(t, restarted, job.ID, api.Asking)
+			err = restarted.Jobs.Action("", job.ID, "answer", api.Answer{Conflicts: api.Overwrite})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := waitJob(t, restarted, job.ID, api.Done)
+			if done.ErrorCount != 0 || contents(t, b.Local, b.Dirs.Home+"/file") != "original" {
+				t.Fatal(done)
+			}
+			if _, err := os.Stat(a.Dirs.Home + "/file"); !os.IsNotExist(err) {
+				t.Fatal("move source remained")
+			}
+			for _, s := range []*Server{a, b} {
+				data, err := os.ReadFile(s.Dirs.State + "/identity.json")
+				var stored struct{ Tickets []json.RawMessage }
+				if err != nil || json.Unmarshal(data, &stored) != nil || len(stored.Tickets) != 0 {
+					t.Fatal("ticket remained")
+				}
+			}
+		})
+	}
+}

@@ -29,13 +29,15 @@ type Manager struct {
 }
 
 type record struct {
-	Job    api.Job
-	Spec   api.JobSpec
-	Owner  string
-	Answer api.Answer
-	Failed []api.Location
-	Retry  []api.Location
-	Undo   *operations.Undo
+	Request string  `json:",omitempty"`
+	Remote  *mirror `json:",omitempty"`
+	Job     api.Job
+	Spec    api.JobSpec
+	Owner   string
+	Answer  api.Answer
+	Failed  []api.Location
+	Retry   []api.Location
+	Undo    *operations.Undo
 }
 
 type task struct {
@@ -65,15 +67,32 @@ func publicLocation(loc api.Location) api.Location {
 }
 
 func (m *Manager) Start(owner string, spec api.JobSpec) (api.Job, error) {
+	return m.Submit(owner, spec, "", nil)
+}
+
+func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers Peers) (api.Job, error) {
 	if err := operations.Validate(spec); err != nil {
 		return api.Job{}, err
 	}
+	var d *mirror
+	if owner == "" {
+		d = route(spec, peers)
+		request = ""
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.start(owner, spec, nil)
+	if request != "" {
+		for _, t := range m.jobs {
+			if t.Owner == owner && t.Request == request {
+				return t.snapshot(), nil
+			}
+		}
+	}
+	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d})
 }
 
-func (m *Manager) start(owner string, spec api.JobSpec, undo *operations.Undo) (api.Job, error) {
+func (m *Manager) start(rec record) (api.Job, error) {
+	spec := rec.Spec
 	now := time.Now()
 	job := api.Job{
 		ID: now.Format("20060102-") + rand.Text()[:12], Started: now.UnixNano(),
@@ -86,7 +105,11 @@ func (m *Manager) start(owner string, spec api.JobSpec, undo *operations.Undo) (
 		dest := publicLocation(*spec.Dest)
 		job.Dest = &dest
 	}
-	t := &task{manager: m, record: record{Job: job, Spec: spec, Owner: owner, Undo: undo}}
+	if rec.Remote != nil {
+		job.Machine = rec.Remote.Machine
+	}
+	rec.Job = job
+	t := &task{manager: m, record: rec}
 	if err := t.save(); err != nil {
 		return api.Job{}, err
 	}
@@ -101,6 +124,10 @@ func (t *task) launch(resume bool) {
 	t.lastEvent = time.Now()
 	t.lastBytes = 0
 	t.emit()
+	if t.Remote != nil {
+		go t.follow(t.ctx, *t.Remote, t.Job.ID)
+		return
+	}
 	go t.run(resume)
 }
 
@@ -209,11 +236,20 @@ func (m *Manager) Close() {
 
 func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	t := m.find(owner, id)
+	if t != nil && t.Remote != nil {
+		d, finished := *t.Remote, t.Job.Finished != 0
+		m.mu.Unlock()
+		return m.forward(t, d, finished, action, answer)
+	}
+	defer m.mu.Unlock()
 	if t == nil {
 		return notFound
 	}
+	return m.apply(t, action, answer)
+}
+
+func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 	if t.Job.Finished != 0 {
 		switch action {
 		case "forget":

@@ -62,6 +62,10 @@ func (m *Manager) Restart() {
 		if t.Job.Finished != 0 || t.ctx != nil {
 			continue
 		}
+		if t.Remote != nil {
+			t.launch(true)
+			continue
+		}
 		if t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil {
 			t.Job.State = api.Failed
 			t.Job.Finished = time.Now().UnixNano()
@@ -139,7 +143,7 @@ func (m *Manager) Undo() (api.Job, error) {
 	for _, step := range last.Steps {
 		spec.Sources = append(spec.Sources, step.Location)
 	}
-	job, err := m.start("", spec, &last)
+	job, err := m.start(record{Spec: spec, Undo: &last})
 	if err != nil {
 		return api.Job{}, err
 	}
