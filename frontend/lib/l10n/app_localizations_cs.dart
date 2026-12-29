@@ -455,10 +455,57 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
+  String opAlways(Object type) {
+    return 'Vždy otevírat $type v tomto programu';
+  }
+
+  @override
+  String get opArchive => 'Název archivu';
+
+  @override
+  String get opArchiveFormat => 'Vyberte .zip, .tar.gz nebo .tar.zst.';
+
+  @override
+  String get opBinEmpty => 'Koš je prázdný.';
+
+  @override
+  String get opChange => 'Změnit';
+
+  @override
   String get opChoose => 'Vybrat umístění';
 
   @override
+  String get opContents => 'Obsah';
+
+  @override
+  String get opCount => 'Počítání…';
+
+  @override
+  String get opCreate => 'Vytvořit';
+
+  @override
+  String get opDefault => 'Výchozí program';
+
+  @override
+  String get opDefaultMark => 'Výchozí';
+
+  @override
   String get opDeletePrompt => 'Trvale smazat? Tuto akci nelze vrátit.';
+
+  @override
+  String get opDeleted => 'Smazáno';
+
+  @override
+  String get opEmptyBin => 'Vysypat koš';
+
+  @override
+  String get opEmptyPrompt => 'Trvale smazat celý obsah koše?';
+
+  @override
+  String get opExecute => 'Spuštění';
+
+  @override
+  String get opGroup => 'Skupina';
 
   @override
   String get opInvalidName => 'Zadejte název bez lomítka.';
@@ -467,13 +514,40 @@ class AppLocalizationsCs extends AppLocalizations {
   String get opInvalidTarget => 'Zadejte /cestu nebo připojení:/cestu.';
 
   @override
+  String get opLink => 'Cíl odkazu';
+
+  @override
   String get opLocal => 'Tento počítač';
 
   @override
   String get opName => 'Název';
 
   @override
+  String get opNone => 'Žádný';
+
+  @override
+  String get opOthers => 'Ostatní';
+
+  @override
+  String get opOwner => 'Vlastník';
+
+  @override
+  String get opPermissions => 'Oprávnění';
+
+  @override
   String get opPlace => 'Umístění';
+
+  @override
+  String get opRead => 'Čtení';
+
+  @override
+  String get opRestore => 'Obnovit';
+
+  @override
+  String get opSave => 'Uložit';
+
+  @override
+  String get opSelect => 'Vybrat';
 
   @override
   String opSelection(Object dirs, Object files) {
@@ -481,10 +555,22 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
+  String get opStop => 'Zastavit';
+
+  @override
   String get opTarget => 'Cílová složka';
 
   @override
+  String get opText => 'Obsahuje text';
+
+  @override
   String get opTrashPrompt => 'Přesunout do koše?';
+
+  @override
+  String get opType => 'Typ';
+
+  @override
+  String get opWrite => 'Zápis';
 
   @override
   String get panelAccess => 'Povolit přístup k souborům';

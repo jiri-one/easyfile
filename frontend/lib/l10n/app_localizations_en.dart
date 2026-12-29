@@ -456,10 +456,57 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String opAlways(Object type) {
+    return 'Always open $type with this program';
+  }
+
+  @override
+  String get opArchive => 'Archive name';
+
+  @override
+  String get opArchiveFormat => 'Choose .zip, .tar.gz or .tar.zst.';
+
+  @override
+  String get opBinEmpty => 'The trash is empty.';
+
+  @override
+  String get opChange => 'Change';
+
+  @override
   String get opChoose => 'Choose a location';
 
   @override
+  String get opContents => 'Contents';
+
+  @override
+  String get opCount => 'Counting…';
+
+  @override
+  String get opCreate => 'Create';
+
+  @override
+  String get opDefault => 'Default program';
+
+  @override
+  String get opDefaultMark => 'Default';
+
+  @override
   String get opDeletePrompt => 'Delete permanently? This cannot be undone.';
+
+  @override
+  String get opDeleted => 'Deleted';
+
+  @override
+  String get opEmptyBin => 'Empty trash';
+
+  @override
+  String get opEmptyPrompt => 'Delete everything in the trash permanently?';
+
+  @override
+  String get opExecute => 'Execute';
+
+  @override
+  String get opGroup => 'Group';
 
   @override
   String get opInvalidName => 'Enter a name without a slash.';
@@ -468,13 +515,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opInvalidTarget => 'Enter /path or connection:/path.';
 
   @override
+  String get opLink => 'Link target';
+
+  @override
   String get opLocal => 'This machine';
 
   @override
   String get opName => 'Name';
 
   @override
+  String get opNone => 'None';
+
+  @override
+  String get opOthers => 'Others';
+
+  @override
+  String get opOwner => 'Owner';
+
+  @override
+  String get opPermissions => 'Permissions';
+
+  @override
   String get opPlace => 'Location';
+
+  @override
+  String get opRead => 'Read';
+
+  @override
+  String get opRestore => 'Restore';
+
+  @override
+  String get opSave => 'Save';
+
+  @override
+  String get opSelect => 'Select';
 
   @override
   String opSelection(Object dirs, Object files) {
@@ -482,10 +556,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get opStop => 'Stop';
+
+  @override
   String get opTarget => 'Destination folder';
 
   @override
+  String get opText => 'Containing text';
+
+  @override
   String get opTrashPrompt => 'Move to trash?';
+
+  @override
+  String get opType => 'Type';
+
+  @override
+  String get opWrite => 'Write';
 
   @override
   String get panelAccess => 'Allow access to files';

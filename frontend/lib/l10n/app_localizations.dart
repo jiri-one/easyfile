@@ -965,17 +965,107 @@ abstract class AppLocalizations {
   /// **'Waiting for {machine}'**
   String jobWaiting(Object machine);
 
+  /// No description provided for @opAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always open {type} with this program'**
+  String opAlways(Object type);
+
+  /// No description provided for @opArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive name'**
+  String get opArchive;
+
+  /// No description provided for @opArchiveFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose .zip, .tar.gz or .tar.zst.'**
+  String get opArchiveFormat;
+
+  /// No description provided for @opBinEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'The trash is empty.'**
+  String get opBinEmpty;
+
+  /// No description provided for @opChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get opChange;
+
   /// No description provided for @opChoose.
   ///
   /// In en, this message translates to:
   /// **'Choose a location'**
   String get opChoose;
 
+  /// No description provided for @opContents.
+  ///
+  /// In en, this message translates to:
+  /// **'Contents'**
+  String get opContents;
+
+  /// No description provided for @opCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Counting…'**
+  String get opCount;
+
+  /// No description provided for @opCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create'**
+  String get opCreate;
+
+  /// No description provided for @opDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default program'**
+  String get opDefault;
+
+  /// No description provided for @opDefaultMark.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get opDefaultMark;
+
   /// No description provided for @opDeletePrompt.
   ///
   /// In en, this message translates to:
   /// **'Delete permanently? This cannot be undone.'**
   String get opDeletePrompt;
+
+  /// No description provided for @opDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get opDeleted;
+
+  /// No description provided for @opEmptyBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty trash'**
+  String get opEmptyBin;
+
+  /// No description provided for @opEmptyPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete everything in the trash permanently?'**
+  String get opEmptyPrompt;
+
+  /// No description provided for @opExecute.
+  ///
+  /// In en, this message translates to:
+  /// **'Execute'**
+  String get opExecute;
+
+  /// No description provided for @opGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get opGroup;
 
   /// No description provided for @opInvalidName.
   ///
@@ -989,6 +1079,12 @@ abstract class AppLocalizations {
   /// **'Enter /path or connection:/path.'**
   String get opInvalidTarget;
 
+  /// No description provided for @opLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Link target'**
+  String get opLink;
+
   /// No description provided for @opLocal.
   ///
   /// In en, this message translates to:
@@ -1001,11 +1097,59 @@ abstract class AppLocalizations {
   /// **'Name'**
   String get opName;
 
+  /// No description provided for @opNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get opNone;
+
+  /// No description provided for @opOthers.
+  ///
+  /// In en, this message translates to:
+  /// **'Others'**
+  String get opOthers;
+
+  /// No description provided for @opOwner.
+  ///
+  /// In en, this message translates to:
+  /// **'Owner'**
+  String get opOwner;
+
+  /// No description provided for @opPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get opPermissions;
+
   /// No description provided for @opPlace.
   ///
   /// In en, this message translates to:
   /// **'Location'**
   String get opPlace;
+
+  /// No description provided for @opRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get opRead;
+
+  /// No description provided for @opRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get opRestore;
+
+  /// No description provided for @opSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get opSave;
+
+  /// No description provided for @opSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select'**
+  String get opSelect;
 
   /// No description provided for @opSelection.
   ///
@@ -1013,17 +1157,41 @@ abstract class AppLocalizations {
   /// **'Files: {files} · Folders: {dirs}'**
   String opSelection(Object dirs, Object files);
 
+  /// No description provided for @opStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get opStop;
+
   /// No description provided for @opTarget.
   ///
   /// In en, this message translates to:
   /// **'Destination folder'**
   String get opTarget;
 
+  /// No description provided for @opText.
+  ///
+  /// In en, this message translates to:
+  /// **'Containing text'**
+  String get opText;
+
   /// No description provided for @opTrashPrompt.
   ///
   /// In en, this message translates to:
   /// **'Move to trash?'**
   String get opTrashPrompt;
+
+  /// No description provided for @opType.
+  ///
+  /// In en, this message translates to:
+  /// **'Type'**
+  String get opType;
+
+  /// No description provided for @opWrite.
+  ///
+  /// In en, this message translates to:
+  /// **'Write'**
+  String get opWrite;
 
   /// No description provided for @panelAccess.
   ///
