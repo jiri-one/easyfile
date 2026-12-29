@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
@@ -94,6 +95,9 @@ func Machine(ctx context.Context) string {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength != 0 && (r.Method != "PUT" || r.URL.Path != "/v1/content") {
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
+	}
 	if r.TLS != nil && Machine(r.Context()) == "" {
 		writeError(w, &files.Error{Code: files.Unauthorized})
 		return
@@ -183,10 +187,14 @@ var invalid = &files.Error{Code: files.Invalid}
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20))
-	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+	controller := http.NewResponseController(w)
+	if d.Decode(v) != nil || d.Decode(new(json.RawMessage)) != io.EOF {
+		controller.SetReadDeadline(time.Now())
+		w.Header().Set("Connection", "close")
 		writeError(w, invalid)
 		return false
 	}
+	controller.SetReadDeadline(time.Time{})
 	return true
 }
 func writeJSON(w http.ResponseWriter, v any) {

@@ -377,10 +377,12 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 type deadlineResponse struct {
 	*httptest.ResponseRecorder
 	deadline time.Time
+	started  bool
 }
 
 func (w *deadlineResponse) SetReadDeadline(deadline time.Time) error {
 	w.deadline = deadline
+	w.started = w.started || !deadline.IsZero()
 	return nil
 }
 
@@ -389,7 +391,7 @@ func TestRefusalStopsReadingTheBody(t *testing.T) {
 	defer s.Jobs.Close()
 	for _, path := range []string{"list", "pair"} {
 		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
-		req := httptest.NewRequest("POST", "https://example.test/v1/"+path, strings.NewReader("{}"))
+		req := httptest.NewRequest("POST", "https://example.test/v1/"+path, strings.NewReader("{"))
 		s.authenticated(w, req)
 		if w.Code < 400 || w.deadline.IsZero() || w.deadline.After(time.Now().Add(10*time.Second)) {
 			t.Fatal(path, w.Code, w.deadline)
@@ -553,5 +555,86 @@ func TestPairingKeepsTheJobUntilRemoval(t *testing.T) {
 	}
 	if len(s.Jobs.List("")) != 0 {
 		t.Fatal("forgotten device kept a job")
+	}
+}
+
+func TestJSONBodyLimits(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	target, err := pairDevice(t, s, startPeer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := remote.New(target)
+	defer client.Close()
+	var ticket api.Ticket
+	req := api.TicketRequest{Paths: []string{s.Dirs.Home}, Rights: api.Read}
+	if err := client.JSON(t.Context(), "POST", "tickets", nil, req, &ticket); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"paths": []string{s.Dirs.Home}, "extra": strings.Repeat("x", 1<<20)}
+	var reply []api.StatResult
+	if err := client.JSON(t.Context(), "POST", "stats", nil, body, &reply); err != nil {
+		t.Fatal(err)
+	}
+	granted := remote.New(*client.WithTicket(ticket))
+	defer granted.Close()
+	if err := granted.JSON(t.Context(), "POST", "stats", nil, body, &reply); files.CodeOf(err) != files.Invalid {
+		t.Error("ticket body limit", err)
+	}
+	for _, token := range []string{"", target.Token, ticket.Token} {
+		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+		r := httptest.NewRequest("POST", "/v1/stats", strings.NewReader(`{"paths":[]}`))
+		if token == "" {
+			s.ServeHTTP(w, r)
+		} else {
+			r.TLS = &tls.ConnectionState{}
+			r.Header.Set("Authorization", "Bearer "+token)
+			s.authenticated(w, r)
+		}
+		if w.Code != 200 || !w.started || !w.deadline.IsZero() {
+			t.Error("wrong JSON deadline", w.Code, w.started, w.deadline)
+		}
+	}
+}
+
+type testConn struct {
+	net.Conn
+	addr   net.IP
+	closed bool
+}
+
+func (c *testConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: c.addr} }
+func (c *testConn) Close() error         { c.closed = true; return nil }
+
+func TestPendingConnectionsPerAddress(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	target, err := pairDevice(t, s, startPeer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := s.net.server.ConnState
+	open := func(ip string) *testConn {
+		c := &testConn{addr: net.ParseIP(ip)}
+		state(c, http.StateNew)
+		t.Cleanup(func() { state(c, http.StateClosed) })
+		return c
+	}
+	first := open("192.0.2.1")
+	for range 63 {
+		if open("192.0.2.1").closed {
+			t.Fatal("closed under limit")
+		}
+	}
+	if !open("192.0.2.1").closed || open("192.0.2.2").closed {
+		t.Fatal("address limit missing or shared")
+	}
+	ctx := s.net.server.ConnContext(t.Context(), first)
+	r := httptest.NewRequestWithContext(ctx, "GET", "https://example.test/v1/info", nil)
+	r.Header.Set("Authorization", "Bearer "+target.Token)
+	s.authenticated(httptest.NewRecorder(), r)
+	if open("192.0.2.1").closed {
+		t.Fatal("authorized connection still counted")
 	}
 }

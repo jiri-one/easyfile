@@ -103,14 +103,7 @@ func (s *Server) setListen(enabled bool) error {
 		Handler: http.HandlerFunc(s.authenticated), ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx },
-		ConnState: func(conn net.Conn, state http.ConnState) {
-			switch state {
-			case http.StateNew:
-				n.open.Store(conn, struct{}{})
-			case http.StateClosed, http.StateHijacked:
-				n.open.Delete(conn)
-			}
-		},
+		ConnState:   n.track,
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, connectionKey{}, conn)
 		},
@@ -118,6 +111,28 @@ func (s *Server) setListen(enabled bool) error {
 	}
 	go n.server.Serve(n.listener)
 	return nil
+}
+
+func (n *network) track(conn net.Conn, state http.ConnState) {
+	switch state {
+	case http.StateNew:
+		// Reserve room for other addresses until the first authenticated request.
+		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+		count := 0
+		n.open.Range(func(_, pending any) bool {
+			if pending == host {
+				count++
+			}
+			return count < 64
+		})
+		if count >= 64 {
+			conn.Close()
+			return
+		}
+		n.open.Store(conn, host)
+	case http.StateClosed, http.StateHijacked:
+		n.open.Delete(conn)
+	}
 }
 
 func (s *Server) closeNetwork() {
@@ -170,13 +185,16 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		restricted = &ticketFS{access: a, disk: s.Local}
-	}
-	if r.Method != "PUT" || r.URL.Path != "/v1/content" {
-		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+		if r.Method != "PUT" || r.URL.Path != "/v1/content" {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	conn, _ := ctx.Value(connectionKey{}).(net.Conn)
+	if conn != nil {
+		s.net.open.Store(conn, "")
+	}
 	stop := context.AfterFunc(a.Context, func() {
 		cancel()
 		if conn != nil {
