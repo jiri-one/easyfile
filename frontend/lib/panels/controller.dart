@@ -400,6 +400,7 @@ class PanelController extends ChangeNotifier {
   bool counting(String name) => _counting.containsKey(name);
 
   void select(bool? value, {String? pattern}) {
+    if (_disposed) return;
     _anchor = null;
     final matcher = pattern == null
         ? null

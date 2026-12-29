@@ -23,6 +23,29 @@ PanelTabs left(WidgetTester tester) =>
     tester.widget<PanelView>(find.byType(PanelView).first).tabs;
 
 void main() {
+  testWidgets('closing results while a copy starts leaves no error', (
+    tester,
+  ) async {
+    final s = Screen();
+    final pending = s.client.slowStart = Completer<void>();
+    await s.show(tester);
+    left(tester).addResults(
+      const SearchQuery(Location('/home')),
+      Stream.value(found('/home/sub/notes.txt')),
+    );
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.space);
+    await press(tester, LogicalKeyboardKey.f5);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(s.client.lastJob!.sources, [const Location('/home/sub/notes.txt')]);
+    await press(tester, LogicalKeyboardKey.keyW, ctrl: true);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(left(tester).count, 1);
+    expect(find.text('Operation failed'), findsNothing);
+  });
+
   testWidgets(
     'results stream into a new tab, stay sorted and keep duplicate names separate',
     (tester) async {
