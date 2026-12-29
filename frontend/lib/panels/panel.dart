@@ -52,13 +52,15 @@ class PanelView extends StatelessWidget {
     final machine = panel.results || folder.isLocal
         ? null
         : panel.backend.machine(folder.fs);
-    final selection = t.panelSelected(
-      formats.number(panel.items.length),
-      formats.number(panel.selected.length),
-      formats.size(panel.selectedBytes),
-      formats.size(panel.totalBytes),
-    );
-    final space = panel.space;
+    final selection = panel.ready
+        ? t.panelSelected(
+            formats.number(panel.items.length),
+            formats.number(panel.selected.length),
+            formats.size(panel.selectedBytes),
+            formats.size(panel.totalBytes),
+          )
+        : '';
+    final space = panel.ready ? panel.space : null;
     final percent = space == null || space.total == 0
         ? 0
         : (space.free * 100 / space.total).round();

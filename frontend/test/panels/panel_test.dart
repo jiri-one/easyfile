@@ -13,6 +13,38 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fakes.dart';
 
+Future<void> showPanel(
+  WidgetTester tester,
+  PanelTabs tabs,
+  ValueChanged<Command> run,
+) async {
+  await tester.pumpWidget(
+    Services(
+      backend: tabs.panel.backend,
+      host: TestHost(),
+      settings: Settings(),
+      child: MaterialApp(
+        theme: fileTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: tabs,
+            builder: (context, _) => PanelView(
+              tabs: tabs,
+              active: true,
+              activate: () {},
+              places: Command.placesLeft,
+              run: run,
+              save: () {},
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('pointer gestures, tabs, path edit and inline rename', (
     tester,
@@ -23,31 +55,7 @@ void main() {
     addTearDown(backend.dispose);
     addTearDown(tabs.dispose);
     final commands = <Command>[];
-    await tester.pumpWidget(
-      Services(
-        backend: backend,
-        host: TestHost(),
-        settings: Settings(),
-        child: MaterialApp(
-          theme: fileTheme(),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: Scaffold(
-            body: ListenableBuilder(
-              listenable: tabs,
-              builder: (context, _) => PanelView(
-                tabs: tabs,
-                active: true,
-                activate: () {},
-                places: Command.placesLeft,
-                run: commands.add,
-                save: () {},
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await showPanel(tester, tabs, commands.add);
     expect(find.text('notes'), findsOneWidget);
     expect(find.text('txt'), findsOneWidget);
     await tester.tap(find.text('notes'));
@@ -78,6 +86,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.newPath, '/work/report.txt');
     expect(tabs.panel.current!.entry.name, 'report.txt');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a vanished disk leaves no numbers behind', (tester) async {
+    const disk = Location('/media/disk');
+    final client = TestClient()
+      ..space = Space(
+        mount: disk.path,
+        type: 'ext4',
+        free: 512 << 20,
+        total: 1 << 30,
+      );
+    final backend = TestBackend(client);
+    final tabs = PanelTabs(backend, disk, hidden: false);
+    addTearDown(backend.dispose);
+    addTearDown(tabs.dispose);
+    await showPanel(tester, tabs, (_) {});
+    expect(find.textContaining('0 out of 3'), findsOneWidget);
+    expect(find.textContaining('512'), findsOneWidget);
+
+    client.errors[disk] = const BackendError(ErrorCode.notFound, '');
+    tabs.panel.changed();
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.textContaining('out of'), findsNothing);
+    expect(find.textContaining('512'), findsNothing);
+
+    client.errors.clear();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('0 out of 3'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
