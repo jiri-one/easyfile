@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -134,9 +135,32 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	d.Entry, err = entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)
 	d.Inode = stat.Ino
-	d.Owner = strconv.FormatUint(uint64(stat.Uid), 10)
-	d.Group = strconv.FormatUint(uint64(stat.Gid), 10)
+	d.Owner = accountName(account{id: stat.Uid})
+	d.Group = accountName(account{id: stat.Gid, group: true})
 	return d, files.Wrap(path, err)
+}
+
+type account struct {
+	id    uint32
+	group bool
+}
+
+var accounts sync.Map
+
+func accountName(key account) string {
+	if name, ok := accounts.Load(key); ok {
+		return name.(string)
+	}
+	name := strconv.FormatUint(uint64(key.id), 10)
+	if key.group {
+		if g, err := user.LookupGroupId(name); err == nil && g.Name != "" {
+			name = g.Name
+		}
+	} else if u, err := user.LookupId(name); err == nil && u.Username != "" {
+		name = u.Username
+	}
+	accounts.Store(key, name)
+	return name
 }
 
 func (f *FS) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {

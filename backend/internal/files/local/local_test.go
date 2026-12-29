@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -179,5 +181,28 @@ func TestOptionalMetadataDoesNotHideIOErrors(t *testing.T) {
 	}
 	if !errors.Is(MetadataError(syscall.EIO), syscall.EIO) {
 		t.Fatal("lost IO error")
+	}
+}
+
+func TestStatOwnerAndGroup(t *testing.T) {
+	dir := t.TempDir()
+	info, err := os.Stat(dir)
+	must(t, err)
+	stat := info.Sys().(*syscall.Stat_t)
+	owner := strconv.FormatUint(uint64(stat.Uid), 10)
+	if u, err := user.LookupId(owner); err == nil {
+		owner = u.Username
+	}
+	group := strconv.FormatUint(uint64(stat.Gid), 10)
+	if g, err := user.LookupGroupId(group); err == nil {
+		group = g.Name
+	}
+	disk := &FS{}
+	for range 2 {
+		detail, err := disk.Stat(t.Context(), dir)
+		must(t, err)
+		if detail.Owner != owner || detail.Group != group {
+			t.Fatal("unexpected file owner or group")
+		}
 	}
 }
