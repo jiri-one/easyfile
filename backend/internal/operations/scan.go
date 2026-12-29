@@ -26,6 +26,7 @@ type plan struct {
 	workers   int
 	reserved  map[string]bool
 	checked   map[folderPair]error
+	disks     map[uint64]string
 	compare   []byte
 }
 
@@ -37,14 +38,14 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		if err != nil {
 			return nil, err
 		}
+		p.dest = dest
 		info, err := dest.Stat(ctx, spec.Dest.Path)
-		if err != nil {
+		if err := p.destination(spec.Dest.Path, info, err); err != nil {
 			return nil, err
 		}
 		if info.Entry.Kind != files.Dir && info.Entry.TargetKind != files.Dir {
 			return nil, invalid(spec.Dest.Path)
 		}
-		p.dest = dest
 		if _, ok := dest.(*local.FS); !ok {
 			p.workers = 8
 		}

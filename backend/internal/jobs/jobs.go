@@ -30,9 +30,10 @@ type Manager struct {
 }
 
 type record struct {
-	Restarts int     `json:",omitempty"`
-	Request  string  `json:",omitempty"`
-	Remote   *mirror `json:",omitempty"`
+	Folders  map[string]operations.Folder `json:",omitempty"`
+	Restarts int                          `json:",omitempty"`
+	Request  string                       `json:",omitempty"`
+	Remote   *mirror                      `json:",omitempty"`
 	Job      api.Job
 	Spec     api.JobSpec
 	Owner    string
@@ -153,7 +154,7 @@ func (t *task) run(input record) {
 		var retry operations.RetrySet
 		retry, err = m.retrySet(input)
 		options := operations.Options{
-			JobID: input.Job.ID, Resume: input.Planned, Retry: retry,
+			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders,
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
 		if err == nil {

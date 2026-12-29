@@ -29,6 +29,7 @@ type Control interface {
 }
 
 type Options struct {
+	Folders  map[string]Folder
 	JobID    string
 	Answer   api.Answer
 	Approved map[string]Approval

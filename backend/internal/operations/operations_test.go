@@ -223,6 +223,8 @@ func TestNumberingUsesOriginalOrder(t *testing.T) {
 		must(t, os.WriteFile(b, []byte("second"), 0600))
 		if kind != api.Move {
 			must(t, os.WriteFile(a, []byte("first"), 0600))
+		} else {
+			must(t, os.WriteFile(out+"/cover.jpg", []byte("first"), 0600))
 		}
 		run := &testRun{disk: &local.FS{}}
 		spec := job(kind, out, a, b)

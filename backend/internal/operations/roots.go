@@ -68,9 +68,12 @@ func (p *plan) roots(resolver Resolver) error {
 			roots = append(roots, &item{paths: source})
 		}
 		input := make([]files.StatResult, len(roots))
-		for _, group := range groups {
+		for id, group := range groups {
 			found, err := files.Stats(p.ctx, group.place, group.paths)
 			if err != nil {
+				return err
+			}
+			if err := p.parents(id, group, found); err != nil {
 				return err
 			}
 			for i, index := range group.indices {
@@ -98,11 +101,13 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 			if files.CodeOf(err) == files.Offline {
 				return err
 			}
-			if p.options.Resume && takes && files.CodeOf(err) == files.NotFound {
+			if !p.options.Resume || !takes || files.CodeOf(err) != files.NotFound {
+				p.control.Problem(Failure{Location: src, Tree: true}, err)
 				continue
 			}
-			p.control.Problem(Failure{Location: src, Tree: true}, err)
-			continue
+			if p.spec.Kind != api.Move {
+				continue
+			}
 		}
 		t.entry, t.paths.inode = info.Entry, info.Inode
 		if dest := p.spec.Dest; dest != nil {
@@ -110,7 +115,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 			if err := p.restoreName(t); err != nil {
 				return err
 			}
-			if sameFS(src, *dest) {
+			if err == nil && sameFS(src, *dest) {
 				if err := safeDestination(t.place(), src.Path, t.target(), t.entry.Kind); err != nil {
 					return err
 				}
@@ -135,6 +140,15 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 		var cached *files.StatResult
 		if output != nil {
 			cached = &output[i]
+			if t.entry.Kind == "" {
+				if files.CodeOf(cached.Err) == files.Offline {
+					return cached.Err
+				}
+				if cached.Err != nil {
+					p.problem(t, &files.Error{Code: files.NotFound, Path: t.source().Path}, true)
+				}
+				continue
+			}
 		}
 		if err := p.add(t, cached, len(p.options.Retry) == 0); err != nil {
 			return err

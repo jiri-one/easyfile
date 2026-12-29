@@ -134,6 +134,9 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 			current.skip = true
 			continue
 		}
+		if current.renamed || current.existing == nil {
+			p.control.Stored()
+		}
 		if current.renamed {
 			current.complete = true
 			p.control.Advance(current.entry.Name, 1, 0)
@@ -351,7 +354,8 @@ func (p *plan) removeDirectories() {
 }
 
 func (p *plan) finishDir(task *item) error {
-	if p.dest == nil || task.existing != nil && !p.options.Resume || task.entry.Mode == 0 && task.entry.Modified == 0 {
+	_, merged := p.options.Folders[task.target()]
+	if p.dest == nil || task.existing != nil && (!p.options.Resume || merged) || task.entry.Mode == 0 && task.entry.Modified == 0 {
 		return nil
 	}
 	_, srcLocal := task.place().(*local.FS)
@@ -442,5 +446,13 @@ func (p *plan) flush() error {
 	if !required {
 		return nil
 	}
-	return retry(p.control, func() error { return disk.Sync(p.ctx, p.spec.Dest.Path) })
+	if len(p.disks) == 0 {
+		p.disks = map[uint64]string{0: p.spec.Dest.Path}
+	}
+	for _, folder := range p.disks {
+		if err := retry(p.control, func() error { return disk.Sync(p.ctx, folder) }); err != nil {
+			return err
+		}
+	}
+	return nil
 }

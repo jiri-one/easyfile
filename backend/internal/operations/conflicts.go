@@ -13,6 +13,7 @@ type Approval struct {
 }
 
 type Conflicts struct {
+	Folders map[string]Folder
 	Sample  []api.Conflict
 	Targets map[string]Approval
 }
@@ -61,6 +62,9 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		cached = &files.StatResult{Details: info, Err: err}
 	}
 	info, err := cached.Details, cached.Err
+	if _, merged := p.options.Folders[task.target()]; merged && err != nil {
+		return p.destination(task.target(), info, err)
+	}
 	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}
@@ -74,6 +78,9 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		}
 	}
 	if task.entry.Kind == files.Dir && info.Entry.Kind == files.Dir {
+		if _, merged := p.options.Folders[task.target()]; merged || !p.options.Resume {
+			return p.destination(task.target(), info, nil)
+		}
 		return nil
 	}
 	rel := task.relative()
