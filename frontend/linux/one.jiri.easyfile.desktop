@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=EasyFile
+Comment=Browse and manage files in two panels
+Comment[cs]=Správa souborů ve dvou panelech
+Exec=easyfile %F
+TryExec=easyfile
+MimeType=inode/directory;
+Icon=one.jiri.easyfile
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=files;folders;copy;soubory;složky;kopírování;
+StartupNotify=false
+StartupWMClass=one.jiri.easyfile

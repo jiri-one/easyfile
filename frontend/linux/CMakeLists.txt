@@ -126,3 +126,8 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${APPLICATION_ID}.desktop"
+  DESTINATION "share/applications")
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../branding/icon.svg"
+  DESTINATION "share/icons/hicolor/scalable/apps" RENAME "${APPLICATION_ID}.svg")
