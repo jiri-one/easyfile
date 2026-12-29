@@ -1,0 +1,258 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'theme.dart';
+
+export 'formats.dart';
+export 'theme.dart';
+
+bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
+String withKeys(String label, String keys) =>
+    keys.isEmpty ? label : '$label ($keys)';
+
+class ToolButton extends StatelessWidget {
+  const ToolButton(this.icon, this.tooltip, this.onPressed, {super.key});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      IconButton(icon: Icon(icon), tooltip: tooltip, onPressed: onPressed);
+}
+
+class FileButton extends StatelessWidget {
+  const FileButton(
+    this.label,
+    this.onPressed, {
+    super.key,
+    this.autofocus = false,
+    this.primary = false,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+  final bool autofocus;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) => primary
+      ? FilledButton(
+          onPressed: onPressed,
+          autofocus: autofocus,
+          child: Text(label),
+        )
+      : OutlinedButton(
+          onPressed: onPressed,
+          autofocus: autofocus,
+          child: Text(label),
+        );
+}
+
+class FileField extends StatelessWidget {
+  const FileField(
+    this.label, {
+    super.key,
+    required this.controller,
+    this.focusNode,
+    this.autofocus = false,
+    this.obscureText = false,
+    this.onChanged,
+    this.onSubmitted,
+    this.error,
+  });
+  final String label;
+  final TextEditingController controller;
+  final FocusNode? focusNode;
+  final bool autofocus;
+  final bool obscureText;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    focusNode: focusNode,
+    autofocus: autofocus,
+    obscureText: obscureText,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(labelText: label, errorText: error),
+  );
+}
+
+class FileRow extends StatelessWidget {
+  const FileRow({
+    super.key,
+    required this.child,
+    required this.onPressed,
+    this.selected = false,
+    this.autofocus = false,
+    this.focusNode,
+  });
+  final Widget child;
+  final VoidCallback? onPressed;
+  final bool selected;
+  final bool autofocus;
+  final FocusNode? focusNode;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    child: TextButton(
+      onPressed: onPressed,
+      autofocus: autofocus,
+      focusNode: focusNode,
+      style: TextButton.styleFrom(
+        alignment: AlignmentDirectional.centerStart,
+        minimumSize: Size(double.infinity, isPhone(context) ? 48 : 36),
+        shape: const RoundedRectangleBorder(),
+        backgroundColor: selected ? wash : Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      ),
+      child: child,
+    ),
+  );
+}
+
+class FileHeader extends StatelessWidget {
+  const FileHeader(this.title, {super.key, this.actions = const []});
+  final String title;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: wash,
+    child: Padding(
+      padding: const EdgeInsets.only(left: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: Theme.of(context).textTheme.titleLarge,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ...actions,
+          ToolButton(
+            Icons.close,
+            withKeys(
+              MaterialLocalizations.of(context).closeButtonTooltip,
+              'Esc',
+            ),
+            () => Navigator.maybePop(context),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class FilePage extends StatelessWidget {
+  const FilePage({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions = const [],
+  });
+  final String title;
+  final Widget child;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          FileHeader(title, actions: actions),
+          Expanded(child: child),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<T?> showFileDialog<T>(BuildContext context, WidgetBuilder builder) =>
+    showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: scrim,
+      transitionDuration: Duration.zero,
+      pageBuilder: (context, _, _) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.maybePop(context),
+        },
+        child: Focus(autofocus: true, child: Builder(builder: builder)),
+      ),
+    );
+
+class FileDialog extends StatelessWidget {
+  const FileDialog({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions = const [],
+    this.width = 620,
+    this.scrollable = true,
+  });
+  final String title;
+  final Widget child;
+  final List<Widget> actions;
+  final double width;
+  final bool scrollable;
+
+  @override
+  Widget build(BuildContext context) {
+    final phone = isPhone(context);
+    return SafeArea(
+      child: Padding(
+        padding:
+            MediaQuery.viewInsetsOf(context) + EdgeInsets.all(phone ? 0 : 16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: phone ? double.infinity : width,
+            ),
+            child: Material(
+              color: Colors.white,
+              shape: const RoundedRectangleBorder(side: BorderSide(width: 1.5)),
+              child: Column(
+                mainAxisSize: phone ? MainAxisSize.max : MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FileHeader(title),
+                  Flexible(
+                    fit: phone ? FlexFit.tight : FlexFit.loose,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: scrollable
+                          ? SingleChildScrollView(child: child)
+                          : child,
+                    ),
+                  ),
+                  if (actions.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: actions,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

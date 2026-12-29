@@ -1,29 +1,110 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import 'client.dart';
 import 'models.dart';
 
-/// The live state of the backend of this machine: its jobs and connections.
-/// Follows the events and connects again when the backend restarts.
 class Backend extends ChangeNotifier {
   Backend(this.client);
 
   final BackendClient client;
+  final _jobs = <String, Job>{};
+  final _connections = <String, Connection>{};
+  final _changes = StreamController<Location>.broadcast();
+  final _paired = StreamController<Device>.broadcast();
+  Set<Location> _watched = {};
+  WebSocket? _socket;
+  Timer? _retry;
+  bool _closed = false;
+  int _delay = 1;
+  bool _reconnect = false;
 
-  bool get online => throw UnimplementedError();
+  bool get online => _socket != null;
+  List<Job> get jobs =>
+      _jobs.values.toList()..sort((a, b) => a.started.compareTo(b.started));
+  List<Connection> get connections => _connections.values.toList();
+  Connection? connection(String id) => _connections[id];
+  Stream<Location> get changes => _changes.stream;
+  Stream<Device> get pairedDevices => _paired.stream;
 
-  /// The newest last.
-  List<Job> get jobs => throw UnimplementedError();
+  set watched(Set<Location> folders) {
+    if (setEquals(folders, _watched)) return;
+    _watched = Set.of(folders);
+    _watch();
+  }
 
-  List<Connection> get connections => throw UnimplementedError();
+  void _watch() => _socket?.add(jsonEncode({'watch': _watched.toList()}));
 
-  Connection? connection(String id) => throw UnimplementedError();
+  Future<void> start() async {
+    try {
+      final socket = await client.events();
+      if (_closed) {
+        await socket.close();
+        return;
+      }
+      _socket = socket;
+      _delay = 1;
+      _jobs.clear();
+      _connections.clear();
+      _watch();
+      if (_reconnect) _watched.forEach(_changes.add);
+      _reconnect = true;
+      notifyListeners();
+      await for (final message in socket) {
+        if (_closed) return;
+        _receive(BackendEvent.fromJson(jsonDecode(message as String) as Json));
+      }
+    } on IOException {
+      // The service can be restarted while the app stays open.
+    } finally {
+      _socket = null;
+      if (!_closed) {
+        _retry = Timer(Duration(seconds: _delay), start);
+        _delay = (_delay * 2).clamp(1, 30);
+        notifyListeners();
+      }
+    }
+  }
 
-  /// Folders that should be read again.
-  Stream<Location> get changes => throw UnimplementedError();
+  void _receive(BackendEvent? event) {
+    switch (event) {
+      case JobEvent(:final job):
+        final previous = _jobs[job.id];
+        _jobs[job.id] = job;
+        if (job.state.isFinished && previous?.state.isFinished != true) {
+          final affected = {for (final source in job.sources) source.parent};
+          if (job.dest case final dest?) {
+            affected.add(job.kind == JobKind.pack ? dest.parent : dest);
+          }
+          affected.intersection(_watched).forEach(_changes.add);
+        }
+      case JobRemoved(:final id):
+        _jobs.remove(id);
+      case ConnectionEvent(:final connection):
+        _connections[connection.id] = connection;
+      case ConnectionRemoved(:final id):
+        _connections.remove(id);
+      case FolderChanged(:final location):
+        return _changes.add(location);
+      case DevicePaired(:final device):
+        return _paired.add(device);
+      case null:
+        return;
+    }
+    notifyListeners();
+  }
 
-  Stream<Device> get pairedDevices => throw UnimplementedError();
-
-  /// The folders the panels show.
-  set watched(Set<Location> folders) => throw UnimplementedError();
+  @override
+  void dispose() {
+    _closed = true;
+    _retry?.cancel();
+    _socket?.close();
+    _changes.close();
+    _paired.close();
+    client.close();
+    super.dispose();
+  }
 }
