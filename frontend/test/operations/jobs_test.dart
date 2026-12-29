@@ -281,6 +281,20 @@ void main() {
     expect(client.actions, isEmpty);
   });
 
+  testWidgets('a new question after Retry opens by itself', (tester) async {
+    backend.jobs = [job(JobState.asking, count: 2)];
+    await mount(tester, backend, child: const JobsIndicator());
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    backend.update();
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsNothing);
+    backend.jobs = [job(JobState.asking, count: 1, started: 2)];
+    backend.update();
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsOneWidget);
+  });
+
   testWidgets('replacing files takes Enter on the button itself', (
     tester,
   ) async {

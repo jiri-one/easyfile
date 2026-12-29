@@ -155,6 +155,7 @@ Job job(
   JobState state, {
   String id = '1',
   JobKind kind = JobKind.copy,
+  int started = 1,
   int finished = 0,
   int done = 50,
   int count = 0,
@@ -173,7 +174,7 @@ Job job(
   'speed': 10,
   if (flushing) 'flushing': true,
   'current': name ?? 'test.txt',
-  'started': 1,
+  'started': started,
   'finished': finished,
   'errorCount': error == null ? 0 : 1,
   'sources': [Location('/source/${name ?? 'test.txt'}', fs: from).toJson()],

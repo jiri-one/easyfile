@@ -83,7 +83,7 @@ class JobsIndicator extends StatefulWidget {
 
 class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
   final _opened = DateTime.now().microsecondsSinceEpoch * 1000;
-  final _shown = <String>{};
+  final _shown = <(String, int)>{};
   bool _prompting = false;
 
   @override
@@ -104,7 +104,7 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
     final next = backend.jobs
         .where(
           (j) =>
-              !_shown.contains(j.id) &&
+              !_shown.contains((j.id, j.started)) &&
               (j.state == JobState.asking ||
                   j.finished >= _opened && _unavailable(j)),
         )
@@ -114,7 +114,7 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
     scheduleMicrotask(() async {
       if (!mounted) return;
       if (backend.jobs.contains(next)) {
-        _shown.add(next.id);
+        _shown.add((next.id, next.started));
         if (next.state == JobState.asking) {
           await resolveConflicts(context, next);
         } else {
