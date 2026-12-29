@@ -16,6 +16,7 @@ class SearchResults {
   late final StreamSubscription<Job> _jobs;
   StreamSubscription<Found>? _subscription;
   Timer? _timer;
+  int _generation = 0;
   final _pending = <FileItem>[];
   Rows rows = Rows([], 0);
   Object? error;
@@ -25,6 +26,7 @@ class SearchResults {
 
   void start(Stream<Found> results) {
     stop();
+    _generation++;
     rows = Rows([], 0);
     error = null;
     focus = null;
@@ -100,33 +102,62 @@ class SearchResults {
     changed();
   }
 
-  void _completed(Job job) {
+  Future<bool> _missing(String path) async {
+    try {
+      await backend.client.stat(Location(path, fs: query.folder.fs));
+    } on BackendError catch (e) {
+      return e.code == ErrorCode.notFound;
+    } on Exception {
+      return false;
+    }
+    return false;
+  }
+
+  Future<void> _completed(Job job) async {
     if (job.kind != JobKind.move &&
         job.kind != JobKind.delete &&
         job.kind != JobKind.trash) {
       return;
     }
     if (job.state != JobState.done) return;
-    final removed = {
+    final sources = {
       for (final source in job.sources)
         if (source.fs == query.folder.fs &&
             !job.errors.any((e) => e.path == source.path))
           source.path,
     };
-    if (removed.isEmpty) return;
-    bool keep(FileItem row) {
+    if (sources.isEmpty) return;
+    final affected = <String, List<FileItem>>{};
+    for (final row in rows.items.followedBy(_pending)) {
       var path = row.id;
       while (path.isNotEmpty) {
-        if (removed.contains(path)) return false;
+        if (sources.contains(path)) {
+          (affected[path] ??= []).add(row);
+          break;
+        }
         final slash = path.lastIndexOf('/');
         if (slash < 1) break;
         path = path.substring(0, slash);
       }
-      return true;
     }
 
-    _pending.retainWhere(keep);
-    final retained = rows.items.where(keep).toList();
+    final generation = _generation;
+    final removed = <FileItem>{};
+    for (final MapEntry(key: path, value: items) in affected.entries) {
+      if (generation != _generation) return;
+      if (job.kind != JobKind.move || await _missing(path)) {
+        removed.addAll(items);
+      } else {
+        // A merged folder can contain both skipped and moved files.
+        for (final row in items) {
+          if (generation != _generation) return;
+          if (row.id != path && await _missing(row.id)) removed.add(row);
+        }
+      }
+    }
+    if (generation != _generation || removed.isEmpty) return;
+    _pending.removeWhere(removed.contains);
+    final retained = rows.items.where((row) => !removed.contains(row)).toList();
     if (retained.length == rows.items.length) return;
     rows = Rows(retained, retained.fold(0, (n, item) => n + item.bytes));
     changed();
@@ -144,6 +175,7 @@ class SearchResults {
   }
 
   void dispose() {
+    _generation++;
     _subscription?.cancel();
     _jobs.cancel();
     _timer?.cancel();

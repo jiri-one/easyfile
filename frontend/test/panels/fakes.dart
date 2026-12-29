@@ -39,6 +39,7 @@ class TestClient extends Fake implements BackendClient {
   final aborted = <Location>[];
   final delayed = <Location, Completer<Listing>>{};
   final errors = <Location, Object>{};
+  final existing = <Location>{};
   Space? space;
   JobSpec? lastJob;
   final queries = <SearchQuery>[];
@@ -61,6 +62,25 @@ class TestClient extends Fake implements BackendClient {
 
   Location? renamed;
   String? newPath;
+
+  @override
+  Future<Details> stat(Location file) async {
+    if (errors[file] case final error?) throw error;
+    if (!existing.contains(file)) {
+      throw BackendError(ErrorCode.notFound, file.path);
+    }
+    return Details.fromJson({
+      'entry': {
+        'name': file.name,
+        'kind': 'file',
+        'size': 10,
+        'modified': 0,
+        'mode': 0,
+      },
+      'owner': '',
+      'group': '',
+    });
+  }
 
   @override
   Future<Job> start(JobSpec spec) async {

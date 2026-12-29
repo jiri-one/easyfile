@@ -113,6 +113,47 @@ void main() {
     },
   );
 
+  testWidgets('a move keeps skipped and unreachable search results', (
+    tester,
+  ) async {
+    final s = Screen();
+    const skipped = Location('/home/skipped');
+    const merged = Location('/home/merged');
+    final sources = [skipped, merged, const Location('/home/moved')];
+    final unknown = merged.child('unknown');
+    s.client.existing.addAll([skipped, merged]);
+    s.client.errors[unknown] = const BackendError(ErrorCode.denied, 'denied');
+    await s.show(tester);
+    left(tester).addResults(
+      const SearchQuery(Location('/home')),
+      Stream.fromIterable([
+        found(skipped.path),
+        found(unknown.path),
+        found('/home/merged/moved'),
+        found('/home/moved'),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    s.backend.completed.add(
+      Job.fromJson({
+        'id': 'move',
+        'kind': 'move',
+        'state': 'done',
+        'machine': 'local',
+        'sources': [for (final source in sources) source.toJson()],
+        'speed': 0,
+        'current': '',
+        'started': 0,
+        'finished': 1,
+        'errorCount': 0,
+      }),
+    );
+    await tester.pumpAndSettle();
+    final panel = left(tester).panel;
+    expect(panel.items.map((row) => row.id), [skipped.path, unknown.path]);
+    expect(panel.totalBytes, 20);
+  });
+
   testWidgets(
     'completed operations prune exact sources in results, even in a background tab',
     (tester) async {
