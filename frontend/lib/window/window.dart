@@ -155,6 +155,7 @@ class _FileWindowState extends State<FileWindow> {
 
   void activatePanel(int index) {
     if (side != index) {
+      if (panel.search.isNotEmpty) panel.find('');
       if (panel.editing != null || panel.editingPath) panel.endEdit();
       setState(() => side = index);
     }

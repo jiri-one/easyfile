@@ -359,6 +359,7 @@ class PanelController extends ChangeNotifier {
     final wasFolder = current?.entry.isFolder;
     cursor = next;
     if (range || search.isNotEmpty || wasFolder != current?.entry.isFolder) {
+      search = '';
       notifyListeners();
     }
   }

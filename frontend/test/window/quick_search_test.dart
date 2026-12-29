@@ -1,4 +1,5 @@
 import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/panels/controller.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,43 @@ void main() {
       expect(right.current!.entry.name, 'ŘÁD');
     },
   );
+  testWidgets('typing starts anew after anything but the arrows', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('garden'), file('report'), file('road')];
+    await s.show(tester);
+    PanelController active() => tester
+        .widgetList<PanelView>(find.byType(PanelView))
+        .singleWhere((view) => view.active)
+        .tabs
+        .panel;
+    for (final action in <Future<void> Function()>[
+      () => press(tester, LogicalKeyboardKey.insert),
+      () => press(tester, LogicalKeyboardKey.home),
+      () => press(tester, LogicalKeyboardKey.home, shift: true),
+      () => press(tester, LogicalKeyboardKey.tab),
+      () async {
+        await press(tester, LogicalKeyboardKey.f5);
+        await press(tester, LogicalKeyboardKey.escape);
+      },
+      () async {
+        await tester.tap(find.text('report').first);
+        await tester.pumpAndSettle();
+      },
+    ]) {
+      await press(tester, LogicalKeyboardKey.keyR, character: 'r');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.keyO, character: 'o');
+      expect(active().current!.entry.name, 'road');
+      expect(find.text('ro'), findsOneWidget);
+      await action();
+      expect(find.text('ro'), findsNothing);
+      await press(tester, LogicalKeyboardKey.keyG, character: 'g');
+      expect(active().current!.entry.name, 'garden');
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+  });
   testWidgets(
     'Czech number row and AltGr digits search instead of opening pins',
     (tester) async {

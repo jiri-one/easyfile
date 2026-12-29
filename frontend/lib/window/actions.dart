@@ -93,6 +93,7 @@ extension _Actions on _FileWindowState {
       }
       return;
     }
+    if (p.search.isNotEmpty && command != Command.cancel) p.find('');
     if (command.index >= Command.pin1.index) {
       p.go(settings.pinned[command.index - Command.pin1.index]);
       return;
