@@ -105,7 +105,12 @@ func (o PutOptions) ValidStage() bool {
 }
 
 type Syncer interface {
-	Sync(context.Context, string) error
+	OpenDisk(context.Context, string) (Disk, error)
+}
+
+type Disk interface {
+	Flush(context.Context) error
+	Close() error
 }
 
 // FS takes absolute paths with "/" separators and returns errors that carry a

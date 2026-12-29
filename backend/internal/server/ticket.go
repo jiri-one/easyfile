@@ -358,13 +358,8 @@ func (f *ticketFS) folder(p string) (*os.File, error) {
 	return dir, files.Wrap(p, err)
 }
 
-func (f *ticketFS) Sync(ctx context.Context, p string) error {
-	dir, err := f.folder(p)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return files.Wrap(p, unix.Syncfs(int(dir.Fd())))
+func (f *ticketFS) OpenDisk(ctx context.Context, p string) (files.Disk, error) {
+	return local.PinDisk(p, f.folder)
 }
 
 func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {

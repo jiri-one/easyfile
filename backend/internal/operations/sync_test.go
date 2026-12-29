@@ -18,7 +18,9 @@ type flushDisk struct {
 	flush func() error
 }
 
-func (d *flushDisk) Sync(context.Context, string) error {
+func (d *flushDisk) OpenDisk(context.Context, string) (files.Disk, error) { return d, nil }
+func (d *flushDisk) Close() error                                         { return nil }
+func (d *flushDisk) Flush(context.Context) error {
 	d.calls++
 	return d.flush()
 }

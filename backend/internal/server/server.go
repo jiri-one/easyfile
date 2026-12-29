@@ -31,6 +31,7 @@ type Resolver interface {
 }
 
 type Server struct {
+	disks         diskTable
 	Jobs          *jobs.Manager
 	net           network
 	Dirs          config.Dirs

@@ -124,6 +124,7 @@ type Answer struct {
 }
 
 type Job struct {
+	Flushing      bool       `json:"flushing,omitempty"`
 	ID            string     `json:"id"`
 	Kind          JobKind    `json:"kind"`
 	Undo          string     `json:"undo,omitempty"`

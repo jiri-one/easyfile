@@ -54,10 +54,6 @@ func (c *Client) Space(ctx context.Context, path string) (files.Space, error) {
 	return space, err
 }
 
-func (c *Client) Sync(ctx context.Context, path string) error {
-	return c.JSON(ctx, "POST", "sync", nil, api.Location{Path: path}, nil)
-}
-
 func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
 	var d files.Details
 	err := c.JSON(ctx, "GET", "stat", query(path), nil, &d)

@@ -79,6 +79,10 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err := output.decide(answer); err != nil || target.skip {
 		return err
 	}
+	defer output.closeDisks()
+	if err := output.openDisks(); err != nil {
+		return err
+	}
 	return retry(control, func() error {
 		for {
 			if err := control.Check(); err != nil {

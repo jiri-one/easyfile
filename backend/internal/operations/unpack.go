@@ -79,6 +79,10 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	if err = x.decide(answer); err != nil {
 		return err
 	}
+	defer x.closeDisks()
+	if err := x.openDisks(); err != nil {
+		return err
+	}
 	now, err := input.Stat(ctx, source.Path)
 	if err != nil {
 		return err

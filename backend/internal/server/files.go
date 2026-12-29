@@ -23,7 +23,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("POST /v1/batch/{action}", s.batch)
 	s.Mux.HandleFunc("GET /v1/size", s.file(size))
 	s.Mux.HandleFunc("GET /v1/space", s.file(space))
-	s.Mux.HandleFunc("POST /v1/sync", s.file(syncFolder))
+	s.Mux.HandleFunc("POST /v1/sync", s.syncFolder)
 	s.Mux.HandleFunc("GET /v1/content", s.content)
 	s.Mux.HandleFunc("PUT /v1/content", s.file(put))
 	s.Mux.HandleFunc("GET /v1/partial", s.file(partial))
@@ -216,14 +216,6 @@ func stat(ctx context.Context, req *fileRequest) (any, error) {
 
 func space(ctx context.Context, req *fileRequest) (any, error) {
 	return req.place.Space(ctx, req.Path)
-}
-
-func syncFolder(ctx context.Context, req *fileRequest) (any, error) {
-	disk, ok := req.place.(files.Syncer)
-	if !ok {
-		return nil, errors.ErrUnsupported
-	}
-	return nil, disk.Sync(ctx, req.Path)
 }
 
 func size(ctx context.Context, req *fileRequest) (any, error) {

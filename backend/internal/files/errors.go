@@ -6,6 +6,8 @@ import (
 	"syscall"
 )
 
+var ErrDiskChanged = errors.New("destination disk changed")
+
 type Code string
 
 const (

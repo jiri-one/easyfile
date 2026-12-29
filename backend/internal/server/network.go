@@ -192,6 +192,7 @@ func (n *network) closeDevice(id string) {
 
 func (s *Server) closeNetwork() {
 	s.setListen(false)
+	s.disks.close()
 	s.net.connections.Close()
 }
 
@@ -260,6 +261,9 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 	if a.Context.Err() != nil {
 		refuse(w)
 		return
+	}
+	if r.URL.Path == "/v1/sync" {
+		ctx = context.WithValue(ctx, diskSession{}, a.Context)
 	}
 	s.ServeHTTP(w, r.WithContext(WithMachine(ctx, a.Subject, restricted)))
 }

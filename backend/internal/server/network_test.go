@@ -107,13 +107,23 @@ func TestDeviceAndTicket(t *testing.T) {
 	if space, err := write.Space(ctx, base); err != nil || space.Total == 0 {
 		t.Fatal(space, err)
 	}
-	if err := write.Sync(ctx, base); err != nil {
+	disk, err := write.OpenDisk(ctx, base)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := read.Sync(ctx, base); files.CodeOf(err) != files.Unauthorized {
+	if err := disk.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := write.Sync(ctx, s.Dirs.Home); files.CodeOf(err) != files.Unauthorized {
+	if err := disk.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := disk.Flush(ctx); err != files.ErrDiskChanged {
+		t.Fatal(err)
+	}
+	if _, err := read.OpenDisk(ctx, base); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if _, err := write.OpenDisk(ctx, s.Dirs.Home); files.CodeOf(err) != files.Unauthorized {
 		t.Fatal(err)
 	}
 	file := base + "/file"

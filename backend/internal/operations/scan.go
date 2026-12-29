@@ -31,6 +31,8 @@ type plan struct {
 	reserved  map[string]bool
 	checked   map[folderPair]error
 	disks     map[uint64]string
+	opened    []files.Disk
+	syncEach  bool
 	compare   []byte
 }
 

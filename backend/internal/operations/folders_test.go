@@ -34,9 +34,8 @@ func (d *mergedDisk) Stat(ctx context.Context, name string) (files.Details, erro
 	return info, err
 }
 
-func (d *mergedDisk) Sync(_ context.Context, name string) error {
-	d.synced = append(d.synced, name)
-	return nil
+func (d *mergedDisk) OpenDisk(ctx context.Context, name string) (files.Disk, error) {
+	return &flushDisk{flush: func() error { d.synced = append(d.synced, name); return nil }}, nil
 }
 
 func TestMergedFolderKeepsModeAndFlushesItsDisk(t *testing.T) {

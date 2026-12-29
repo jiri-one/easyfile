@@ -208,15 +208,3 @@ func (f *FS) Space(ctx context.Context, path string) (files.Space, error) {
 		Free: int64(stat.Bavail) * int64(stat.Bsize), Total: int64(stat.Blocks) * int64(stat.Bsize),
 	}, nil
 }
-
-func (f *FS) Sync(ctx context.Context, path string) error {
-	if err := check(path); err != nil {
-		return err
-	}
-	dir, err := os.OpenFile(Decode(path), unix.O_DIRECTORY|unix.O_RDONLY, 0)
-	if err != nil {
-		return files.Wrap(path, err)
-	}
-	defer dir.Close()
-	return files.Wrap(path, unix.Syncfs(int(dir.Fd())))
-}

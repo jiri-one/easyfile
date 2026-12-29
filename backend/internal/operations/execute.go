@@ -16,6 +16,10 @@ import (
 )
 
 func (p *plan) execute(cancel context.CancelCauseFunc) error {
+	defer p.closeDisks()
+	if err := p.openDisks(); err != nil {
+		return err
+	}
 	levels, err := p.prepareDirectories(cancel)
 	if err != nil {
 		return err
@@ -630,26 +634,59 @@ func (p *plan) checkTarget(task *item) error {
 	return nil
 }
 
-func (p *plan) flush() error {
-	disk, ok := p.dest.(files.Syncer)
+func (p *plan) openDisks() error {
+	opener, ok := p.dest.(files.Syncer)
 	if !ok {
 		return nil
 	}
+	switch p.dest.(type) {
+	case *local.FS, *remote.Client:
+		p.syncEach = len(p.items) <= 16 && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move)
+	}
 	required := false
-	for _, task := range p.items {
-		if !task.skip && (task.replace || p.spec.Kind == api.Move && !task.renamed) {
-			required = true
+	for _, t := range p.items {
+		if t.skip || t.resumed {
+			continue
+		}
+		if t.entry.Kind == files.Dir && !p.needsMetadata(t) {
+			p.syncEach = false
+			continue
+		}
+		required = true
+		if t.entry.Kind != files.File || t.size() >= 1<<20 || t.location().direct {
+			p.syncEach = false
+		}
+		if !p.syncEach {
 			break
 		}
 	}
-	if !required {
+	if !required || p.syncEach {
 		return nil
 	}
-	if len(p.disks) == 0 {
-		p.disks = map[uint64]string{0: p.spec.Dest.Path}
-	}
 	for _, folder := range p.disks {
-		if err := retry(p.control, func() error { return disk.Sync(p.ctx, folder) }); err != nil {
+		var disk files.Disk
+		err := retry(p.control, func() error {
+			var err error
+			disk, err = opener.OpenDisk(p.ctx, folder)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		p.opened = append(p.opened, disk)
+	}
+	return nil
+}
+
+func (p *plan) closeDisks() {
+	for _, disk := range p.opened {
+		disk.Close()
+	}
+}
+
+func (p *plan) flush() error {
+	for _, disk := range p.opened {
+		if err := retry(p.control, func() error { return disk.Flush(p.ctx) }); err != nil {
 			return err
 		}
 	}

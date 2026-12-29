@@ -102,7 +102,7 @@ func (p *plan) dropPart(task *item) {
 func (p *plan) putOptions(task *item) files.PutOptions {
 	options := files.PutOptions{
 		Size: task.entry.Size, Replace: task.replace,
-		Sync:       perFileSync(p.dest, task.replace || p.spec.Kind == api.Move),
+		Sync:       p.syncEach || perFileSync(p.dest, task.replace || p.spec.Kind == api.Move),
 		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
 	}
 	if p.spec.Kind == api.Move || task.parent == nil || task.parent.existing != nil {
