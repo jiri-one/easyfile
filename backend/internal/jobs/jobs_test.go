@@ -115,6 +115,9 @@ func TestInterruptedDeleteNeverReplays(t *testing.T) {
 		if job.State != api.Failed {
 			t.Fatal(job)
 		}
+		if job.Kind == api.Delete && files.CodeOf(m.Action("", job.ID, "retry", api.Answer{})) != files.Invalid {
+			t.Fatal("retried interrupted delete")
+		}
 	}
 	_, err := os.Stat(source)
 	check(t, err)
@@ -609,24 +612,18 @@ func (d crowded) Put(ctx context.Context, name string, in io.Reader, o files.Put
 	return d.FS.Put(ctx, name, in, o)
 }
 
-func TestStoppedJobGoesOnAsAWhole(t *testing.T) {
-	for _, c := range []struct {
-		kind api.JobKind
-		end  api.JobState
-	}{{api.Copy, api.Failed}, {api.Copy, api.Cancelled}, {api.Delete, api.Cancelled}} {
+func TestStoppedCopyGoesOnAsAWhole(t *testing.T) {
+	for _, end := range []api.JobState{api.Failed, api.Cancelled} {
 		dir := t.TempDir()
 		check(t, os.Mkdir(dir+"/out", 0700))
 		disk := &local.FS{Home: dir}
 		stuck := hanging{disk, make(chan struct{})}
 		m := manager(t, dir)
 		m.resolver = crowded{disk}
-		if c.end == api.Cancelled {
+		if end == api.Cancelled {
 			m.resolver = stuck
 		}
-		spec := api.JobSpec{Kind: c.kind}
-		if c.kind == api.Copy {
-			spec.Dest = &api.Location{Path: dir + "/out"}
-		}
+		spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{Path: dir + "/out"}}
 		for i := range 20 {
 			name := dir + "/" + string(rune('a'+i))
 			check(t, os.WriteFile(name, []byte(name), 0600))
@@ -634,26 +631,65 @@ func TestStoppedJobGoesOnAsAWhole(t *testing.T) {
 		}
 		job, err := m.Start("", spec)
 		check(t, err)
-		if c.end == api.Cancelled {
+		if end == api.Cancelled {
 			<-stuck.reached
 			check(t, m.Action("", job.ID, "cancel", api.Answer{}))
 		}
-		wait(t, m, job.ID, c.end)
+		wait(t, m, job.ID, end)
 		m.mu.Lock()
 		m.resolver = resolver{disk}
 		m.mu.Unlock()
 		check(t, m.Action("", job.ID, "retry", api.Answer{}))
 		if job = wait(t, m, job.ID, api.Done); job.ErrorCount != 0 {
-			t.Error(c, job.Errors)
+			t.Error(end, job.Errors)
 		}
-		there := dir + "/out"
-		want := len(spec.Sources)
-		if c.kind == api.Delete {
-			there, want = dir, 2 // the folders jobs and out
+		if found, err := os.ReadDir(dir + "/out"); err != nil || len(found) != len(spec.Sources) {
+			t.Error(end, len(found), err)
 		}
-		if found, err := os.ReadDir(there); err != nil || len(found) != want {
-			t.Error(c, len(found), err)
+	}
+}
+
+func TestCancelledDeleteKeepsNewFiles(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.WriteFile(dir+"/b", nil, 0600))
+	disk := hanging{&local.FS{}, make(chan struct{})}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	job, err := m.Start("", api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: dir}}})
+	check(t, err)
+	<-disk.reached
+	check(t, m.Action("", job.ID, "cancel", api.Answer{}))
+	wait(t, m, job.ID, api.Cancelled)
+	check(t, os.WriteFile(dir+"/new", nil, 0600))
+	m.resolver = resolver{disk.FS}
+	if err := m.Action("", job.ID, "retry", api.Answer{}); files.CodeOf(err) != files.Invalid {
+		if err == nil {
+			wait(t, m, job.ID, api.Done)
 		}
+		t.Error("retried cancelled delete", err)
+	}
+	_, err = os.Stat(dir + "/new")
+	check(t, err)
+}
+
+func TestFinishedDeleteRetriesOnlyFailedNames(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.WriteFile(dir+"/a", nil, 0600))
+	m := manager(t, t.TempDir())
+	job, err := m.Start("", api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: dir + "/a"}, {Path: dir + "/b"}}})
+	check(t, err)
+	if got := wait(t, m, job.ID, api.Done); got.ErrorCount != 1 {
+		t.Fatal(got)
+	}
+	check(t, os.WriteFile(dir+"/a", nil, 0600))
+	check(t, os.WriteFile(dir+"/b", nil, 0600))
+	check(t, m.Action("", job.ID, "retry", api.Answer{}))
+	if got := wait(t, m, job.ID, api.Done); got.ErrorCount != 0 {
+		t.Fatal(got)
+	}
+	if names, err := os.ReadDir(dir); err != nil || len(names) != 1 || names[0].Name() != "a" {
+		t.Fatal(names, err)
 	}
 }
 

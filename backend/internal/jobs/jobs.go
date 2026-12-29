@@ -293,8 +293,11 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	m.mu.Lock()
 	t := m.find(owner, id)
 	if t != nil && t.Remote != nil {
-		d, finished, spec := *t.Remote, t.Job.Finished != 0, t.Spec
+		d, finished, spec, state := *t.Remote, t.Job.Finished != 0, t.Spec, t.Job.State
 		m.mu.Unlock()
+		if action == "retry" && spec.Kind == api.Delete && state != api.Done {
+			return invalid
+		}
 		return m.forward(t, d, finished, action, answer, spec)
 	}
 	defer m.mu.Unlock()
@@ -312,9 +315,13 @@ func (t *task) persist(next record) error {
 	return nil
 }
 
-// A job that stopped goes on as after a restart. One that is done repeats only what failed.
 func (t *task) retry(next record) error {
 	done := next.Job.State == api.Done
+	failedItems := done && (len(next.Failed) != 0 || next.Overflow.Pages != 0)
+	// A fresh scan could delete files created after cancellation.
+	if next.Spec.Kind == api.Delete && !failedItems {
+		return invalid
+	}
 	if next.Undo != nil || done && (next.Job.ErrorCount == 0 || next.Overflow.Incomplete) {
 		return invalid
 	}
@@ -327,7 +334,7 @@ func (t *task) retry(next record) error {
 	next.Job.Errors = []api.Error{}
 	next.Job.ErrorCount = 0
 	obsolete := next.Overflow
-	if done && (len(next.Failed) != 0 || next.Overflow.Pages != 0) {
+	if failedItems {
 		obsolete = next.RetryLog
 		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}

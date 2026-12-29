@@ -203,7 +203,7 @@ A **job** has this form.
 | `GET /v1/jobs`, `GET /v1/jobs/{id}` | |
 | `POST /v1/jobs/{id}/pause`, `…/resume`, `…/cancel` | |
 | `POST /v1/jobs/{id}/answer` | `{"conflicts": "skip", "files": {"a/b.txt": "overwrite"}}`. `files` decides single paths, `conflicts` the rest. |
-| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` job goes on where it stopped, with the answers it already has. A job that is `done` retries failed items. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
+| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` permanent delete returns `invalid`. Start a new delete with the current selection. Other `failed` or `cancelled` jobs resume with their previous answers. A job that is `done` retries failed items. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
 An orderly shutdown keeps resumable parts. Cancellation removes them when the destination is reachable. If a system call blocks, the job is marked `cancelled` after two seconds and can be forgotten while the worker returns.
