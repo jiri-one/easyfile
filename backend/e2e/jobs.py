@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import hashlib
 import os
 import shutil
 import stat
@@ -234,6 +235,25 @@ def foreign_disk(c, *flags):
     assert digest(big) == digest(mount / 'big')
     pc.clean('delete', [mount / 'big'])
     assert not (mount / 'big').exists()
+
+
+def test_owner_probe_collision(c):
+    disk = Disk(c, 0, '-foreign')
+    part = disk.path / '.target.abc123.part'
+    part.write_bytes(b'part')
+    probe = disk.path / ('.owner-' + hashlib.sha256(os.fsencode(part.name)).hexdigest())
+    query = {'path': str(disk.path / 'target'), 'part': 'abc123'}
+    probe.write_bytes(b'keep')
+    fails('denied', c.pc.get, '/v1/partial', **query)
+    assert probe.read_bytes() == b'keep'
+    probe.unlink()
+    probe.symlink_to(part.name)
+    fails('denied', c.pc.get, '/v1/partial', **query)
+    assert probe.is_symlink()
+    probe.unlink()
+    probe.touch(mode=0o600)
+    assert c.pc.get('/v1/partial', **query)['size'] == 4
+    assert not probe.exists() and part.read_bytes() == b'part'
 
 
 def test_foreign_owner(c):

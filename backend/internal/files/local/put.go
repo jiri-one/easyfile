@@ -35,29 +35,53 @@ func partName(path, part string) (string, error) {
 	return dir + name, nil
 }
 
+func removeOwnerProbe(name string, uid uint32, created fs.FileInfo) error {
+	info, err := os.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	st := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || info.Size() != 0 || st.Nlink != 1 || st.Uid != uid ||
+		created != nil && !os.SameFile(info, created) {
+		return unix.EPERM
+	}
+	return unix.Unlink(name)
+}
+
 // A mount can map every new file to a different uid.
 func checkOwner(dir string, info fs.FileInfo) error {
 	uid := info.Sys().(*syscall.Stat_t).Uid
 	if uid == uint32(os.Geteuid()) {
 		return nil
 	}
+	var name string
 	probe, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, 0600)
 	if err != nil {
-		// The next check of the same part clears what a crash left here.
-		name := filepath.Join(dir, fmt.Sprintf(".owner-%x", sha256.Sum256([]byte(info.Name()))))
-		os.Remove(name)
+		// A repeated check can reclaim the empty probe left by a crash.
+		name = filepath.Join(dir, fmt.Sprintf(".owner-%x", sha256.Sum256([]byte(info.Name()))))
+		if err := removeOwnerProbe(name, uid, nil); err != nil {
+			return err
+		}
 		probe, err = os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
 		}
-		defer os.Remove(name)
 	}
 	defer probe.Close()
 	sample, err := probe.Stat()
 	if err != nil {
 		return err
 	}
-	if uid != sample.Sys().(*syscall.Stat_t).Uid {
+	owner := sample.Sys().(*syscall.Stat_t).Uid
+	if name != "" {
+		if err := removeOwnerProbe(name, owner, sample); err != nil {
+			return err
+		}
+	}
+	if uid != owner {
 		return unix.EPERM
 	}
 	return nil
