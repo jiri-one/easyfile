@@ -300,6 +300,35 @@ def test_target_machine_crashes(c):
     cut(c, c.server, 'move')
 
 
+def test_long_pause(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    disk = Disk(c, 1)
+    for machine in (pc, nas):
+        big_file(machine.home / 'film', 64 << 20, 80)
+    film = nas.home / 'film'
+    copies = {'up': (pc.home / 'film', 'nas'), 'down': (('nas', film), 'local'), 'direct': (('nas', film), 'server')}
+    jobs = []
+    for name, (source, place) in copies.items():
+        (disk.data / name).mkdir()
+        jobs.append(pc.start_job('copy', [source], (place, disk.path / name)))
+    disk.checkpoint()
+    for job in jobs:
+        wait_for(lambda: pc.get(f"/v1/jobs/{job['id']}")['bytes']['done'], 'the first bytes')
+        pc.post(f"/v1/jobs/{job['id']}/pause")
+        pc.wait(job, {'paused'})
+    disk.release()
+    # Longer than a machine waits for the next bytes of an upload.
+    time.sleep(33)
+    for job in jobs:
+        assert pc.get(f"/v1/jobs/{job['id']}")['state'] == 'paused'
+        pc.post(f"/v1/jobs/{job['id']}/resume")
+    for job in jobs:
+        success(pc.wait(job))
+    for name, machine in (('up', pc), ('down', nas), ('direct', nas)):
+        same(wire(machine.home / 'film'), wire(disk.path / name / 'film'))
+    assert not leftovers(disk.data)
+
+
 def test_crash_during_small_files(c):
     pc, nas, server = c.pc, c.nas, c.server
     disk = Disk(c, 4096)

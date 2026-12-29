@@ -15,7 +15,7 @@ from unittest import SkipTest
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
 from search import found
-from machine import Failure, fails, require, stop, wait_for
+from machine import Disk, Failure, fails, require, stop, success, wait_for
 
 
 class SSHServer:
@@ -310,3 +310,36 @@ def test_ftp_with_tls(c):
 
 def test_old_ftp(c):
     ftp(c, 'old', ftp_server(c, 'old'))
+
+
+def test_long_pause_on_servers(c):
+    if not importlib.util.find_spec('pyftpdlib'):
+        raise SkipTest('pyftpdlib is not installed')
+    pc, disk = c.pc, Disk(c, 1)
+    c.ftp = disk.path
+    ftp = pc.post('/v1/connections', name='ftp', kind='ftp', address=f"127.0.0.1:{ftp_server(c, 'plain')}", user='tester')['id']
+    pc.post(f'/v1/connections/{ftp}/connect', password='test ž')
+    big_file(pc.home / 'film', 64 << 20, 9)
+    shutil.copy(pc.home / 'film', disk.data / 'film')
+    for name in ('ssh-down', 'ftp-down', 'ssh-up', 'ftp-up'):
+        (disk.data / name).mkdir()
+    # A blocked write stops a whole server, so the downloads start first.
+    jobs = [pc.start_job('copy', [('box', disk.path / 'film')], disk.path / 'ssh-down'),
+            pc.start_job('copy', [(ftp, '/film')], disk.path / 'ftp-down'),
+            pc.start_job('copy', [pc.home / 'film'], ('box', disk.path / 'ssh-up')),
+            pc.start_job('copy', [pc.home / 'film'], (ftp, '/ftp-up'))]
+    disk.checkpoint()
+    for job in jobs:
+        wait_for(lambda: pc.get(f"/v1/jobs/{job['id']}")['bytes']['done'], 'the first bytes')
+        pc.post(f"/v1/jobs/{job['id']}/pause")
+        pc.wait(job, {'paused'})
+    disk.release()
+    time.sleep(33)
+    for job in jobs:
+        assert pc.get(f"/v1/jobs/{job['id']}")['state'] == 'paused'
+        pc.post(f"/v1/jobs/{job['id']}/resume")
+    for job in jobs:
+        success(pc.wait(job))
+    for copy in disk.data.glob('*-*/film'):
+        assert digest(copy) == digest(pc.home / 'film'), copy
+    assert len(list(disk.data.glob('*-*/film'))) == 4 and not leftovers(disk.data)

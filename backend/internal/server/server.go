@@ -108,6 +108,9 @@ func (b *requestBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err == nil || err == io.EOF {
 		b.control.SetReadDeadline(time.Time{})
+	} else if errors.Is(err, os.ErrDeadlineExceeded) {
+		// A paused upload goes on later, like one that lost its connection.
+		err = &files.Error{Code: files.Offline, Err: err}
 	}
 	return n, err
 }

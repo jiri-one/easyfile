@@ -119,7 +119,7 @@ An **entry**:
 
 For a remote folder opened through `localpath`, the Linux mount resolves decoded link targets within that connection. Opening an existing file for editing fails if its contents differ in length from its listed size. The mount reads at most one extra byte to check this.
 
-`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat. An upload that waits 30 seconds for more data releases the unfinished file. If three successive downloads of a file from a responsive backend break at the same byte within two minutes of each other, the job reports a read error for that file.
+`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat. An upload that waits 30 seconds for more data, for example while its job is paused, ends with `offline` and can be continued. If three successive downloads of a file from a responsive backend break at the same byte within two minutes of each other, the job reports a read error for that file.
 
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
