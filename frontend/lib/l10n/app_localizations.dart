@@ -545,6 +545,12 @@ abstract class AppLocalizations {
   /// **'Rename'**
   String get cmdRename;
 
+  /// No description provided for @cmdReveal.
+  ///
+  /// In en, this message translates to:
+  /// **'Show in folder'**
+  String get cmdReveal;
+
   /// No description provided for @cmdRoot.
   ///
   /// In en, this message translates to:
@@ -1505,6 +1511,12 @@ abstract class AppLocalizations {
   /// **'Left'**
   String get panelLeft;
 
+  /// No description provided for @panelLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Line {line}'**
+  String panelLine(Object line);
+
   /// No description provided for @panelMaximize.
   ///
   /// In en, this message translates to:
@@ -1583,11 +1595,23 @@ abstract class AppLocalizations {
   /// **'Restore'**
   String get panelRestore;
 
+  /// No description provided for @panelResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Search results'**
+  String get panelResults;
+
   /// No description provided for @panelRight.
   ///
   /// In en, this message translates to:
   /// **'Right'**
   String get panelRight;
+
+  /// No description provided for @panelRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Searching…'**
+  String get panelRunning;
 
   /// No description provided for @panelSelected.
   ///
@@ -1623,6 +1647,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start backend'**
   String get panelStart;
+
+  /// No description provided for @prefChooseEditor.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask the first time'**
+  String get prefChooseEditor;
+
+  /// No description provided for @prefConfirmTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask before moving files to the trash'**
+  String get prefConfirmTrash;
+
+  /// No description provided for @prefDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display'**
+  String get prefDisplay;
+
+  /// No description provided for @prefEditor.
+  ///
+  /// In en, this message translates to:
+  /// **'Text editor'**
+  String get prefEditor;
+
+  /// No description provided for @prefPermanent.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently instead of moving to trash'**
+  String get prefPermanent;
+
+  /// No description provided for @prefRemoveEditor.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear editor choice'**
+  String get prefRemoveEditor;
+
+  /// No description provided for @prefTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal program'**
+  String get prefTerminal;
+
+  /// No description provided for @prefZoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Text size'**
+  String get prefZoom;
 
   /// No description provided for @programEditor.
   ///

@@ -235,6 +235,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdRename => 'Rename';
 
   @override
+  String get cmdReveal => 'Show in folder';
+
+  @override
   String get cmdRoot => 'Root folder';
 
   @override
@@ -744,6 +747,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panelLeft => 'Left';
 
   @override
+  String panelLine(Object line) {
+    return 'Line $line';
+  }
+
+  @override
   String get panelMaximize => 'Maximize';
 
   @override
@@ -786,7 +794,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panelRestore => 'Restore';
 
   @override
+  String get panelResults => 'Search results';
+
+  @override
   String get panelRight => 'Right';
+
+  @override
+  String get panelRunning => 'Searching…';
 
   @override
   String panelSelected(
@@ -813,6 +827,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get panelStart => 'Start backend';
+
+  @override
+  String get prefChooseEditor => 'Ask the first time';
+
+  @override
+  String get prefConfirmTrash => 'Ask before moving files to the trash';
+
+  @override
+  String get prefDisplay => 'Display';
+
+  @override
+  String get prefEditor => 'Text editor';
+
+  @override
+  String get prefPermanent => 'Delete permanently instead of moving to trash';
+
+  @override
+  String get prefRemoveEditor => 'Clear editor choice';
+
+  @override
+  String get prefTerminal => 'Terminal program';
+
+  @override
+  String get prefZoom => 'Text size';
 
   @override
   String get programEditor => 'Choose a text editor';

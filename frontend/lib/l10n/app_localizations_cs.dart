@@ -235,6 +235,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdRename => 'Přejmenovat';
 
   @override
+  String get cmdReveal => 'Ukázat ve složce';
+
+  @override
   String get cmdRoot => 'Kořenová složka';
 
   @override
@@ -742,6 +745,11 @@ class AppLocalizationsCs extends AppLocalizations {
   String get panelLeft => 'Levý';
 
   @override
+  String panelLine(Object line) {
+    return 'Řádek $line';
+  }
+
+  @override
   String get panelMaximize => 'Maximalizovat';
 
   @override
@@ -784,7 +792,13 @@ class AppLocalizationsCs extends AppLocalizations {
   String get panelRestore => 'Obnovit';
 
   @override
+  String get panelResults => 'Výsledky hledání';
+
+  @override
   String get panelRight => 'Pravý';
+
+  @override
+  String get panelRunning => 'Hledání…';
 
   @override
   String panelSelected(
@@ -811,6 +825,30 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get panelStart => 'Spustit backend';
+
+  @override
+  String get prefChooseEditor => 'Zeptat se při prvním použití';
+
+  @override
+  String get prefConfirmTrash => 'Ptát se před přesunutím do koše';
+
+  @override
+  String get prefDisplay => 'Zobrazení';
+
+  @override
+  String get prefEditor => 'Textový editor';
+
+  @override
+  String get prefPermanent => 'Trvale mazat místo přesunu do koše';
+
+  @override
+  String get prefRemoveEditor => 'Zrušit volbu editoru';
+
+  @override
+  String get prefTerminal => 'Program terminálu';
+
+  @override
+  String get prefZoom => 'Velikost textu';
 
   @override
   String get programEditor => 'Vyberte textový editor';
