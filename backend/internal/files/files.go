@@ -86,6 +86,7 @@ type PutOptions struct {
 	Sync       bool
 	Size       int64
 	Part       string
+	Stage      string
 	Offset     int64
 }
 

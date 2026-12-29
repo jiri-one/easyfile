@@ -31,7 +31,7 @@ func (b *uploadBody) Read(p []byte) (int, error) {
 func putOptions(r *http.Request) (files.PutOptions, error) {
 	q := r.URL.Query()
 	o := files.PutOptions{
-		Part: q.Get("part"), Size: -1,
+		Part: q.Get("part"), Stage: q.Get("stage"), Size: -1,
 		Replace: q.Get("replace") != "" && q.Get("replace") != "0", Sync: q.Get("sync") == "1",
 	}
 	if q.Has("offset") {

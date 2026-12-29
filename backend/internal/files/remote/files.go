@@ -205,6 +205,9 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 		q.Set("part", o.Part)
 		q.Set("offset", number(o.Offset))
 	}
+	if o.Stage != "" {
+		q.Set("stage", o.Stage)
+	}
 	if o.Sync {
 		q.Set("sync", "1")
 	}

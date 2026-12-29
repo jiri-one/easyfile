@@ -187,7 +187,7 @@ func (p *plan) rename(task *item) (bool, error) {
 
 func (p *plan) file(task *item) error {
 	if err := p.write(task, p.apply); err != nil {
-		if p.dest != nil && task.entry.Kind == files.File && (task.replace || task.size() >= 1<<20) && errors.Is(context.Cause(p.ctx), context.Canceled) {
+		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 && errors.Is(context.Cause(p.ctx), context.Canceled) {
 			p.dropPart(task)
 		}
 		return err

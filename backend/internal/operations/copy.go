@@ -68,6 +68,14 @@ func (p *plan) partID(task *item) string {
 	return fmt.Sprintf("%x", hash[:16])
 }
 
+func (p *plan) stage(target string, replace bool) string {
+	if !replace || p.options.JobID == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(p.options.JobID + "\x00" + target))
+	return fmt.Sprintf("%x", sum[:16])
+}
+
 func perFileSync(dest files.FS, required bool) bool {
 	_, batch := dest.(files.Syncer)
 	return required && !batch
@@ -101,19 +109,15 @@ func (p *plan) copyFile(task *item) error {
 	}
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place().(*local.FS)
-	if task.replace || options.Size >= 1<<20 {
-		options.Part = p.partID(task)
-	}
 	if options.Size >= 1<<20 {
+		options.Part = p.partID(task)
 		offset, err := p.partial(task, options.Part)
 		if err != nil {
 			return err
 		}
 		options.Offset = offset
-	} else if task.replace && (p.options.Resume || len(p.options.Retry) > 0) {
-		if err := p.dest.DropPartial(p.ctx, task.target(), options.Part); err != nil {
-			return err
-		}
+	} else {
+		options.Stage = p.stage(task.target(), task.replace)
 	}
 	sent := options.Offset
 	if sent != 0 {

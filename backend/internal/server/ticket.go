@@ -314,7 +314,7 @@ func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
 }
 
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
-	return f.write(p, o.Part != "", func(at string) error { return f.disk.Put(ctx, at, r, o) })
+	return f.write(p, o.Part != "" || o.Stage != "", func(at string) error { return f.disk.Put(ctx, at, r, o) })
 }
 
 func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err error) {

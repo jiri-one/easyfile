@@ -79,6 +79,10 @@ func (f *FS) Partial(ctx context.Context, path, part string) (int64, error) {
 }
 
 func (f *FS) DropPartial(ctx context.Context, path, part string) error {
+	return dropPartial(path, part)
+}
+
+func dropPartial(path, part string) error {
 	p, err := partName(path, part)
 	if err != nil {
 		return err
@@ -143,12 +147,20 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		(options.Part == "" && options.Offset != 0) || (options.Mode != nil && *options.Mode > 0777) {
 		return files.Wrap(path, unix.EINVAL)
 	}
+	if options.Stage != "" {
+		if !options.Replace || options.Part != "" || len(options.Stage) != 32 || strings.Trim(options.Stage, "0123456789abcdef") != "" {
+			return files.Wrap(path, unix.EINVAL)
+		}
+		if err := dropPartial(path, options.Stage); err != nil {
+			return err
+		}
+	}
 	out, tmp, created, err := openOutput(path, options)
 	if err != nil {
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
-	if options.Part != "" {
+	if options.Part != "" || options.Stage != "" {
 		unlock, err := lockPart(out)
 		if err != nil {
 			return files.Wrap(path, err)
@@ -182,7 +194,12 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	target := Decode(path)
 	if tmp == "" {
 		name := target
-		if options.Replace {
+		if options.Stage != "" {
+			name, err = partName(path, options.Stage)
+			if err != nil {
+				return err
+			}
+		} else if options.Replace {
 			name = filepath.Join(filepath.Dir(target), "."+rand.Text()+".part")
 		}
 		if err := publish(out, name); err != nil {
@@ -313,7 +330,10 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 		if out, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_RDWR, mode); err == nil {
 			return out, "", true, nil
 		}
-		part = rand.Text()
+		part = options.Stage
+		if part == "" {
+			part = rand.Text()
+		}
 	}
 	tmp, err := partName(path, part)
 	if err != nil {
