@@ -7,6 +7,9 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
+// DiskLimit bounds the disks that one machine can keep open on another.
+const DiskLimit = 32
+
 type disk struct {
 	client *Client
 	id     string

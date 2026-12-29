@@ -12,6 +12,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 type diskSession struct{}
@@ -68,7 +69,7 @@ func (t *diskTable) keep(session context.Context, owner string, disk files.Disk)
 			count++
 		}
 	}
-	if count >= 32 || len(t.held) >= 128 {
+	if count >= remote.DiskLimit || len(t.held) >= 4*remote.DiskLimit {
 		disk.Close()
 		return nil, &files.Error{Code: files.Offline, Err: errors.New("too many open disks")}
 	}

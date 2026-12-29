@@ -697,25 +697,28 @@ func (p *plan) openDisks() error {
 	if !required || p.syncEach {
 		return nil
 	}
-	for _, folder := range p.disks {
-		var disk files.Disk
-		err := retry(p.control, func() error {
-			var err error
-			disk, err = opener.OpenDisk(p.ctx, folder)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		p.opened = append(p.opened, disk)
+	if _, peer := p.dest.(*remote.Client); peer && len(p.disks) > remote.DiskLimit {
+		return &files.Error{Code: files.Invalid, Path: p.spec.Dest.Path, Err: errors.New("too many destination disks for one job")}
 	}
-	return nil
+	return retry(p.control, func() error {
+		for _, folder := range p.disks {
+			disk, err := opener.OpenDisk(p.ctx, folder)
+			if err != nil {
+				// Two jobs holding only some of their disks would wait for each other.
+				p.closeDisks()
+				return err
+			}
+			p.opened = append(p.opened, disk)
+		}
+		return nil
+	})
 }
 
 func (p *plan) closeDisks() {
 	for _, disk := range p.opened {
 		disk.Close()
 	}
+	p.opened = nil
 }
 
 func (p *plan) flush() error {
