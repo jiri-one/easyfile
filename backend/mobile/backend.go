@@ -19,6 +19,9 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
 
+// The test APK needs its own loopback port beside the installed app.
+var listen string
+
 type options struct {
 	Name       string
 	Dir        string
@@ -81,6 +84,9 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	s, err := server.New(dirs)
 	if err != nil {
 		return nil, err
+	}
+	if listen != "" {
+		s.ListenOn(listen)
 	}
 	b.Server = s
 	s.Notify = b.wake

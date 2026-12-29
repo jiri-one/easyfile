@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,37 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
+
+func TestLoopbackListener(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	original := peer.Interfaces
+	listen = "127.0.0.1:0"
+	t.Cleanup(func() {
+		peer.Interfaces = original
+		listen = ""
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	b, err := start(ctx, options{Name: "phone", Dir: dir, Storage: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := httptest.NewRecorder()
+	b.ServeHTTP(out, httptest.NewRequest("POST", "/v1/pairing", nil))
+	cancel()
+	if err := <-b.done; err != nil {
+		t.Error(err)
+	}
+	var pairing api.Pairing
+	if err := json.Unmarshal(out.Body.Bytes(), &pairing); err != nil || len(pairing.Addresses) != 1 {
+		t.Fatalf("pairing addresses: %v, %v", pairing.Addresses, err)
+	}
+	address, err := net.ResolveTCPAddr("tcp", pairing.Addresses[0])
+	if err != nil || !address.IP.IsLoopback() || address.Port == 0 {
+		t.Fatalf("loopback address: %v, %v", address, err)
+	}
+}
 
 func TestService(t *testing.T) {
 	dir := t.TempDir()
