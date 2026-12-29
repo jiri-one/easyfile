@@ -65,7 +65,7 @@ func TestMapMountedNFS(t *testing.T) {
 				return d, err
 			}}}
 		locations := []api.Location{{Path: here + "/a"}, {Path: here + "/sleeping/b"}, {Path: here + "2/c"}}
-		Map(t.Context(), file, conns, r, locations)
+		Map(t.Context(), file, conns, r, locations, false)
 		if different && locations[0].FS != "" ||
 			!different && locations[0] != (api.Location{FS: "nas", Path: "/srv/data/a"}) {
 			t.Fatal(locations)
@@ -82,7 +82,7 @@ func TestMapMountedNFS(t *testing.T) {
 			return files.Details{}, ctx.Err()
 		}}}
 	locations := []api.Location{{Path: here}}
-	Map(ctx, file, conns, r, locations)
+	Map(ctx, file, conns, r, locations, false)
 	if locations[0].FS != "" {
 		t.Fatal("mapped a slow server")
 	}
@@ -115,7 +115,7 @@ func TestNFSProbeSharedUntilStatReturns(t *testing.T) {
 	conn := []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}
 	lookup := func(ctx context.Context) string {
 		locations := []api.Location{{Path: dir + "/share/file"}}
-		Map(ctx, table, conn, r, locations)
+		Map(ctx, table, conn, r, locations, false)
 		return locations[0].FS
 	}
 	done := make(chan string, 1)
@@ -160,8 +160,20 @@ func TestMapResolvesLinksOnTheClient(t *testing.T) {
 	disk := &local.FS{}
 	r := folders{FS: disk, remote: remoteFolder{stat: func(ctx context.Context, p string) (files.Details, error) { return disk.Stat(ctx, root) }}}
 	paths := []api.Location{{Path: root + "/local/draft"}, {Path: root + "/alias/draft"}}
-	Map(t.Context(), table, []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}, r, paths)
+	connections := []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}
+	Map(t.Context(), table, connections, r, paths, false)
 	if paths[0].FS != "" || paths[1] != (api.Location{FS: "nas", Path: "/data/inside/draft"}) {
 		t.Fatal(paths)
+	}
+	for name, want := range map[string]api.Location{
+		"local": {Path: root + "/local"},
+		"alias": {FS: "nas", Path: "/data/inside"},
+	} {
+		source := api.Location{Path: root + "/" + name}
+		locations := []api.Location{source, source}
+		Map(t.Context(), table, connections, r, locations, true)
+		if locations[0] != (api.Location{FS: "nas", Path: "/data/" + name}) || locations[1] != want {
+			t.Errorf("source and folder %s mapped to %v", name, locations)
+		}
 	}
 }

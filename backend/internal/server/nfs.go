@@ -8,15 +8,15 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/mount"
 )
 
-func (s *Server) mapNFS(ctx context.Context, locations []api.Location) {
+func (s *Server) mapNFS(ctx context.Context, locations []api.Location, lastIsFolder bool) {
 	if Machine(ctx) == "" {
-		mount.Map(ctx, s.Dirs.MountInfo, s.net.connections.List(), s, locations)
+		mount.Map(ctx, s.Dirs.MountInfo, s.net.connections.List(), s, locations, lastIsFolder)
 	}
 }
 
 func (s *Server) MapNFS(ctx context.Context, location api.Location) api.Location {
 	locations := []api.Location{location}
-	s.mapNFS(ctx, locations)
+	s.mapNFS(ctx, locations, true)
 	return locations[0]
 }
 
@@ -28,7 +28,7 @@ func (s *Server) mapJob(ctx context.Context, spec *api.JobSpec) {
 	if spec.Dest != nil {
 		locations = append(locations, *spec.Dest)
 	}
-	s.mapNFS(ctx, locations)
+	s.mapNFS(ctx, locations, spec.Dest != nil && spec.Kind != api.Pack)
 	if spec.Kind == api.Move {
 		for i, source := range spec.Sources {
 			if source.FS != locations[i].FS {

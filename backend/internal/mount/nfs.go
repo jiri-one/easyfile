@@ -135,7 +135,7 @@ func containing(table []export, p string) export {
 }
 
 func Map(ctx context.Context, file string, connections []api.Connection,
-	r Resolver, locations []api.Location) {
+	r Resolver, locations []api.Location, lastIsFolder bool) {
 	if len(connections) == 0 || file == "" {
 		return
 	}
@@ -155,7 +155,7 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 	done := make(chan struct{})
 	go func() {
 		defer func() { <-resolving; close(done) }()
-		mapPaths(ctx, table, connections, r, mapped)
+		mapPaths(ctx, table, connections, r, mapped, lastIsFolder)
 	}()
 	select {
 	case <-ctx.Done():
@@ -164,7 +164,7 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 	}
 }
 
-func mapPaths(ctx context.Context, table []export, connections []api.Connection, r Resolver, locations []api.Location) {
+func mapPaths(ctx context.Context, table []export, connections []api.Connection, r Resolver, locations []api.Location, lastIsFolder bool) {
 	verified := make(map[export]string)
 	parents := make(map[string]string)
 	for i, l := range locations {
@@ -190,8 +190,11 @@ func mapPaths(ctx context.Context, table []export, connections []api.Connection,
 			verified[e] = id
 		}
 		if id != "" {
-			if p != e.mount && path.Dir(p) != e.mount {
-				dir := path.Dir(p)
+			dir, name := path.Dir(p), path.Base(p)
+			if lastIsFolder && i == len(locations)-1 {
+				dir, name = p, ""
+			}
+			if p != e.mount && dir != e.mount {
 				actual, ok := parents[dir]
 				if !ok {
 					resolved, err := filepath.EvalSymlinks(local.Decode(dir))
@@ -203,7 +206,7 @@ func mapPaths(ctx context.Context, table []export, connections []api.Connection,
 				if actual == "" || containing(table, actual) != e {
 					continue
 				}
-				p = path.Join(actual, path.Base(p))
+				p = path.Join(actual, name)
 			}
 			locations[i] = api.Location{FS: id, Path: path.Join(e.root, strings.TrimPrefix(p, e.mount))}
 		}
