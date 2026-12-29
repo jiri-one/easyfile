@@ -107,54 +107,60 @@ class _Connections extends StatelessWidget {
                       ConnectionState.offline => t.connOffline,
                       ConnectionState.connecting => t.connConnecting,
                     };
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        FileRow(
-                          autofocus: i == 0,
-                          onPressed: () => _open(context, c),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  c.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                Text(
-                                  '${protocol(c.kind)} · ${c.address} · $state',
-                                ),
-                                if (c.error case final error?)
-                                  Text(errorMessage(context, error)),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Wrap(
-                          alignment: WrapAlignment.end,
-                          spacing: 4,
+                    final row = FileRow(
+                      autofocus: i == 0,
+                      onPressed: () => _open(context, c),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (c.state == ConnectionState.online)
-                              ToolButton(
-                                Icons.link_off,
-                                t.connDisconnect,
-                                () => _disconnect(context, c),
+                            Text(
+                              c.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
                               ),
-                            ToolButton(
-                              Icons.edit_outlined,
-                              t.connEdit,
-                              () => editConnection(context, c),
                             ),
-                            ToolButton(
-                              Icons.delete_outline,
-                              t.connRemove,
-                              () => _remove(context, c),
-                            ),
+                            Text('${protocol(c.kind)} · ${c.address} · $state'),
+                            if (c.error case final error?)
+                              Text(errorMessage(context, error)),
                           ],
                         ),
+                      ),
+                    );
+                    final actions = Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
+                      children: [
+                        if (c.state == ConnectionState.online)
+                          ToolButton(
+                            Icons.link_off,
+                            t.connDisconnect,
+                            () => _disconnect(context, c),
+                          ),
+                        ToolButton(
+                          Icons.edit_outlined,
+                          t.connEdit,
+                          () => editConnection(context, c),
+                        ),
+                        ToolButton(
+                          Icons.delete_outline,
+                          t.connRemove,
+                          () => _remove(context, c),
+                        ),
+                      ],
+                    );
+                    if (isPhone(context)) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [row, actions],
+                      );
+                    }
+                    return Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(child: row),
+                        actions,
                       ],
                     );
                   },

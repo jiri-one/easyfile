@@ -248,6 +248,12 @@ void main() {
     final context = await mount(tester, backend);
     showConnections(context);
     await tester.pumpAndSettle();
+    final disconnect = tester.getCenter(find.byTooltip('Disconnect'));
+    expect(
+      disconnect.dy,
+      lessThan(tester.getBottomLeft(find.textContaining('nas · Connected')).dy),
+    );
+    expect(disconnect.dx, greaterThan(tester.getTopRight(find.text('FTP')).dx));
     await tester.tap(find.byTooltip('Disconnect'));
     await tester.pumpAndSettle();
     expect(client.disconnected, 'ftp');
