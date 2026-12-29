@@ -29,6 +29,7 @@ type Identity struct {
 	digest   [32]byte
 	pairing  api.Pairing
 	attempts int
+	sessions map[sessionID]session
 }
 
 type state struct {
@@ -38,7 +39,7 @@ type state struct {
 }
 
 func Load(dir string) (*Identity, error) {
-	id := &Identity{path: filepath.Join(dir, "identity.json")}
+	id := &Identity{path: filepath.Join(dir, "identity.json"), sessions: make(map[sessionID]session)}
 	data, err := os.ReadFile(id.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

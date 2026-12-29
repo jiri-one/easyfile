@@ -15,7 +15,10 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/connections"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
+	"golang.org/x/net/netutil"
 )
+
+type connectionKey struct{}
 
 type network struct {
 	mu          sync.Mutex
@@ -86,13 +89,16 @@ func (s *Server) setListen(enabled bool) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
-	n.listener = tls.NewListener(ln, s.Identity.ServerTLS())
+	n.listener = tls.NewListener(netutil.LimitListener(ln, 256), s.Identity.ServerTLS())
 	s.Identity.Respond(ctx, ln.Addr())
 	n.server = &http.Server{
 		Handler: http.HandlerFunc(s.authenticated), ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx },
-		ErrorLog:    log.New(io.Discard, "", 0),
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, connectionKey{}, conn)
+		},
+		ErrorLog: log.New(io.Discard, "", 0),
 	}
 	go n.server.Serve(n.listener)
 	return nil
@@ -103,15 +109,21 @@ func (s *Server) closeNetwork() {
 	s.net.connections.Close()
 }
 
+func refuse(w http.ResponseWriter) {
+	// net/http otherwise waits for an unread body before sending a refusal.
+	http.NewResponseController(w).SetReadDeadline(time.Now())
+	w.Header().Set("Connection", "close")
+	writeError(w, unauthorized)
+}
+
 func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 	if r.TLS == nil || r.URL.RawPath != "" || !strings.HasPrefix(r.URL.Path, "/v1/") {
-		writeError(w, unauthorized)
+		refuse(w)
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == "/v1/pair" {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
-		defer http.NewResponseController(w).SetReadDeadline(time.Time{})
 		var p peer.Join
 		if !decode(w, r, &p) {
 			return
@@ -127,18 +139,18 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		writeError(w, unauthorized)
+		refuse(w)
 		return
 	}
 	a, err := s.Identity.Authorize(token)
 	if err != nil {
-		writeError(w, unauthorized)
+		refuse(w)
 		return
 	}
 	var restricted files.FS
 	if a.ID != "" {
 		if !permits(a, r) {
-			writeError(w, unauthorized)
+			refuse(w)
 			return
 		}
 		restricted = &ticketFS{access: a, disk: s.Local}
@@ -146,7 +158,21 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "PUT" || r.URL.Path != "/v1/content" {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	}
-	s.ServeHTTP(w, r.WithContext(WithMachine(r.Context(), a.Subject, restricted)))
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	conn, _ := ctx.Value(connectionKey{}).(net.Conn)
+	stop := context.AfterFunc(a.Context, func() {
+		cancel()
+		if conn != nil {
+			conn.SetDeadline(time.Now())
+		}
+	})
+	defer stop()
+	if a.Context.Err() != nil {
+		refuse(w)
+		return
+	}
+	s.ServeHTTP(w, r.WithContext(WithMachine(ctx, a.Subject, restricted)))
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
@@ -165,10 +191,12 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		s.Identity.End()
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		if err := s.Identity.Forget(r.PathValue("id")); err != nil {
+		id := r.PathValue("id")
+		if err := s.Identity.Forget(id); err != nil {
 			writeError(w, err)
 			return
 		}
+		s.Jobs.End(id)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

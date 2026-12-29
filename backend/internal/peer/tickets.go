@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"context"
 	"crypto/rand"
 	"slices"
 	"time"
@@ -19,6 +20,35 @@ type Access struct {
 	ID, Subject string
 	Paths       map[string]bool
 	Rights      api.Rights
+	Context     context.Context `json:"-"`
+}
+
+type sessionID struct{ device, ticket string }
+
+type session struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (id *Identity) session(a claims) context.Context {
+	k := sessionID{a.Subject, a.ID}
+	s, ok := id.sessions[k]
+	if !ok {
+		if a.ExpiresAt == nil {
+			s.ctx, s.cancel = context.WithCancel(context.Background())
+		} else {
+			s.ctx, s.cancel = context.WithDeadline(context.Background(), a.ExpiresAt.Time)
+		}
+		id.sessions[k] = s
+	}
+	return s.ctx
+}
+
+func (id *Identity) stop(k sessionID) {
+	if s, ok := id.sessions[k]; ok {
+		s.cancel()
+		delete(id.sessions, k)
+	}
 }
 
 type claims struct {
@@ -52,7 +82,15 @@ func (id *Identity) Forget(device string) error {
 	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
 		return g.Subject == device
 	})
-	return id.save(next)
+	if err := id.save(next); err != nil {
+		return err
+	}
+	for k := range id.sessions {
+		if k.device == device {
+			id.stop(k)
+		}
+	}
+	return nil
 }
 
 func (id *Identity) sign(device string, a claims) (string, error) {
@@ -80,7 +118,13 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 	}
 	next := id.state
 	now := time.Now().Unix()
-	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Expires <= now })
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
+		if g.Expires <= now {
+			id.stop(sessionID{g.Subject, g.ID})
+			return true
+		}
+		return false
+	})
 	next.Tickets = append(next.Tickets, grant{
 		Access:  Access{ID: a.ID, Subject: device, Paths: set(req.Paths), Rights: req.Rights},
 		Expires: a.ExpiresAt.Unix(),
@@ -101,7 +145,11 @@ func (id *Identity) Revoke(device, tid string) error {
 	if len(next.Tickets) == len(id.state.Tickets) {
 		return &files.Error{Code: files.NotFound}
 	}
-	return id.save(next)
+	if err := id.save(next); err != nil {
+		return err
+	}
+	id.stop(sessionID{device, tid})
+	return nil
 }
 
 func (id *Identity) Authorize(token string) (*Access, error) {
@@ -133,6 +181,7 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 				id.state.Devices[i].Seen = time.Now().UnixNano()
 				_ = id.save(id.state)
 			}
+			access.Context = id.session(a)
 			return &access, nil
 		}
 	}

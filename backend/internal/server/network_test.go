@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -247,5 +249,95 @@ func TestVerifiedSmallDownload(t *testing.T) {
 	}
 	if _, err = c.OpenSnapshot(ctx, file, d.Entry); files.CodeOf(err) != files.Invalid {
 		t.Fatal("changed source accepted", err)
+	}
+}
+
+func TestRevocationInterruptsUpload(t *testing.T) {
+	for _, byTicket := range []bool{false, true} {
+		s := testServer(t)
+		defer s.Jobs.Close()
+		started, stopped := make(chan struct{}), make(chan error, 1)
+		mux := s.Mux
+		s.Mux = http.NewServeMux()
+		s.Mux.Handle("/", mux)
+		s.Mux.HandleFunc("PUT /v1/content", func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			io.Copy(io.Discard, r.Body)
+			stopped <- r.Context().Err()
+		})
+		ctx := t.Context()
+		address := startPeer(t, s)
+		target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		device := s.Identity.Devices()[0].ID
+		client := remote.New(target)
+		defer client.Close()
+		uploader := client
+		var ticket api.Ticket
+		if byTicket {
+			req := api.TicketRequest{Paths: []string{s.Dirs.Home}, Rights: api.Write}
+			if err = client.JSON(ctx, "POST", "tickets", nil, req, &ticket); err != nil {
+				t.Fatal(err)
+			}
+			target.Token = ticket.Token
+			uploader = remote.New(target)
+			defer uploader.Close()
+		}
+		in, out := io.Pipe()
+		defer out.Close()
+		done := make(chan error, 1)
+		go func() {
+			done <- uploader.Put(ctx, s.Dirs.Home+"/file", in, files.PutOptions{Size: 2})
+		}()
+		if _, err := out.Write([]byte("a")); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("upload did not start")
+		}
+		if byTicket {
+			if err := client.JSON(ctx, "DELETE", "tickets/"+ticket.ID, nil, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			call(t, s, "DELETE", "devices/"+device, "", 204)
+		}
+		select {
+		case err := <-stopped:
+			if err != context.Canceled {
+				t.Fatal("request still active", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("upload still blocked")
+		}
+		out.Close()
+		<-done
+	}
+}
+
+type deadlineResponse struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+}
+
+func (w *deadlineResponse) SetReadDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	return nil
+}
+
+func TestRefusalStopsReadingTheBody(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	for _, path := range []string{"list", "pair"} {
+		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+		req := httptest.NewRequest("POST", "https://example.test/v1/"+path, strings.NewReader("{}"))
+		s.authenticated(w, req)
+		if w.Code < 400 || w.deadline.IsZero() || w.deadline.After(time.Now().Add(10*time.Second)) {
+			t.Fatal(path, w.Code, w.deadline)
+		}
 	}
 }
