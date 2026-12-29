@@ -25,9 +25,10 @@ type memberKey struct {
 
 type extraction struct {
 	*plan
-	source api.Location
-	index  map[memberKey]*item
-	root   *os.Root
+	source      api.Location
+	index       map[memberKey]*item
+	root        *os.Root
+	folderBytes int
 }
 
 func canUnpack(name string) bool { return isZip(name) || tarball(name) != nil }
@@ -53,6 +54,13 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	x := &extraction{
 		plan:   &plan{ctx: ctx, control: control, spec: spec, dest: dest, options: options},
 		source: source, index: make(map[memberKey]*item),
+	}
+	dir, err := dest.Stat(ctx, spec.Dest.Path)
+	if err := x.destination(spec.Dest.Path, dir, err); err != nil {
+		return err
+	}
+	if err := x.parents(orLocal(source.FS), &sourceGroup{place: input, paths: []string{source.Path}}, []files.StatResult{{Details: info}}); err != nil {
+		return err
 	}
 	if _, ok := dest.(*local.FS); ok {
 		x.root, err = os.OpenRoot(local.Decode(spec.Dest.Path))
@@ -95,6 +103,8 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 		if err := x.atParent(task, x.directory); err != nil {
 			x.problem(task, err, true)
 			task.skip = true
+		} else if task.existing == nil {
+			control.Stored()
 		}
 		control.Advance(task.target(), 1, 0)
 	}
@@ -103,7 +113,8 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	}
 	for i := len(x.items) - 1; i >= 0; i-- {
 		task := x.items[i]
-		if task.skip || task.entry.Kind != files.Dir || task.existing != nil {
+		_, merged := options.Folders[task.target()]
+		if task.skip || task.entry.Kind != files.Dir || task.existing != nil && (!options.Resume || merged) {
 			continue
 		}
 		if err := x.atParent(task, x.setDirectory); err != nil {
@@ -122,6 +133,9 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 	if !x.options.Retry.member(x.source, name) || name == "." && entry.Kind == files.Dir {
 		return nil
 	}
+	if len(local.Decode(name)) > 4096 {
+		return invalid(name)
+	}
 	if !fs.ValidPath(name) || name == "." || entry.Size < 0 || !local.ValidPath("/"+name) {
 		x.control.Problem(Failure{Location: x.source, Member: name}, invalid(name))
 		return nil
@@ -132,10 +146,12 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 	}
 	var parent *item
 	parts := strings.Split(name, "/")
-	if len(parts) > 1024 || len(name) > 16384 {
+	if len(parts) > 1024 {
 		return invalid(name)
 	}
+	prefix := 0
 	for i, part := range parts {
+		prefix += len(part) + 1
 		key := memberKey{parent, part}
 		last := i == len(parts)-1
 		if old, ok := x.index[key]; ok {
@@ -152,6 +168,12 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		child := files.Entry{Name: part, Kind: files.Dir, Mode: 0755}
 		if last {
 			child = entry
+		}
+		if child.Kind == files.Dir {
+			x.folderBytes += 2*prefix + len(x.spec.Dest.Path)
+			if x.folderBytes > windowLimit {
+				return invalid(name)
+			}
 		}
 		child.Name = strings.Clone(part)
 		task := &item{entry: child, parent: parent}
@@ -207,6 +229,10 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		}
 	}
 	if task == nil || task.skip || task.entry.Kind == files.Dir || task.complete {
+		return nil
+	}
+	if entry.Kind == files.Other {
+		x.problem(task, unsupported(name), false)
 		return nil
 	}
 	if entry != task.entry {

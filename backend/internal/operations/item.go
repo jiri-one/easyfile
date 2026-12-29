@@ -111,6 +111,12 @@ func (used names) reserve(name string) string {
 
 func extension(name string) string {
 	ext := path.Ext(name)
+	if prefix := len(name) - len(ext) - 4; prefix > 0 && strings.EqualFold(name[prefix:len(name)-len(ext)], ".tar") {
+		switch strings.ToLower(ext) {
+		case ".gz", ".zst", ".bz2", ".xz":
+			return name[prefix:]
+		}
+	}
 	if ext == name || len(ext) > 100 {
 		return ""
 	}

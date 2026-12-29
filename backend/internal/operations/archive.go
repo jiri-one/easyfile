@@ -69,21 +69,76 @@ type archiveSource struct {
 	name    string
 	size    int64
 	control Control
+	stream  io.ReadCloser
+	start   int64
+	window  []byte
 }
 
 type visitor func(string, files.Entry, io.Reader) error
 
-func (a *archiveSource) ReadAt(buf []byte, offset int64) (int, error) {
-	reader, err := a.place.Open(a.ctx, a.name, offset)
-	if err != nil {
-		return 0, err
+func (a *archiveSource) close() {
+	if a.stream != nil {
+		a.stream.Close()
+		a.stream = nil
 	}
-	defer reader.Close()
-	return io.ReadFull(reader, buf)
+}
+
+func (a *archiveSource) fill(offset int64) error {
+	if offset != a.start+int64(len(a.window)) {
+		a.close()
+	}
+	if a.window == nil {
+		a.window = make([]byte, 0, 512<<10)
+	}
+	a.start = offset
+	a.window = a.window[:0]
+	b := a.window[:min(int64(cap(a.window)), a.size-offset)]
+	err := retry(a.control, func() error {
+		if f, ok := a.place.(interface {
+			ReadRange(context.Context, string, []byte, int64, int64) error
+		}); ok {
+			return f.ReadRange(a.ctx, a.name, b, offset, a.size)
+		}
+		if a.stream == nil {
+			r, err := a.place.Open(a.ctx, a.name, offset)
+			if err != nil {
+				return err
+			}
+			a.stream = r
+		}
+		_, err := io.ReadFull(a.stream, b)
+		if err != nil {
+			a.close()
+		}
+		return err
+	})
+	if err == nil {
+		a.window = b
+	}
+	return err
+}
+
+func (a *archiveSource) ReadAt(buf []byte, offset int64) (int, error) {
+	var n int
+	for n < len(buf) {
+		if offset < 0 || offset >= a.size {
+			return n, io.EOF
+		}
+		if offset < a.start || offset >= a.start+int64(len(a.window)) {
+			if err := a.fill(offset); err != nil {
+				return n, err
+			}
+		}
+		m := copy(buf[n:], a.window[offset-a.start:])
+		n += m
+		offset += int64(m)
+	}
+	return n, nil
 }
 
 func (a *archiveSource) walk(scan bool, visit visitor) error {
 	if isZip(a.name) {
+		defer a.close()
 		var source io.ReaderAt = a
 		if _, ok := a.place.(*local.FS); ok {
 			file, err := a.place.Open(a.ctx, a.name, 0)
@@ -161,29 +216,39 @@ func (a *archiveSource) walkZip(source io.ReaderAt, scan bool, visit visitor) er
 		}
 		name := local.Encode(file.Name)
 		entry := archiveEntry(name, file.FileInfo())
-		if scan && entry.Kind != files.Link || entry.Kind == files.Dir {
-			if err := visit(name, entry, nil); err != nil {
-				return err
-			}
-			continue
-		}
-		in, err := file.Open()
-		if err != nil {
-			return err
-		}
-		if entry.Kind == files.Link {
-			data, err := io.ReadAll(io.LimitReader(in, 4097))
-			if err != nil || len(data) > 4096 {
-				in.Close()
-				return invalid(name)
-			}
-			entry.Target = local.Encode(string(data))
-		}
+		in := openMember(file, &entry, scan)
 		err = visit(name, entry, in)
-		in.Close()
+		if in != nil {
+			in.Close()
+		}
 		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func openMember(file *zip.File, entry *files.Entry, scan bool) io.ReadCloser {
+	if file.Method != zip.Store && file.Method != zip.Deflate {
+		entry.Kind = files.Other
+		return nil
+	}
+	if scan && entry.Kind != files.Link || entry.Kind == files.Dir {
+		return nil
+	}
+	in, err := file.Open()
+	if err != nil {
+		entry.Kind = files.Other
+		return nil
+	}
+	if entry.Kind == files.Link {
+		data, err := io.ReadAll(io.LimitReader(in, 4097))
+		if err != nil || len(data) > 4096 {
+			in.Close()
+			entry.Kind = files.Other
+			return nil
+		}
+		entry.Target = local.Encode(string(data))
+	}
+	return in
 }

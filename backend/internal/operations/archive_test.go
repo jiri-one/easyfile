@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -171,5 +172,63 @@ func TestUnpackReportsDestination(t *testing.T) {
 	e, ok := errors.AsType[*files.Error](err)
 	if !ok || e.Code != files.Denied || e.Path != dir+"/item" || strings.Contains(err.Error(), "/proc/self") {
 		t.Fatal(err)
+	}
+}
+
+type zipReads struct {
+	files.FS
+	calls int
+}
+
+func (z *zipReads) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
+	z.calls++
+	return z.FS.Open(ctx, p, offset)
+}
+
+func TestRemoteZipSkipsUnsupportedMemberAndReusesStream(t *testing.T) {
+	file, dst := t.TempDir()+"/items.zip", t.TempDir()
+	out, err := os.Create(file)
+	must(t, err)
+	z := zip.NewWriter(out)
+	_, err = z.CreateRaw(&zip.FileHeader{Name: "unknown", Method: 9})
+	must(t, err)
+	w, err := z.CreateHeader(&zip.FileHeader{Name: "good", Method: zip.Store})
+	must(t, err)
+	content := bytes.Repeat([]byte("data"), 1<<19)
+	_, err = w.Write(content)
+	must(t, err)
+	must(t, z.Close())
+	must(t, out.Close())
+	d := &zipReads{FS: &local.FS{}}
+	run := &testRun{disk: &local.FS{}, other: d}
+	spec := job(api.Unpack, dst, file)
+	spec.Sources[0].FS = "other"
+	_, err = Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	actual, err := os.ReadFile(dst + "/good")
+	must(t, err)
+	if !bytes.Equal(actual, content) || d.calls > 5 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Unsupported {
+		t.Fatal(d.calls, run.errors)
+	}
+}
+
+func TestArchiveFolderBudgetBeforeExtraction(t *testing.T) {
+	dest := t.TempDir()
+	for _, name := range []string{"folder/member", strings.Repeat("x", 4097)} {
+		run := &testRun{disk: &local.FS{}}
+		x := extraction{plan: &plan{ctx: t.Context(), control: run, dest: run.disk, spec: job(api.Unpack, dest, "/data.zip")}, index: make(map[memberKey]*item), folderBytes: windowLimit - 1}
+		if err := x.inspect(name, files.Entry{Kind: files.File}, nil); files.CodeOf(err) != files.Invalid || len(x.items) > 0 {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestKeepBothPreservesArchiveExtension(t *testing.T) {
+	for _, ext := range []string{".tar.gz", ".tar.zst", ".TAR.GZ", ".tar.bz2", ".tar.xz"} {
+		name := "backup" + ext
+		second := "backup (2)" + ext
+		if numbered(name, 2) != second || !Numbered(name, second) || !canUnpack(second) {
+			t.Fatal(second)
+		}
 	}
 }
