@@ -266,15 +266,15 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'sudo pacman -S cmake ninja'):
             desktop.with_build_tools({'PATH': str(self.home / 'empty')})
 
-    def test_folders_are_forwarded_unchanged(self):
+    def test_folders_are_forwarded(self):
         first = self.current()
 
         def check_lease(binary, arguments):
             self.assertTrue(desktop.in_use(binary.parent))
 
         with patch.object(desktop.os, 'execv', side_effect=check_lease) as execute:
-            self.assertEqual(desktop.main(['--', 'Složka 2', '/srv/data']), 0)
-        execute.assert_called_once_with(first, [str(first), 'Složka 2', '/srv/data'])
+            self.assertEqual(desktop.main(['--', 'Složka 2', '-notes', '/srv/data']), 0)
+        execute.assert_called_once_with(first, [str(first), 'Složka 2', './-notes', '/srv/data'])
 
     def test_pruning_keeps_three_newest_and_current(self):
         releases = [self.current().parent]

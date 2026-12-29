@@ -342,7 +342,9 @@ def main(argv=None):
                 with (binary.parent / 'lease').open('a') as lease:
                     fcntl.flock(lease, fcntl.LOCK_SH)
                     os.set_inheritable(lease.fileno(), True)
-                    os.execv(binary, [str(binary), *args.folders])
+                    # The runner would take a leading dash for an option.
+                    folders = [f'./{f}' if f.startswith('-') else f for f in args.folders]
+                    os.execv(binary, [str(binary), *folders])
         return 0
     except LAUNCH_ERRORS as error:
         report_error(str(error), notify_user=not (args.status or args.build_only))
