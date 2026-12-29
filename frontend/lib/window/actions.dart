@@ -64,17 +64,7 @@ extension _Actions on _FileWindowState {
     final client = backend.client;
     final places = await client.places();
     if (!mounted) return;
-    final location = await choosePlace(
-      context,
-      AppLocalizations.of(context).panelChoose,
-      {
-        ...settings.pinned,
-        ...settings.bookmarks,
-        for (final place in places) Location(place.path),
-        for (final peer in backend.connections)
-          Location(peer.path.isEmpty ? '/' : peer.path, fs: peer.id),
-      }.toList(),
-    );
+    final location = await chooseStart(context, places);
     if (location != null && mounted) sides[index].panel.go(location);
   }
 

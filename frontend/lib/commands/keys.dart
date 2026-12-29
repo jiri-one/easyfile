@@ -49,8 +49,13 @@ class _KeysState extends State<_Keys> {
     final items = Command.values
         .where((cmd) => fold(cmd.tooltip(context, settings)).contains(query))
         .toList();
-    final height = (MediaQuery.textScalerOf(context).scale(14) * 2.5 + 14)
-        .clamp(48.0, 160.0);
+    final font = MediaQuery.textScalerOf(context).scale(14);
+    final wide =
+        !isPhone(context) && MediaQuery.sizeOf(context).width >= font * 26 + 56;
+    final height = (font * (wide ? 1.25 : 2.5) + 14).clamp(
+      wide ? 36.0 : 48.0,
+      180.0,
+    );
     if (_current >= items.length) _current = 0;
     void move(int delta) {
       if (items.isEmpty) return;
@@ -71,7 +76,7 @@ class _KeysState extends State<_Keys> {
     return FileDialog(
       title: t.cmdKeys,
       scrollable: false,
-      width: 780,
+      width: 940,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.arrowDown): () => move(1),
@@ -102,27 +107,34 @@ class _KeysState extends State<_Keys> {
                 itemBuilder: (context, index) {
                   final cmd = items[index];
                   final keys = cmd.bindings(settings);
+                  final name = Text(
+                    cmd.label(t),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  );
+                  final shortcut = Text(
+                    keys.join(', '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  );
                   return FileRow(
                     selected: index == _current,
                     onPressed: () => _edit(cmd),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          cmd.label(t),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        if (keys.isNotEmpty)
-                          Text(
-                            keys.join(', '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    child: wide
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(flex: 2, child: name),
+                              const SizedBox(width: 8),
+                              Flexible(child: shortcut),
+                            ],
+                          )
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [name, if (keys.isNotEmpty) shortcut],
                           ),
-                      ],
-                    ),
                   );
                 },
               ),

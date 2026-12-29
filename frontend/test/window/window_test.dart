@@ -258,4 +258,44 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets(
+    'places start with Home, pins and connections and identify storage types',
+    (tester) async {
+      final s = Screen();
+      s.settings.pinned.add(const Location('/home/Shared'));
+      s.client.placeList.addAll([
+        for (final (kind, path) in [
+          ('root', '/'),
+          ('disk', '/data'),
+          ('network', '/media/net'),
+          ('removable', '/media/Card'),
+        ])
+          Place.fromJson({'kind': kind, 'path': path}),
+      ]);
+      s.backend.peers['nas'] = const Connection(
+        id: 'nas',
+        name: 'My server',
+        kind: ConnectionKind.easyfile,
+        address: 'nas',
+        path: '/data',
+      );
+      await s.show(tester, scale: 1.71);
+      await press(tester, LogicalKeyboardKey.f2, alt: true);
+      final order = [
+        for (final name in ['Home', 'Shared', 'My server', 'File system'])
+          tester.getCenter(find.text(name).last).dy,
+      ];
+      expect(order, orderedEquals([...order]..sort()));
+      expect(find.text('nas:/data'), findsOneWidget);
+      expect(find.byIcon(Icons.usb_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.lan_outlined).hitTestable(), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(s.backend.folders, {
+        const Location('/home'),
+        const Location('/home/Shared'),
+      });
+    },
+  );
 }

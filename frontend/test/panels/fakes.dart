@@ -100,10 +100,11 @@ class TestClient extends Fake implements BackendClient {
   @override
   Future<TreeSize> size(Location folder, {Future<void>? abort}) async =>
       TreeSize.fromJson({'files': 2, 'dirs': 1, 'bytes': 123});
-  @override
-  Future<List<Place>> places([String fs = local]) async => [
+  List<Place> placeList = [
     Place.fromJson({'kind': 'home', 'path': '/home'}),
   ];
+  @override
+  Future<List<Place>> places([String fs = local]) async => placeList;
   @override
   void close() {}
 }

@@ -89,4 +89,20 @@ void main() {
     await press(tester, LogicalKeyboardKey.numpadSubtract, ctrl: true);
     expect(screen.settings.zoom, closeTo(1.1, .001));
   });
+
+  testWidgets('desktop commands and keys share a line at the large text size', (
+    tester,
+  ) async {
+    final screen = Screen();
+    await screen.show(tester, scale: 1.71);
+    await press(tester, LogicalKeyboardKey.slash, ctrl: true, character: '?');
+    final label = tester.getCenter(find.text('Move down'));
+    final key = tester.getCenter(find.text('Down'));
+    expect(key.dy, closeTo(label.dy, 1));
+    expect(key.dx, greaterThan(label.dx));
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Remove Down'), findsOneWidget);
+  });
 }

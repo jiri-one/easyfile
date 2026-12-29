@@ -15,6 +15,7 @@ Future<T?> choose<T>(
   List<T> items,
   String Function(T) label, {
   IconData? Function(T)? icon,
+  String Function(T)? detail,
   String Function(T)? trailing,
   bool Function(T)? checked,
 }) => showSheet<T>(context, (context) {
@@ -48,10 +49,26 @@ Future<T?> choose<T>(
                                 : Icon(icon(item), size: 22),
                           ),
                         Expanded(
-                          child: Text(
-                            label(item),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
+                          child: Wrap(
+                            spacing: 12,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                label(item),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if (detail != null)
+                                Text(
+                                  detail(item),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: secondaryInk,
+                                    fontWeight: FontWeight.normal,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                         if (checked?.call(item) == true)
@@ -77,6 +94,47 @@ Future<T?> choose<T>(
           ),
   );
 });
+
+Future<Location?> chooseStart(BuildContext context, List<Place> places) {
+  final t = AppLocalizations.of(context);
+  final services = Services.of(context);
+  final settings = services.settings;
+  final local = {for (final p in places) Location(p.path): p.kind};
+  final connections = {
+    for (final peer in services.backend.connections)
+      Location(peer.path.isEmpty ? '/' : peer.path, fs: peer.id): peer.name,
+  };
+  final locations = {
+    for (final place in local.entries)
+      if (place.value == PlaceKind.home) place.key,
+    ...settings.pinned,
+    ...connections.keys,
+    ...settings.bookmarks,
+    ...local.keys,
+  };
+  return choose<Location>(
+    context,
+    t.panelChoose,
+    locations.toList(),
+    (item) => switch (local[item]) {
+      PlaceKind.home => t.panelHome,
+      PlaceKind.root => t.panelFileSystem,
+      _ => connections[item] ?? item.name,
+    },
+    detail: displayPath,
+    icon: (item) => switch (local[item]) {
+      PlaceKind.home => Icons.home_outlined,
+      PlaceKind.root => Icons.account_tree_outlined,
+      PlaceKind.disk => Icons.storage_outlined,
+      PlaceKind.removable => Icons.usb_outlined,
+      PlaceKind.network => Icons.lan_outlined,
+      PlaceKind.storage => Icons.phone_android_outlined,
+      null when connections.containsKey(item) => Icons.computer_outlined,
+      null when settings.pinned.contains(item) => Icons.push_pin_outlined,
+      null => Icons.bookmark_outline,
+    },
+  );
+}
 
 Future<Location?> choosePlace(
   BuildContext context,
