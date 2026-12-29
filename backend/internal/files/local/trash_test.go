@@ -43,9 +43,10 @@ func TestHomeTrashAndMissingParent(t *testing.T) {
 
 func TestTrashOnEachStorageRoot(t *testing.T) {
 	root := t.TempDir()
-	disk := FS{Storage: []string{root, root + "/card"}}
+	roots := []string{root, root + "/card"}
+	disk := FS{Storage: func() []string { return roots }}
 	must(t, os.Mkdir(root+"/card", 0700))
-	for _, dir := range disk.Storage {
+	for _, dir := range roots {
 		must(t, os.WriteFile(dir+"/one", nil, 0600))
 		_, err := disk.Trash(t.Context(), dir+"/one")
 		must(t, err)
@@ -58,7 +59,7 @@ func TestTrashOnEachStorageRoot(t *testing.T) {
 		t.Fatal(items)
 	}
 	must(t, disk.Restore(t.Context(), []string{items[0].ID, items[1].ID}))
-	for _, dir := range disk.Storage {
+	for _, dir := range roots {
 		_, err := os.Stat(dir + "/one")
 		must(t, err)
 	}
@@ -66,7 +67,7 @@ func TestTrashOnEachStorageRoot(t *testing.T) {
 
 func TestSymlinkedTrashIsRefused(t *testing.T) {
 	root, target := t.TempDir(), t.TempDir()
-	disk := FS{Storage: []string{root}}
+	disk := FS{Storage: func() []string { return []string{root} }}
 	must(t, os.Symlink(target, root+"/.Trash-easyfile"))
 	must(t, os.WriteFile(root+"/one", nil, 0600))
 	if _, err := disk.Trash(t.Context(), root+"/one"); files.CodeOf(err) != files.NoTrash {
@@ -146,7 +147,7 @@ func TestTrashDeleteRefusesMount(t *testing.T) {
 
 func TestReusedTrashName(t *testing.T) {
 	dir := t.TempDir()
-	disk := FS{Storage: []string{dir}}
+	disk := FS{Storage: func() []string { return []string{dir} }}
 	name := dir + "/draft"
 	must(t, os.WriteFile(name, nil, 0600))
 	old, err := disk.Trash(t.Context(), name)

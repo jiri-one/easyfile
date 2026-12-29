@@ -21,7 +21,7 @@ class Location {
 
   /// Android lets nobody look above a storage.
   static final _storage = RegExp(
-    r'^/storage/(emulated/\d+|[0-9A-F]{4}-[0-9A-F]{4})(?=/|$)',
+    r'^/storage/(emulated/\d+|[0-9A-Fa-f-]{9,})(?=/|$)',
   );
 
   bool get isLocal => fs == local;

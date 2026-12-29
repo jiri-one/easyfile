@@ -116,15 +116,16 @@ func TestPlacesUseOnlyMountTable(t *testing.T) {
 }
 
 func TestStorageRoots(t *testing.T) {
-	f := &FS{Storage: []string{t.TempDir(), t.TempDir()}}
+	phone, card := t.TempDir(), t.TempDir()
+	f := &FS{Storage: func() []string { return []string{phone, card} }}
 	p, err := f.Places(t.Context())
 	must(t, err)
-	if len(p) != 2 || p[0].Path != f.Storage[0] || p[1].Path != f.Storage[1] || p[1].Kind != api.Storage {
+	if len(p) != 2 || p[0].Path != phone || p[1].Path != card || p[1].Kind != api.Storage {
 		t.Fatal(p)
 	}
-	must(t, os.Mkdir(f.Storage[0]+"/dir", 0700))
-	must(t, os.WriteFile(f.Storage[0]+"/file", nil, 0600))
-	entries, err := f.List(t.Context(), f.Storage[0])
+	must(t, os.Mkdir(phone+"/dir", 0700))
+	must(t, os.WriteFile(phone+"/file", nil, 0600))
+	entries, err := f.List(t.Context(), phone)
 	must(t, err)
 	for _, e := range entries {
 		if want := map[string]uint32{"dir": 0755, "file": 0644}[e.Name]; e.Mode != want {

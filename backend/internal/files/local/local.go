@@ -23,7 +23,7 @@ type FS struct {
 	Home        string
 	DataDir     string
 	MountInfo   string
-	Storage     []string
+	Storage     func() []string
 	trashProbes sync.Map
 }
 
@@ -47,7 +47,7 @@ func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, erro
 		Name: Encode(name), Kind: kind(info.Mode()), Size: info.Size(),
 		Modified: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm()),
 	}
-	if len(f.Storage) > 0 {
+	if f.Storage != nil {
 		// Android makes up private modes, which would follow the files to other machines.
 		e.Mode = 0644
 		if e.Kind == files.Dir {

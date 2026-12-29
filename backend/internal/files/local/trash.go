@@ -59,8 +59,8 @@ func (m mount) canTrash() bool {
 
 func (f *FS) bins() []bin {
 	var bins []bin
-	if len(f.Storage) > 0 {
-		for _, root := range f.Storage {
+	if f.Storage != nil {
+		for _, root := range f.Storage() {
 			bins = append(bins, storageBin(root))
 		}
 		return bins
@@ -113,9 +113,9 @@ func (b bin) ready(create bool) bool {
 }
 
 func (f *FS) trashFor(p string) bin {
-	if len(f.Storage) > 0 {
+	if f.Storage != nil {
 		var root string
-		for _, r := range f.Storage {
+		for _, r := range f.Storage() {
 			if len(r) > len(root) && strings.HasPrefix(p, r+"/") {
 				root = r
 			}

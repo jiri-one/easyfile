@@ -110,10 +110,10 @@ func systemPath(path string) bool {
 }
 
 func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
-	if len(f.Storage) > 0 {
-		places := make([]api.Place, len(f.Storage))
-		for i, root := range f.Storage {
-			places[i] = api.Place{Path: Encode(root), Kind: api.Storage}
+	if f.Storage != nil {
+		var places []api.Place
+		for _, root := range f.Storage() {
+			places = append(places, api.Place{Path: Encode(root), Kind: api.Storage})
 		}
 		return places, nil
 	}

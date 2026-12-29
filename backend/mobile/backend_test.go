@@ -32,10 +32,11 @@ func TestService(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, err := start(ctx, options{Name: "My phone", Dir: dir, Storage: []string{folder, card}})
+	b, err := start(ctx, options{Name: "My phone", Dir: dir, Storage: []string{folder}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	b.storage.Store(&[]string{folder, card})
 	defer func() {
 		cancel()
 		if err := <-b.done; err != nil {

@@ -66,6 +66,14 @@ func Java_one_jiri_easyfile_Backend_networks(env *C.JNIEnv, _ C.jclass, input C.
 	}
 }
 
+//export Java_one_jiri_easyfile_Backend_storage
+func Java_one_jiri_easyfile_Backend_storage(env *C.JNIEnv, _ C.jclass, input C.jbyteArray) {
+	var roots []string
+	if decode(env, input, &roots) == nil {
+		running.Load().storage.Store(&roots)
+	}
+}
+
 //export Java_one_jiri_easyfile_Backend_next
 func Java_one_jiri_easyfile_Backend_next(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
 	b := running.Load()

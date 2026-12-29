@@ -37,6 +37,7 @@ type backend struct {
 	changed   chan struct{}
 	done      chan error
 	networks  atomic.Pointer[[]peer.Interface]
+	storage   atomic.Pointer[[]string]
 	transfers atomic.Int32
 }
 
@@ -69,10 +70,12 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	}
 	b := &backend{changed: make(chan struct{}, 1)}
 	b.setNetworks(opts.Interfaces)
+	b.storage.Store(&opts.Storage)
 	peer.Interfaces = func() ([]peer.Interface, error) { return *b.networks.Load(), nil }
 	dirs := config.Dirs{
-		Name: opts.Name, Home: opts.Storage[0], Storage: opts.Storage, Data: opts.Dir,
-		Config: filepath.Join(opts.Dir, "config"), State: filepath.Join(opts.Dir, "state"),
+		Name: opts.Name, Home: opts.Storage[0], Data: opts.Dir,
+		Storage: func() []string { return *b.storage.Load() },
+		Config:  filepath.Join(opts.Dir, "config"), State: filepath.Join(opts.Dir, "state"),
 		Socket: filepath.Join(opts.Dir, "backend.sock"),
 	}
 	s, err := server.New(dirs)

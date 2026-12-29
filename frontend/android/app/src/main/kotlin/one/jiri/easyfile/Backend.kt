@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
 import android.provider.Settings
 import java.io.File
 import java.net.NetworkInterface
@@ -39,6 +40,7 @@ object Backend {
 
     @JvmStatic private external fun start(options: ByteArray): ByteArray
     @JvmStatic private external fun networks(interfaces: ByteArray)
+    @JvmStatic private external fun storage(roots: ByteArray)
     @JvmStatic private external fun next(): ByteArray
     @JvmStatic external fun stop(): Boolean
     @JvmStatic external fun open(file: ByteArray): Long
@@ -52,12 +54,7 @@ object Backend {
     fun ensure(context: Context): String {
         socket?.let { return it }
         val app = context.applicationContext
-        val storage = linkedSetOf(Environment.getExternalStorageDirectory().path)
-        for (volume in app.getSystemService(StorageManager::class.java).storageVolumes) {
-            if (volume.state == Environment.MEDIA_MOUNTED || volume.state == Environment.MEDIA_MOUNTED_READ_ONLY) {
-                volume.directory?.path?.let(storage::add)
-            }
-        }
+        val volumes = app.getSystemService(StorageManager::class.java)
         val connectivity = app.getSystemService(ConnectivityManager::class.java)
         val links = Links()
         connectivity.activeNetwork?.let { network ->
@@ -66,12 +63,16 @@ object Backend {
         // The host name of every phone is "localhost".
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path)
-            .put("Storage", JSONArray(storage)).put("Interfaces", links.list())
+            .put("Storage", roots(volumes)).put("Interfaces", links.list())
         val error = start(options.toString().encodeToByteArray()).decodeToString()
         check(error.isEmpty()) { error }
         val path = File(app.filesDir, "backend.sock").path
         socket = path
         connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), links)
+        volumes.registerStorageVolumeCallback(app.mainExecutor, object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) =
+                storage(roots(volumes).toString().encodeToByteArray())
+        })
         val main = Handler(Looper.getMainLooper())
         thread(name = "EasyFile state", isDaemon = true) {
             while (true) {
@@ -80,6 +81,13 @@ object Backend {
             }
         }
         return path
+    }
+
+    private fun roots(manager: StorageManager): JSONArray {
+        val mounted = listOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
+        val roots = linkedSetOf(Environment.getExternalStorageDirectory().path)
+        manager.storageVolumes.filter { it.state in mounted }.mapNotNullTo(roots) { it.directory?.path }
+        return JSONArray(roots)
     }
 
     private class Links : ConnectivityManager.NetworkCallback() {
