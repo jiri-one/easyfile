@@ -11,7 +11,6 @@ import android.os.Environment
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -38,9 +37,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        val darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(darkIcons, darkIcons)
         FileService.resume(applicationContext)
     }
 

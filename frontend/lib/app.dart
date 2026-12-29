@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import 'backend/backend.dart';
@@ -152,7 +153,18 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                 ? media.textScaler
                 : TextScaler.linear(media.textScaler.scale(14) / 14 * scale),
           ),
-          child: child!,
+          child: Platform.isAndroid
+              ? AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: const SystemUiOverlayStyle(
+                    statusBarColor: Colors.white,
+                    statusBarIconBrightness: Brightness.dark,
+                    systemNavigationBarColor: Colors.white,
+                    systemNavigationBarIconBrightness: Brightness.dark,
+                    systemNavigationBarContrastEnforced: false,
+                  ),
+                  child: child!,
+                )
+              : child!,
         );
       },
       home: body,
