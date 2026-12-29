@@ -21,7 +21,7 @@ func (t *item) stamps() *versions {
 
 type item struct {
 	written, attempted, repair, damaged bool
-	failed                              bool
+	failed, unproven                    bool
 	parent                              *item
 	entry                               files.Entry
 	paths                               *paths

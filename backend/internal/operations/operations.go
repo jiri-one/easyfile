@@ -20,6 +20,7 @@ type Control interface {
 	Check() error
 	Plan(int64, int64, Conflicts) (api.Answer, error)
 	RememberNames(map[string]string) error
+	RememberArchive(tag string) error
 	Grow(count, bytes int64)
 	Advance(name string, bytes int64)
 	// Count settles items and bytes for which no data moved now.
@@ -35,7 +36,7 @@ type Options struct {
 	Save         func(Checkpoint) error
 	Flushing     func(bool)
 	Removed      func()
-	ArchiveTag   *string
+	ArchiveTag   string
 	Folders      map[string]Folder
 	JobID        string
 	Answer       api.Answer

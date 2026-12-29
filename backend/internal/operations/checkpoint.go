@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,8 +37,19 @@ type progress struct {
 }
 
 func (t *item) rewrite() {
-	t.repair = !t.replace
+	t.repair, t.unproven = !t.replace, true
 	t.resumed, t.skip, t.replace = false, false, true
+}
+
+// lose remembers what this run leaves out. The next one must not trust what an earlier run wrote there.
+func (p *plan) lose(t *item) {
+	if !p.options.Resume {
+		return
+	}
+	if p.lost == nil {
+		p.lost = make(map[string]bool)
+	}
+	p.lost[t.relative()] = true
 }
 
 func (p *plan) restoreCheckpoint() error {
@@ -53,6 +65,11 @@ func (p *plan) restoreCheckpoint() error {
 		point.Parts = parts
 	}
 	if _, ok := p.dest.(files.Syncer); !ok {
+		for _, t := range p.items {
+			if t.damaged {
+				t.rewrite()
+			}
+		}
 		p.options.Confirmed = point
 		p.conflicts.Confirmed = &point
 		return nil
@@ -80,7 +97,7 @@ func (p *plan) restoreCheckpoint() error {
 	}
 	// A new item before the marker can only match by both size and timestamp.
 	for i, t := range p.items[:end] {
-		if t.entry.Kind != files.Dir && !t.skip && !t.resumed && !t.failed {
+		if (t.entry.Kind != files.Dir || t.whole) && !t.skip && !t.resumed && !t.failed {
 			point.Next, point.Complete, point.Count = t.relative(), false, i
 			break
 		}
@@ -216,15 +233,18 @@ func (p *plan) recordWrite(t *item, err error) {
 			close(p.progress.started)
 		}
 		t.written = true
-		t.failed = err != nil || t.skip && t.failed
+		t.failed = err != nil || t.skip && (t.failed || t.unproven)
 		p.progress.mu.Unlock()
 	}
 }
 
 func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
+	if len(p.lost) > maxFailedPaths {
+		return p.options.Confirmed, nil
+	}
 	g := p.progress
 	g.mu.Lock()
-	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64)}
+	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64), Failed: maps.Clone(p.lost)}
 	for i, t := range p.items {
 		if t.entry.Kind == files.Dir || t.written && !t.failed {
 			continue

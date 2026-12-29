@@ -35,6 +35,10 @@ func (a Approval) choice(answer api.Answer, name string) api.Resolution {
 	return api.Skip
 }
 
+func newer(source, target files.Entry) bool {
+	return source.Modified > target.Modified && (source.Size != target.Size || !sameTime(source.Modified, target.Modified))
+}
+
 func (p *plan) restoreName(task *item) error {
 	if len(p.options.Names) > 0 {
 		if chosen := p.options.Names[task.relative()]; chosen != "" {
@@ -49,7 +53,7 @@ func (p *plan) restoreName(task *item) error {
 
 func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 	if p.options.Resume && len(p.options.Confirmed.Failed) > 0 {
-		task.failed = p.options.Confirmed.Failed[task.relative()]
+		task.failed = p.options.Confirmed.Failed[task.relative()] || task.parent != nil && task.parent.failed
 	}
 	if p.options.Resume && len(p.options.Approved) > 0 {
 		if p.previous(task.relative()) == api.Skip {
@@ -103,7 +107,7 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 	if p.conflicts.Targets == nil {
 		p.conflicts.Targets = make(map[string]Approval)
 	}
-	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: task.entry.Modified > info.Entry.Modified}
+	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: newer(task.entry, info.Entry)}
 	if p.spec.Kind == api.Unpack || p.spec.Kind == api.Pack {
 		p.sample(task)
 	}
@@ -137,6 +141,17 @@ func matchesApproval(info files.Details, identity string) bool {
 	return info.MatchesIdentity(identity)
 }
 
+// Unpacking cannot compare contents, so name, size and time have to tell its own file from a stranger's.
+func (task *item) unpacked(now files.Entry) bool {
+	member := task.entry
+	if now.Kind != member.Kind || member.Kind == files.Link {
+		return now.Kind == member.Kind && now.Target == member.Target
+	}
+	dated := sameTime(member.Modified, now.Modified)
+	task.damaged = now.Size < member.Size && (dated || now.Size == 0)
+	return task.damaged || now.Size == member.Size && (dated || now.Size == 0)
+}
+
 func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool, error) {
 	approved, known := p.options.Approved[rel]
 	choice := p.previous(rel)
@@ -150,8 +165,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	case api.Move, api.Copy:
 		same, err = p.matches(task, info.Entry)
 	case api.Unpack:
-		task.damaged = task.entry.Kind == files.File && info.Entry.Kind == files.File && task.size() > 0 && info.Entry.Size == 0
-		same = task.damaged || sameEntry(task.entry, info.Entry)
+		same = task.unpacked(info.Entry)
 	}
 	if err != nil {
 		return false, err
@@ -169,9 +183,11 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		}
 		return true, nil
 	}
-	if !renamed && ResolutionValid(p.spec.Conflicts) {
+	rule := p.spec.Conflicts
+	if !renamed && (known && ResolutionValid(rule) || rule == api.Overwrite || rule == api.Rename) {
 		return false, nil
 	}
+	// The other rules would leave a damaged file of this job there without a word.
 	p.problem(task, &files.Error{Code: files.Exists, Path: task.target()}, task.entry.Kind == files.Dir)
 	task.skip = true
 	return true, nil

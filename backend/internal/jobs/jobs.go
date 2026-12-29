@@ -172,7 +172,7 @@ func (t *task) run(input record) {
 			var retry operations.RetrySet
 			retry, err = m.retrySet(input)
 			options := operations.Options{
-				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
+				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: input.ArchiveTag,
 				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing, Paused: t.paused,
 			}
 			if input.Restarts > 0 && input.Spec.Kind == api.Move {
@@ -226,7 +226,6 @@ func (t *task) run(input record) {
 		return
 	}
 	t.Job.Flushing = false
-	t.ArchiveTag = input.ArchiveTag
 	switch {
 	case t.ctx.Err() != nil:
 		t.Job.State = api.Cancelled
@@ -400,6 +399,10 @@ func (t *task) retry(next record) error {
 		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}
 	next.Failed, next.Overflow = nil, failureLog{}
+	if done && next.Spec.Conflicts != api.Overwrite {
+		// What the job left there must not pass for the user's file.
+		next.Spec.Conflicts = api.Ask
+	}
 	if done || !next.Planned {
 		next.Planned = false
 		next.Confirmed = operations.Checkpoint{}

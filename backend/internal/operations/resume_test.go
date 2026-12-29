@@ -215,6 +215,68 @@ func (lostReply) Open(context.Context, string, int64) (io.ReadCloser, error) {
 	return nil, &files.Error{Code: files.Denied}
 }
 
+type roundingDisk struct {
+	*local.FS
+	unit          time.Duration
+	reads, writes int
+	lost          bool
+}
+
+func (d *roundingDisk) Open(ctx context.Context, name string, offset int64) (io.ReadCloser, error) {
+	d.reads++
+	return d.FS.Open(ctx, name, offset)
+}
+
+func (d *roundingDisk) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	d.writes++
+	stamp := time.Unix(0, *opts.Modified).Truncate(d.unit).UnixNano()
+	opts.Modified = &stamp
+	if err := d.FS.Put(ctx, name, r, opts); err != nil || !d.lost {
+		return err
+	}
+	return &files.Error{Code: files.Offline}
+}
+
+func TestRecogniseCopiesOnDisksThatRoundTimes(t *testing.T) {
+	for _, unit := range []time.Duration{100, time.Microsecond, 10 * time.Millisecond, time.Second, 2 * time.Second} {
+		src, dst := t.TempDir()+"/file", t.TempDir()
+		must(t, os.WriteFile(src, []byte("file"), 0600))
+		stamp := time.Unix(1_700_000_001, 123_456_789)
+		must(t, os.Chtimes(src, stamp, stamp))
+		disk := &roundingDisk{FS: &local.FS{}, unit: unit, lost: true}
+		run := reconnect{&testRun{disk: &local.FS{}, other: disk, answer: api.Answer{Conflicts: api.Newer}}}
+		spec := job(api.Copy, dst, src)
+		spec.Dest.FS = "other"
+		for _, opts := range []Options{{}, {Resume: true, Confirmed: Checkpoint{Complete: true}}, {}} {
+			_, err := Run(t.Context(), run, spec, run, opts)
+			if err != nil || len(run.errors) > 0 || disk.reads != 0 || disk.writes != 1 {
+				t.Fatal(unit, opts.Resume, err, run.errors, disk.reads, disk.writes)
+			}
+		}
+		must(t, os.WriteFile(src, []byte("longer"), 0600))
+		must(t, os.Chtimes(src, stamp, stamp))
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		if got, err := os.ReadFile(dst + "/file"); err != nil || string(got) != "longer" {
+			t.Fatal(unit, string(got), err)
+		}
+	}
+}
+
+func TestMoveDoesNotTrustRoundedTime(t *testing.T) {
+	src, dst := t.TempDir()+"/file", t.TempDir()
+	must(t, os.WriteFile(src, []byte("new"), 0600))
+	must(t, os.WriteFile(dst+"/file", []byte("old"), 0600))
+	must(t, os.Chtimes(src, time.Unix(3, 0), time.Unix(3, 0)))
+	must(t, os.Chtimes(dst+"/file", time.Unix(2, 0), time.Unix(2, 0)))
+	run := &testRun{disk: &local.FS{}}
+	_, err := Run(t.Context(), run, job(api.Move, dst, src), run, Options{Resume: true, Confirmed: Checkpoint{Complete: true}})
+	must(t, err)
+	if got, err := os.ReadFile(src); string(got) != "new" || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
+		t.Fatal(string(got), err, run.errors)
+	}
+}
+
 func TestResumeWithoutReadingTheDestination(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		src, dst := t.TempDir()+"/dir", t.TempDir()

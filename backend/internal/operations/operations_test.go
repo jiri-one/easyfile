@@ -19,11 +19,12 @@ import (
 )
 
 type testRun struct {
-	disk   *local.FS
-	other  files.FS
-	answer api.Answer
-	moved  atomic.Int64
-	errors []error
+	disk    *local.FS
+	other   files.FS
+	answer  api.Answer
+	archive string
+	moved   atomic.Int64
+	errors  []error
 }
 
 func (r *testRun) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
@@ -34,6 +35,7 @@ func (r *testRun) Resolve(ctx context.Context, l api.Location) (files.FS, error)
 }
 func (r *testRun) Plan(int64, int64, Conflicts) (api.Answer, error) { return r.answer, nil }
 func (r *testRun) RememberNames(map[string]string) error            { return nil }
+func (r *testRun) RememberArchive(tag string) error                 { r.archive = tag; return nil }
 func (r *testRun) Grow(int64, int64)                                {}
 func (r *testRun) Check() error                                     { return nil }
 func (r *testRun) Advance(_ string, n int64)                        { r.moved.Add(n) }

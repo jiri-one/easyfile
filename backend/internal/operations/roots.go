@@ -100,6 +100,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 				return err
 			}
 			if !p.options.Resume || !takes || files.CodeOf(err) != files.NotFound {
+				p.lose(t)
 				p.control.Problem(Failure{Location: src, Tree: true}, err)
 				continue
 			}

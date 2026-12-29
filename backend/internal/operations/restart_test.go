@@ -184,6 +184,35 @@ func TestCheckpointBoundsFailedPaths(t *testing.T) {
 	if len(point.Failed) != maxFailedPaths || point.Next != strconv.Itoa(maxFailedPaths) || point.Complete {
 		t.Fatal(len(point.Failed), point.Next, point.Complete)
 	}
+
+	p = &plan{progress: &progress{}, options: Options{Resume: true, Confirmed: Checkpoint{Next: "here"}}}
+	for i := range maxFailedPaths + 1 {
+		p.lose(&item{paths: &paths{relative: strconv.Itoa(i)}})
+	}
+	point, err = p.snapshot(t.Context())
+	must(t, err)
+	if point.Next != "here" || point.Complete {
+		t.Fatal("the position passed files that it could not list", point.Next, point.Complete)
+	}
+}
+
+func TestNewerRuleLooksAgainAtAKnownFile(t *testing.T) {
+	src, dst := t.TempDir()+"/a", t.TempDir()
+	must(t, os.WriteFile(src, []byte("source"), 0600))
+	must(t, os.Chtimes(src, time.Unix(100, 0), time.Unix(100, 0)))
+	for date, want := range map[int64]string{50: "source", 150: "edited meanwhile"} {
+		must(t, os.WriteFile(dst+"/a", []byte("edited meanwhile"), 0600))
+		must(t, os.Chtimes(dst+"/a", time.Unix(date, 0), time.Unix(date, 0)))
+		run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Newer}}
+		spec := job(api.Copy, dst, src)
+		spec.Conflicts = api.Newer
+		opts := Options{Resume: true, Answer: run.answer, Approved: map[string]Approval{"a": {Identity: "before", Newer: true}}}
+		_, err := Run(t.Context(), run, spec, run, opts)
+		must(t, err)
+		if got, err := os.ReadFile(dst + "/a"); err != nil || string(got) != want || len(run.errors) > 0 {
+			t.Fatal(date, string(got), err, run.errors)
+		}
+	}
 }
 
 func TestPendingRetryKeepsLaterConfirmations(t *testing.T) {

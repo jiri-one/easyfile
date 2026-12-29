@@ -100,6 +100,7 @@ Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho 
 ## Vývoj
 
 - `backend/`: backend v Go. `go test -race ./...`
+- `EASYFILE_SEEDS=1000-9000 go test ./internal/jobs -run TestPowerCuts` vyzkouší další náhodné úlohy se simulovanými výpadky proudu a chybami disku.
 - `backend/e2e/run.sh` pustí v Linuxu několik skutečných backendů proti sobě: kopie mezi stroji, pády, výpadky spojení, SSH, FTP. Testy FTP potřebují `pip install -r backend/e2e/requirements.txt`.
 - `frontend/`: aplikace ve Flutteru. `flutter analyze`, `flutter test`
 - `frontend/integration_test/run.sh` otestuje aplikaci v Linuxu klávesnicí pod Xvfb se skutečnými backendy.

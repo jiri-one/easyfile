@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -269,5 +270,116 @@ func TestCheckpointPassesFailedWriteAndRetriesIt(t *testing.T) {
 				t.Fatal(got, disk.names, run.errors)
 			}
 		})
+	}
+}
+
+type brokenPlace struct {
+	*local.FS
+	name string
+}
+
+func (d *brokenPlace) Stat(ctx context.Context, name string) (files.Details, error) {
+	if name == d.name {
+		return files.Details{}, syscall.EIO
+	}
+	return d.FS.Stat(ctx, name)
+}
+
+func (d *brokenPlace) List(ctx context.Context, name string) ([]files.Entry, error) {
+	if name == d.name {
+		return nil, syscall.EIO
+	}
+	return d.FS.List(ctx, name)
+}
+
+type batchedPlace struct{ *brokenPlace }
+
+func (d batchedPlace) Stats(ctx context.Context, names []string) ([]files.StatResult, error) {
+	found := make([]files.StatResult, len(names))
+	for i, name := range names {
+		found[i].Details, found[i].Err = d.Stat(ctx, name)
+	}
+	return found, nil
+}
+
+type breakAfterPlan struct {
+	*testRun
+	disk *brokenPlace
+	name string
+}
+
+func (r breakAfterPlan) Plan(files, bytes int64, c Conflicts) (api.Answer, error) {
+	r.disk.name = r.name
+	return r.testRun.Plan(files, bytes, c)
+}
+
+func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
+	for _, c := range []struct {
+		broken         string
+		batched, later bool
+	}{
+		{broken: "/to/tree/album/a"},
+		{broken: "/to/tree/album"},
+		{broken: "/to/tree/album", later: true},
+		{broken: "/from/tree/album/a", batched: true},
+		{broken: "/from/tree/album"},
+		{broken: "/from/tree"},
+	} {
+		for _, kind := range []api.JobKind{api.Copy, api.Move} {
+			t.Run(fmt.Sprintf("%s %+v", kind, c), func(t *testing.T) {
+				dir := t.TempDir()
+				from, to := dir+"/from", dir+"/to"
+				for name, data := range map[string]string{
+					from + "/tree/album/a": "a", to + "/tree/album/a": "\x00", from + "/z": "z", to + "/z": "z",
+				} {
+					must(t, os.MkdirAll(path.Dir(name), 0700))
+					must(t, os.WriteFile(name, []byte(data), 0600))
+					must(t, os.Chtimes(name, time.Unix(1, 0), time.Unix(1, 0)))
+				}
+				disk := &brokenPlace{FS: &local.FS{}}
+				run := &testRun{disk: &local.FS{}, other: disk}
+				if c.batched {
+					run.other = batchedPlace{disk}
+				}
+				var control Control = run
+				if c.later {
+					control = breakAfterPlan{run, disk, dir + c.broken}
+				} else {
+					disk.name = dir + c.broken
+				}
+				spec := job(kind, to, from+"/tree", from+"/z")
+				spec.Sources[0].FS, spec.Sources[1].FS, spec.Dest.FS = "other", "other", "other"
+				saved := Checkpoint{Next: "tree/album/a", Count: 2}
+				save := func(c Checkpoint) error { saved = c; return nil }
+				_, err := Run(t.Context(), run, spec, control, Options{Resume: true, Confirmed: saved, Save: save})
+				must(t, err)
+				if len(run.errors) != 1 || !errors.Is(run.errors[0], syscall.EIO) || !saved.Complete {
+					t.Fatal(run.errors, saved)
+				}
+
+				run.errors, disk.name = nil, ""
+				_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: saved, Save: save})
+				must(t, err)
+				got, err := os.ReadFile(to + "/tree/album/a")
+				if err != nil || string(got) != "a" || len(run.errors) > 0 {
+					t.Fatal(string(got), err, run.errors)
+				}
+			})
+		}
+	}
+}
+
+func TestNewFolderMovesPositionBack(t *testing.T) {
+	from, to := t.TempDir()+"/tree", t.TempDir()
+	for _, name := range []string{from + "/new", from + "/old", to + "/tree/old"} {
+		must(t, os.MkdirAll(name, 0700))
+		must(t, os.WriteFile(name+"/file", nil, 0600))
+	}
+	run := &testRun{disk: &local.FS{}}
+	p, err := scan(t.Context(), run, job(api.Move, to, from), run, Options{Resume: true, Confirmed: Checkpoint{Next: "tree/old/file", Count: 2}})
+	must(t, err)
+	must(t, p.restoreCheckpoint())
+	if got := p.options.Confirmed; got.Next != "tree/new" || got.Count != 1 {
+		t.Fatal(got)
 	}
 }

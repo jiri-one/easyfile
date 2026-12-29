@@ -100,6 +100,7 @@ Removing is not enough for a **lost or stolen machine**, because it could read t
 ## Development
 
 - `backend/`: the backend in Go. `go test -race ./...`
+- `EASYFILE_SEEDS=1000-9000 go test ./internal/jobs -run TestPowerCuts` tries more random jobs with simulated power cuts and disk errors.
 - `backend/e2e/run.sh` runs real backends against each other in Linux: copies between machines, crashes, lost connections, SSH, FTP. The FTP tests need `pip install -r backend/e2e/requirements.txt`.
 - `frontend/`: the app in Flutter. `flutter analyze`, `flutter test`
 - `frontend/integration_test/run.sh` runs the Linux app by keyboard under Xvfb with real backends.

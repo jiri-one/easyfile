@@ -171,6 +171,52 @@ func TestRetryAfterRecreatingDestination(t *testing.T) {
 	}
 }
 
+type failingClose struct {
+	*local.FS
+	broken atomic.Bool
+}
+
+func (d *failingClose) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+func (d *failingClose) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	if err := d.FS.Put(ctx, name, r, opts); err != nil || !d.broken.Load() {
+		return err
+	}
+	return syscall.EIO
+}
+
+func TestRetryDoesNotTakeItsLeftoversForTheUsersFiles(t *testing.T) {
+	for _, rule := range []api.Resolution{api.Skip, api.Newer, api.Rename, api.Overwrite} {
+		t.Run(string(rule), func(t *testing.T) {
+			from, to := t.TempDir()+"/a", t.TempDir()
+			check(t, os.WriteFile(from, []byte("whole"), 0600))
+			disk := &failingClose{FS: &local.FS{}}
+			disk.broken.Store(true)
+			m, err := New(t.TempDir(), disk, nil)
+			check(t, err)
+			defer m.Close()
+			j, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{Path: to}, Conflicts: rule})
+			check(t, err)
+			if done := wait(t, m, j.ID, api.Done); done.ErrorCount != 1 {
+				t.Fatal(done)
+			}
+			check(t, os.WriteFile(to+"/a", make([]byte, 5), 0600))
+			disk.broken.Store(false)
+			check(t, m.Action("", j.ID, "retry", api.Answer{}))
+			if rule != api.Overwrite {
+				asking := wait(t, m, j.ID, api.Asking)
+				if len(asking.Conflicts) != 1 {
+					t.Fatal(asking)
+				}
+				check(t, m.Action("", j.ID, "answer", api.Answer{Conflicts: api.Overwrite}))
+			}
+			done := wait(t, m, j.ID, api.Done)
+			if got, err := os.ReadFile(to + "/a"); err != nil || string(got) != "whole" || done.ErrorCount != 0 {
+				t.Fatal(string(got), err, done)
+			}
+		})
+	}
+}
+
 func TestForgetAfterFullDisk(t *testing.T) {
 	to, from := t.TempDir(), t.TempDir()+"/large"
 	check(t, os.WriteFile(from, make([]byte, 1<<20), 0600))

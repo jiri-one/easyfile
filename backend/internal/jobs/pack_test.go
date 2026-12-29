@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -119,5 +120,32 @@ func TestPackReadsGoodFilesAtMostTwice(t *testing.T) {
 	}
 	if disk.opened.Load() != 2 {
 		t.Fatalf("first file opened %d times", disk.opened.Load())
+	}
+}
+
+func TestRestartDuringLastFlushOfAnArchive(t *testing.T) {
+	dir, state := t.TempDir(), t.TempDir()
+	check(t, os.WriteFile(dir+"/letter", []byte("letter"), 0600))
+	entered, release := make(chan struct{}), make(chan struct{})
+	enter := sync.OnceFunc(func() { close(entered) })
+	disk := &testDisk{FS: &local.FS{}, flush: func() error { enter(); <-release; return nil }}
+	m, err := New(state, disk, nil)
+	check(t, err)
+	j, err := m.Start("", api.JobSpec{Kind: api.Pack, Sources: []api.Location{{Path: dir + "/letter"}}, Dest: &api.Location{FS: "usb", Path: dir + "/letter.zip"}})
+	check(t, err)
+	<-entered
+	m.Close()
+	close(release)
+
+	m = manager(t, state)
+	m.Restart()
+	if done := wait(t, m, j.ID, api.Done); done.ErrorCount != 0 {
+		t.Fatal(done)
+	}
+	z, err := zip.OpenReader(dir + "/letter.zip")
+	check(t, err)
+	defer z.Close()
+	if len(z.File) != 1 || z.File[0].Name != "letter" {
+		t.Fatal(z.File)
 	}
 }

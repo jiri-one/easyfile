@@ -10,13 +10,15 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
-func (p *plan) sameTime(source, target int64) bool {
-	if source == target {
-		return true
+// Disks round times down: NTFS to 100 ns, UDF to 1 µs, exFAT to 10 ms, servers and old ext to 1 s and FAT to 2 s.
+func sameTime(source, target int64) bool {
+	stamp := time.Unix(0, source)
+	for _, unit := range []time.Duration{1, 100, time.Microsecond, 10 * time.Millisecond, time.Second, 2 * time.Second} {
+		if stamp.Truncate(unit).UnixNano() == target {
+			return true
+		}
 	}
-	_, durable := p.dest.(files.Syncer)
-	// FTP and SFTP commonly store whole seconds.
-	return !durable && target%int64(time.Second) == 0 && time.Unix(0, source).Unix() == time.Unix(0, target).Unix()
+	return false
 }
 
 func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
@@ -37,7 +39,12 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	}
 	_, durable := p.dest.(files.Syncer)
 	repairable := durable && (!p.options.Confirmed.Complete || task.failed)
-	if source.Size == dest.Size && (source.Size == 0 || p.sameTime(source.Modified, dest.Modified)) {
+	dated := source.Modified == dest.Modified
+	if p.spec.Kind == api.Copy || !durable || p.spec.Dest.FS == api.PeerFS {
+		// A move deletes the originals, so where it can it reads both files instead.
+		dated = sameTime(source.Modified, dest.Modified)
+	}
+	if source.Size == dest.Size && (source.Size == 0 || dated) {
 		return true, nil
 	}
 	if source.Size != dest.Size && !repairable {
@@ -176,7 +183,7 @@ func (p *plan) stored(task *item) (bool, error) {
 		}
 		return true, nil
 	}
-	if e.Kind == files.Link && e.Target != task.entry.Target || e.Kind == files.File && (e.Size != task.size() || !p.sameTime(task.entry.Modified, e.Modified)) {
+	if e.Kind == files.Link && e.Target != task.entry.Target || e.Kind == files.File && (e.Size != task.size() || !sameTime(task.entry.Modified, e.Modified)) {
 		return false, nil
 	}
 	if p.spec.Kind == api.Move {

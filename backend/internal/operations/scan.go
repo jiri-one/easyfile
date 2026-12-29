@@ -37,6 +37,7 @@ type plan struct {
 	syncEach  bool
 	lowSpace  bool
 	compare   []byte
+	lost      map[string]bool
 }
 
 func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
@@ -148,9 +149,9 @@ func (p *walk) add(next *item, cached *files.StatResult, tree bool) error {
 			if files.CodeOf(err) == files.Offline {
 				return err
 			}
-			next.incomplete = true
+			p.lose(next)
 			p.problem(next, err, next.entry.Kind == files.Dir)
-			next.entry.Kind = ""
+			next.incomplete, next.entry.Kind = true, ""
 			return nil
 		}
 	}
@@ -256,6 +257,7 @@ func (p *walk) inspectChildren(group []folderScan) error {
 		}
 		for i, t := range tasks {
 			if t.skip {
+				p.lose(t)
 				t.incomplete, t.entry.Kind = true, ""
 				continue
 			}
@@ -272,9 +274,11 @@ func (p *walk) inspectChildren(group []folderScan) error {
 			if parent.whole || files.CodeOf(err) == files.Offline || errors.Is(err, syscall.ENAMETOOLONG) || p.ctx.Err() != nil {
 				return err
 			}
+			if parent.existing != nil {
+				p.lose(parent)
+			}
 			p.problem(parent, err, true)
-			parent.incomplete = true
-			parent.entry.Kind = ""
+			parent.incomplete, parent.entry.Kind = true, ""
 			continue
 		}
 		nodes := make([]item, len(f.entries))

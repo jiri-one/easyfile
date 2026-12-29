@@ -90,6 +90,17 @@ func (t *task) RememberNames(names map[string]string) error {
 	return t.persist(next)
 }
 
+func (t *task) RememberArchive(tag string) error {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	next := t.record
+	next.ArchiveTag = tag
+	return t.persist(next)
+}
+
 func (t *task) Grow(count, bytes int64) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()

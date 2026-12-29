@@ -67,7 +67,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err != nil {
 		return err
 	}
-	own := target.existing != nil && options.ArchiveTag != nil && matchesApproval(*target.existing, *options.ArchiveTag)
+	own := target.existing != nil && options.ArchiveTag != "" && matchesApproval(*target.existing, options.ArchiveTag)
 	if own {
 		output.conflicts.Sample = nil
 	} else if options.Resume && target.existing != nil {
@@ -130,7 +130,8 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 		done <- err
 	}()
 	var tag string
-	opts := files.PutOptions{Size: -1, Replace: target.replace, Stage: p.stage(target.target()), Sync: perFileSync(p.dest, target.replace), StoredETag: &tag}
+	// After a power cut only a whole archive may have the final name, because its tag can be missing in the record.
+	opts := files.PutOptions{Size: -1, Replace: target.replace, Stage: p.stage(target.target()), Sync: true, StoredETag: &tag}
 	err := p.dest.Put(p.writeContext(target), target.target(), reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
@@ -143,21 +144,18 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	if writeErr != nil {
 		return writeErr
 	}
-	if p.options.ArchiveTag != nil {
-		if tag == "" {
-			if err := retry(p.control, func() error {
-				info, err := p.dest.Stat(p.ctx, target.target())
-				if err == nil {
-					tag = info.Identity()
-				}
-				return err
-			}); err != nil {
-				return err
+	if tag == "" {
+		if err := retry(p.control, func() error {
+			info, err := p.dest.Stat(p.ctx, target.target())
+			if err == nil {
+				tag = info.Identity()
 			}
+			return err
+		}); err != nil {
+			return err
 		}
-		*p.options.ArchiveTag = tag
 	}
-	return nil
+	return p.control.RememberArchive(tag)
 }
 
 type archiveWriter struct {

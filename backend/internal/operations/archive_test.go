@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -233,29 +234,57 @@ func TestKeepBothPreservesArchiveExtension(t *testing.T) {
 	}
 }
 
-func TestUnpackRepairsUnconfirmedMembers(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
+func TestUnpackRepairsOnlyItsOwnFiles(t *testing.T) {
+	const data = "the whole letter"
+	zeros := string(make([]byte, len(data)))
+	date := time.Unix(1_700_000_001, 0)
 	run := &testRun{disk: &local.FS{}}
-	archive := from + "/data.zip"
-	for _, name := range []string{"empty", "damaged"} {
-		must(t, os.WriteFile(from+"/"+name, []byte("data"), 0600))
-	}
-	_, err := Run(t.Context(), run, job(api.Pack, archive, from+"/empty", from+"/damaged"), run, Options{})
+	from := t.TempDir()
+	must(t, os.WriteFile(from+"/letter", []byte(data), 0600))
+	must(t, os.Chtimes(from+"/letter", date, date))
+	_, err := Run(t.Context(), run, job(api.Pack, from+"/letter.zip", from+"/letter"), run, Options{})
 	must(t, err)
-	spec := job(api.Unpack, to, archive)
-	_, err = Run(t.Context(), run, spec, run, Options{})
-	must(t, err)
-	must(t, os.Truncate(to+"/empty", 0))
-	info, err := os.Stat(to + "/damaged")
-	must(t, err)
-	must(t, os.WriteFile(to+"/damaged", make([]byte, 4), 0600))
-	must(t, os.Chtimes(to+"/damaged", info.ModTime(), info.ModTime()))
-	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: Checkpoint{Next: "empty"}})
-	must(t, err)
-	for _, name := range []string{"empty", "damaged"} {
-		got, err := os.ReadFile(to + "/" + name)
-		if string(got) != "data" || err != nil || len(run.errors) != 0 {
-			t.Fatal(name, got, err, run.errors)
+	for _, c := range []struct {
+		left string
+		date time.Time
+		own  bool
+	}{
+		{"", time.Now(), true},
+		{data[:5], date, true},
+		{zeros, date, true},
+		{zeros, date.Add(-time.Second), true}, // FAT
+		{zeros, date.Add(time.Second), false},
+		{"another " + data, date, false},
+	} {
+		for _, rule := range []api.Resolution{api.Ask, api.Skip, api.Newer, api.Overwrite, api.Rename} {
+			for _, disk := range []files.FS{&local.FS{}, struct{ files.FS }{&local.FS{}}} {
+				_, flushes := disk.(files.Syncer)
+				if c.left == zeros && c.own && !flushes {
+					continue // Nothing tells what a server has saved.
+				}
+				to := t.TempDir()
+				must(t, os.WriteFile(to+"/letter", []byte(c.left), 0600))
+				must(t, os.Chtimes(to+"/letter", c.date, c.date))
+				run.other, run.errors, run.answer = disk, nil, api.Answer{Conflicts: rule}
+				spec := job(api.Unpack, to, from+"/letter.zip")
+				spec.Dest.FS, spec.Conflicts = "other", rule
+				_, err := Run(t.Context(), run, spec, run, Options{Resume: true, Answer: run.answer})
+				must(t, err)
+				got, err := os.ReadFile(to + "/letter")
+				must(t, err)
+				second, _ := os.ReadFile(to + "/letter (2)")
+				want, renamed, problems := data, "", 0
+				switch {
+				case c.own || rule == api.Overwrite:
+				case rule == api.Rename:
+					want, renamed = c.left, data
+				default:
+					want, problems = c.left, 1
+				}
+				if string(got) != want || string(second) != renamed || len(run.errors) != problems || problems > 0 && files.CodeOf(run.errors[0]) != files.Exists {
+					t.Errorf("%+v, %s, flushes %v: %q, %q, %v", c, rule, flushes, got, second, run.errors)
+				}
+			}
 		}
 	}
 }
@@ -267,15 +296,15 @@ func TestResumePackReplacesOnlyApprovedOrOwnArchive(t *testing.T) {
 	run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
 	old, err := run.disk.Stat(t.Context(), archive)
 	must(t, err)
-	var tag string
-	opts := Options{Resume: true, Answer: run.answer, ArchiveTag: &tag, Approved: map[string]Approval{"out.zip": {Identity: old.Identity()}}}
+	opts := Options{Resume: true, Answer: run.answer, Approved: map[string]Approval{"out.zip": {Identity: old.Identity()}}}
 	spec := job(api.Pack, archive, source)
 	for range 2 {
 		_, err = Run(t.Context(), run, spec, run, opts)
 		must(t, err)
-		if len(run.errors) > 0 || tag == "" {
-			t.Fatal(run.errors, tag)
+		if len(run.errors) > 0 || run.archive == "" {
+			t.Fatal(run.errors, run.archive)
 		}
+		opts.ArchiveTag = run.archive
 	}
 	must(t, os.WriteFile(archive, []byte("someone else's archive"), 0600))
 	_, err = Run(t.Context(), run, spec, run, opts)
