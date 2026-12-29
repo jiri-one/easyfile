@@ -145,14 +145,8 @@ func (p *plan) file(task *item) error {
 		}
 		return task.place.Remove(p.ctx, task.source.Path)
 	}
-	if task.replace {
-		info, err := p.dest.Stat(p.ctx, task.target)
-		if err != nil {
-			return err
-		}
-		if info.Inode != task.existing.Inode || !sameEntry(info.Entry, task.existing.Entry) {
-			return changed(task.target)
-		}
+	if err := p.checkTarget(task); err != nil {
+		return err
 	}
 	if p.spec.Kind == api.Move {
 		if err := p.unchanged(task); err != nil {
@@ -251,7 +245,11 @@ func (p *plan) finishDir(task *item) error {
 		return local.CopyDirMetadata(task.source.Path, task.target, task.entry, p.spec.Kind == api.Move)
 	}
 	attrs := files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified}
-	return p.dest.SetAttributes(p.ctx, task.target, attrs)
+	err := p.dest.SetAttributes(p.ctx, task.target, attrs)
+	if files.CodeOf(err) == files.Unsupported {
+		return nil
+	}
+	return local.MetadataError(err)
 }
 
 func (p *plan) undo() Undo {
@@ -279,4 +277,17 @@ func (p *plan) undo() Undo {
 		i = task.end - 1
 	}
 	return result
+}
+
+func (p *plan) checkTarget(task *item) error {
+	if task.replace {
+		info, err := p.dest.Stat(p.ctx, task.target)
+		if err != nil {
+			return err
+		}
+		if info.Inode != task.existing.Inode || !sameEntry(info.Entry, task.existing.Entry) {
+			return changed(task.target)
+		}
+	}
+	return nil
 }

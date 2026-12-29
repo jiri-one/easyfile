@@ -74,7 +74,16 @@ func Validate(spec api.JobSpec) error {
 		return invalid("")
 	}
 	switch spec.Kind {
-	case api.Copy, api.Move:
+	case api.Copy, api.Move, api.Pack, api.Unpack:
+		if spec.Kind == api.Unpack && (len(spec.Sources) != 1 || !archiveName(spec.Sources[0].Path)) {
+			return invalid("")
+		}
+		if spec.Kind == api.Pack && (spec.Dest == nil || !archiveName(spec.Dest.Path)) {
+			return invalid("")
+		}
+		if (spec.Kind == api.Pack || spec.Kind == api.Unpack) && spec.Name != "" {
+			return invalid(spec.Name)
+		}
 		if spec.Dest == nil || !local.ValidPath(spec.Dest.Path) {
 			return invalid("")
 		}
@@ -127,6 +136,12 @@ func Run(ctx context.Context, resolver Resolver, spec api.JobSpec,
 	control Control, options Options) (Undo, error) {
 	if err := Validate(spec); err != nil {
 		return Undo{}, err
+	}
+	if spec.Kind == api.Pack {
+		return Undo{}, pack(ctx, resolver, spec, control)
+	}
+	if spec.Kind == api.Unpack {
+		return Undo{}, unpack(ctx, resolver, spec, control, options)
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

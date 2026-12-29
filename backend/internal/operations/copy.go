@@ -17,6 +17,10 @@ func (p *plan) copyLink(task *item) error {
 	if err := p.unchanged(task); err != nil {
 		return err
 	}
+	return p.writeLink(task)
+}
+
+func (p *plan) writeLink(task *item) error {
 	name := task.target
 	if task.replace {
 		name = path.Join(path.Dir(name), "."+rand.Text()+".part")
@@ -32,7 +36,7 @@ func (p *plan) copyLink(task *item) error {
 	}
 	if _, ok := p.dest.(*local.FS); ok {
 		attrs := files.Attributes{Modified: &task.entry.Modified}
-		if err := p.dest.SetAttributes(p.ctx, task.target, attrs); err != nil {
+		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, task.target, attrs)); err != nil {
 			return err
 		}
 		if p.spec.Kind == api.Move {
