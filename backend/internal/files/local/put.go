@@ -112,6 +112,40 @@ func (f *FS) Partial(ctx context.Context, path, part string) (int64, error) {
 	return i.Size(), nil
 }
 
+func (f *FS) TrimPartial(ctx context.Context, path, part string, keep int64) error {
+	if keep <= 0 {
+		return files.Wrap(path, unix.EINVAL)
+	}
+	name, err := partName(path, part)
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(name, os.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return files.Wrap(path, err)
+	}
+	defer out.Close()
+	unlock, err := lockPart(out)
+	if err != nil {
+		return files.Wrap(path, err)
+	}
+	defer unlock()
+	if err := sameOutput(out, name); err != nil {
+		return files.Wrap(path, err)
+	}
+	info, err := out.Stat()
+	if err != nil {
+		return files.Wrap(path, err)
+	}
+	if err := checkPart(name, info); err != nil {
+		return files.Wrap(path, err)
+	}
+	if info.Size() < keep {
+		return files.Wrap(path, unix.EINVAL)
+	}
+	return files.Wrap(path, out.Truncate(keep))
+}
+
 func (f *FS) DropPartial(ctx context.Context, path, part string) error {
 	return dropPartial(path, part)
 }

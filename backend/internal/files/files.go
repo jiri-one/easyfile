@@ -108,6 +108,10 @@ type Syncer interface {
 	OpenDisk(context.Context, string) (Disk, error)
 }
 
+type PartialTrimmer interface {
+	TrimPartial(context.Context, string, string, int64) error
+}
+
 type Disk interface {
 	Flush(context.Context) error
 	Close() error

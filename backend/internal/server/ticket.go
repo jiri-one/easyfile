@@ -331,6 +331,10 @@ func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err er
 	return
 }
 
+func (f *ticketFS) TrimPartial(ctx context.Context, p, part string, keep int64) error {
+	return f.write(p, true, func(at string) error { return f.disk.TrimPartial(ctx, at, part, keep) })
+}
+
 func (f *ticketFS) DropPartial(ctx context.Context, p, part string) error {
 	return f.write(p, true, func(at string) error { return f.disk.DropPartial(ctx, at, part) })
 }

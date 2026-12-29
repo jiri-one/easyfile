@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -277,7 +278,19 @@ func partial(ctx context.Context, req *fileRequest) (any, error) {
 }
 
 func dropPartial(ctx context.Context, req *fileRequest) (any, error) {
-	return nil, req.place.DropPartial(ctx, req.Path, req.request.URL.Query().Get("part"))
+	q := req.request.URL.Query()
+	if q.Has("keep") {
+		keep, err := strconv.ParseInt(q.Get("keep"), 10, 64)
+		if err != nil || keep <= 0 {
+			return nil, invalid
+		}
+		trimmer, ok := req.place.(files.PartialTrimmer)
+		if !ok {
+			return nil, errors.ErrUnsupported
+		}
+		return nil, trimmer.TrimPartial(ctx, req.Path, q.Get("part"), keep)
+	}
+	return nil, req.place.DropPartial(ctx, req.Path, q.Get("part"))
 }
 
 func remove(ctx context.Context, req *fileRequest) (any, error) {

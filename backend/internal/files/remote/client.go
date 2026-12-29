@@ -212,6 +212,9 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 		return err
 	}
 	defer resp.Body.Close()
+	if endpoint == "sync" && out != nil && resp.StatusCode == http.StatusNoContent {
+		return &files.Error{Code: files.UpdateNeeded}
+	}
 	if out == nil {
 		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
 	} else {

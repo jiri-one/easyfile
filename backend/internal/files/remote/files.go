@@ -241,6 +241,13 @@ func (c *Client) Partial(ctx context.Context, path, part string) (int64, error) 
 	return p.Size, err
 }
 
+func (c *Client) TrimPartial(ctx context.Context, path, part string, keep int64) error {
+	q := query(path)
+	q.Set("part", part)
+	q.Set("keep", number(keep))
+	return c.JSON(ctx, "DELETE", "partial", q, nil, nil)
+}
+
 func (c *Client) DropPartial(ctx context.Context, path, part string) error {
 	q := query(path)
 	q.Set("part", part)
