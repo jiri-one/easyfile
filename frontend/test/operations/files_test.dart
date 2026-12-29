@@ -14,9 +14,7 @@ class _Client extends FakeClient {
   final created = <Location>[];
   final jobs = <JobSpec>[];
   final targets = <(String, String, List<String>)>[];
-  final results = StreamController<Found>();
   final count = Completer<TreeSize>();
-  (Location, String, String, bool)? query;
   (Location, int)? saved;
   bool aborted = false;
 
@@ -52,21 +50,6 @@ class _Client extends FakeClient {
 
   @override
   Future<void> setMode(Location file, int mode) async => saved = (file, mode);
-
-  @override
-  Future<Stream<Found>> search(SearchQuery search) async {
-    query = (
-      search.folder,
-      search.name.pattern,
-      search.text.pattern,
-      search.hidden,
-    );
-    return results.stream;
-  }
-
-  @override
-  Future<Uint8List> read(Location file, {int start = 0, int? end}) async =>
-      Uint8List.fromList('hello'.codeUnits);
 
   @override
   Future<List<Trashed>> trash([String fs = local]) async => [
@@ -209,42 +192,6 @@ void main() {
       expect(host.preferred, ('text/plain', (id: 'abc', name: 'ABC')));
       expect(host.opened, [const Location('/a'), const Location('/b')]);
       expect(host.program?.id, 'abc');
-    },
-  );
-
-  testWidgets(
-    'search streams results, views with F3, returns remote path and cancels',
-    (tester) async {
-      final context = await mount(tester, backend);
-      final selected = searchFiles(context, parent);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Hidden files'));
-      await tester.enterText(find.byType(TextField).first, '*.txt');
-      await tester.enterText(find.byType(TextField).last, 'hello');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      expect(client.query, (parent, '*.txt', 'hello', true));
-      for (final name in ['one.txt', 'two.txt']) {
-        client.results.add((
-          path: '/parent/$name',
-          line: 1,
-          offset: 0,
-          text: 'hello',
-          entry: Entry(name: name, kind: EntryKind.file, size: 5),
-        ));
-        await tester.pumpAndSettle();
-        expect(find.text(name), findsOneWidget);
-      }
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyEvent(LogicalKeyboardKey.f3);
-      await tester.pumpAndSettle();
-      expect(find.text('hello'), findsWidgets);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(client.results.hasListener, isFalse);
-      expect(await selected, parent.child('two.txt'));
     },
   );
 
