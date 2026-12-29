@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -59,4 +60,11 @@ func TestPeerScope(t *testing.T) {
 	if err := CheckPeer(t.Context(), spec); files.CodeOf(err) != files.Unauthorized {
 		t.Fatal(err)
 	}
+}
+
+func TestUnreadableRevocationDoesNotPreventStartup(t *testing.T) {
+	dir := t.TempDir()
+	m := manager(t, dir)
+	check(t, os.WriteFile(dir+"/jobs/broken.revoke", []byte("{"), 0600))
+	check(t, m.ResumeRevocations())
 }

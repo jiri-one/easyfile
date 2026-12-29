@@ -159,11 +159,9 @@ func (m *Manager) ResumeRevocations() error {
 		}
 		p := &revocation{path: filepath.Join(m.dir, entry.Name())}
 		data, err := os.ReadFile(p.path)
-		if err != nil {
-			return err
-		}
-		if err = json.Unmarshal(data, p); err != nil {
-			return err
+		if err != nil || json.Unmarshal(data, p) != nil || p.Issuer == "" || p.ID == "" || p.Until.IsZero() {
+			slog.Warn("Skipping an unreadable ticket removal")
+			continue
 		}
 		go m.revokeLater(p)
 	}
