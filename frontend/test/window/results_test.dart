@@ -31,8 +31,9 @@ void main() {
       s.client.results = stream.stream;
       await s.show(tester);
       await press(tester, LogicalKeyboardKey.keyS, ctrl: true);
-      final field = find.byType(TextField).at(1);
-      await tester.enterText(field, '*.txt');
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('*.txt');
+      await tester.pump();
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       final tabs = left(tester);
@@ -50,6 +51,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(panel.current!.id, '/home/z/notes.txt');
       expect(panel.cursor, 3);
+      expect(find.text('/home/z/notes.txt'), findsOneWidget);
       expect(panel.files.single.location.path, '/home/z/notes.txt');
       await press(tester, LogicalKeyboardKey.escape);
       expect(stream.hasListener, isFalse);
@@ -66,6 +68,11 @@ void main() {
         '/home/z/notes.txt',
       ]);
       expect((s.settings.panels.first['tabs'] as List), hasLength(1));
+      expect(s.settings.panels.first['index'], 0);
+      await press(tester, LogicalKeyboardKey.keyS, ctrl: true);
+      expect(tester.testTextInput.editingState?['text'], '*.txt');
+      expect(tester.testTextInput.editingState?['selectionExtent'], 5);
+      await press(tester, LogicalKeyboardKey.escape);
       expect(s.backend.folders, {const Location('/home')});
     },
   );
@@ -88,6 +95,7 @@ void main() {
       expect(s.host.opened!.single.path, '/home/sub/notes.txt');
       await press(tester, LogicalKeyboardKey.enter, shift: true);
       expect(tabs.panel.folder.path, '/home/sub');
+      expect((s.settings.panels.first['tabs'] as List), hasLength(1));
       expect(tabs.panel.current!.entry.name, 'notes.txt');
       await press(tester, LogicalKeyboardKey.arrowLeft, alt: true);
       expect(tabs.panel.results, isTrue);

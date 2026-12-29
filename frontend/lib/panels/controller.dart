@@ -24,7 +24,8 @@ class PanelController extends ChangeNotifier {
   bool descending;
   Listing? _listing;
   SearchResults? _results;
-  bool get results => _position == 0 && _results != null;
+  bool get temporary => _results != null;
+  bool get results => _position == 0 && temporary;
   SearchQuery? get query => results ? _results!.query : null;
   bool get searching => results && _results!.running;
   Object? get searchError => results ? _results!.error : null;

@@ -59,19 +59,20 @@ class PanelTabs extends ChangeNotifier {
   PanelController get panel => _tabs[active];
   PanelController operator [](int index) => _tabs[index];
 
-  Json toJson() => {
-    'index': _tabs.take(active).where((tab) => !tab.results).length,
-    'tabs': [
-      for (final tab in _tabs)
-        if (!tab.results)
-          {
-            ...tab.folder.toJson(),
-            'sort': tab.sort.name,
-            'descending': tab.descending,
-          },
-    ],
-    'widths': ?widths,
-  };
+  Json toJson() {
+    final saved = <Json>[];
+    var index = 0;
+    for (final (i, tab) in _tabs.indexed) {
+      if (tab.temporary) continue;
+      if (i <= active) index = saved.length;
+      saved.add({
+        ...tab.folder.toJson(),
+        'sort': tab.sort.name,
+        'descending': tab.descending,
+      });
+    }
+    return {'index': index, 'tabs': saved, 'widths': ?widths};
+  }
 
   void _connectionChanged() {
     final current = backend.connections;

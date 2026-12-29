@@ -72,19 +72,38 @@ class PanelView extends StatelessWidget {
                   font,
                   Row(
                     children: [
-                      const Icon(Icons.storage_outlined, size: 19),
+                      Icon(
+                        panel.results
+                            ? Icons.folder_open_outlined
+                            : Icons.storage_outlined,
+                        size: 19,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: _fit(
-                          space == null
-                              ? displayPath(folder)
-                              : t.panelSpace(
-                                  formats.size(space.free),
-                                  '${space.mount} [${space.type}]',
-                                  percent,
-                                  formats.size(space.total),
-                                ),
-                        ),
+                        child: panel.results
+                            ? ValueListenableBuilder<int>(
+                                valueListenable: panel.position,
+                                builder: (context, _, _) {
+                                  final row = panel.current;
+                                  return _fit(
+                                    displayPath(
+                                      row == null
+                                          ? folder
+                                          : panel.file(row).location,
+                                    ),
+                                  );
+                                },
+                              )
+                            : _fit(
+                                space == null
+                                    ? displayPath(folder)
+                                    : t.panelSpace(
+                                        formats.size(space.free),
+                                        '${space.mount} [${space.type}]',
+                                        percent,
+                                        formats.size(space.total),
+                                      ),
+                              ),
                       ),
                     ],
                   ),
