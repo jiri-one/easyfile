@@ -13,10 +13,10 @@ func TestTrimOnlyAnIdlePartial(t *testing.T) {
 	d := new(FS)
 	f, err := os.Open(p)
 	must(t, err)
-	unlock, err := lockPart(f)
+	active, err := lockPart(f)
 	must(t, err)
 	err = d.TrimPartial(t.Context(), name, "abc", 4)
-	unlock()
+	active.unlock()
 	must(t, f.Close())
 	if err == nil {
 		t.Fatal("truncated active writer")

@@ -87,9 +87,9 @@ func TestBusyPartWaits(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "part")
 	must(t, err)
 	defer f.Close()
-	unlock, err := lockPart(f)
+	active, err := lockPart(f)
 	must(t, err)
-	defer unlock()
+	defer active.unlock()
 	if _, err := lockPart(f); files.CodeOf(err) != files.Offline || !errors.Is(err, unix.EBUSY) {
 		t.Fatal(err)
 	}

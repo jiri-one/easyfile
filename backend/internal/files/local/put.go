@@ -125,11 +125,11 @@ func (f *FS) TrimPartial(ctx context.Context, path, part string, keep int64) err
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
-	unlock, err := lockPart(out)
+	active, err := lockPart(out)
 	if err != nil {
 		return files.Wrap(path, err)
 	}
-	defer unlock()
+	defer active.unlock()
 	if err := sameOutput(out, name); err != nil {
 		return files.Wrap(path, err)
 	}
@@ -190,11 +190,11 @@ func dropPartial(path, part string) error {
 		return files.Wrap(path, err)
 	}
 	defer partFile.Close()
-	unlock, err := lockPart(partFile)
+	active, err := lockPart(partFile)
 	if err != nil {
 		return files.Wrap(path, err)
 	}
-	defer unlock()
+	defer active.unlock()
 	if err := sameOutput(partFile, p); err != nil {
 		return files.Wrap(path, err)
 	}
@@ -255,13 +255,13 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
+	active := &activePart{file: out}
 	if options.Part != "" || options.Stage != "" && (options.Replace || tmp != "") {
-		unlock, err := lockPart(out)
-		if err != nil {
+		if active, err = lockPart(out); err != nil {
 			return files.Wrap(path, err)
 		}
-		defer unlock()
 	}
+	defer active.unlock()
 	defer func() {
 		if tmp == "" || !created || sameOutput(out, tmp) != nil {
 			return
@@ -283,7 +283,10 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := finishFile(out, options); err != nil {
+	if err := setAttributes(out, options.Attributes); err != nil {
+		return files.Wrap(path, err)
+	}
+	if err := active.sync(options.Sync || onFUSE(out)); err != nil {
 		return files.Wrap(path, err)
 	}
 	target := Decode(path)
@@ -320,6 +323,8 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		}
 		*options.StoredETag = tag(info, target)
 	}
+	// A flush still holding the file would swallow the error of its last writes.
+	active.unlock()
 	if err := out.Close(); err != nil {
 		return files.Wrap(path, err)
 	}
@@ -347,25 +352,20 @@ func resumePart(out *os.File, created bool, offset int64) error {
 	return err
 }
 
-func finishFile(out *os.File, options files.PutOptions) error {
-	if options.Mode != nil {
-		if err := MetadataError(out.Chmod(fs.FileMode(*options.Mode))); err != nil {
+func setAttributes(out *os.File, a files.Attributes) error {
+	if a.Mode != nil {
+		if err := MetadataError(out.Chmod(fs.FileMode(*a.Mode))); err != nil {
 			return err
 		}
 	}
-	if options.Modified != nil {
-		times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(*options.Modified)}
+	if a.Modified != nil {
+		times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(*a.Modified)}
 		err := unix.UtimesNanoAt(int(out.Fd()), "", times, unix.AT_EMPTY_PATH)
 		if err == unix.EINVAL || err == unix.ENOSYS {
 			name := "/proc/self/fd/" + strconv.Itoa(int(out.Fd()))
 			err = unix.UtimesNanoAt(unix.AT_FDCWD, name, times, 0)
 		}
-		if err := MetadataError(err); err != nil {
-			return err
-		}
-	}
-	if options.Sync {
-		return out.Sync()
+		return MetadataError(err)
 	}
 	return nil
 }
@@ -462,28 +462,4 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	}
 	out, err := os.OpenFile(tmp, flags, 0)
 	return out, tmp, false, err
-}
-
-var activeParts sync.Map
-
-func lockPart(out *os.File) (func(), error) {
-	info, err := out.Stat()
-	if err != nil {
-		return nil, err
-	}
-	st := info.Sys().(*syscall.Stat_t)
-	key := [2]uint64{uint64(st.Dev), st.Ino}
-	if _, busy := activeParts.LoadOrStore(key, struct{}{}); busy {
-		return nil, &files.Error{Code: files.Offline, Err: unix.EBUSY}
-	}
-	unlock := func() { activeParts.Delete(key) }
-	err = unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-	if err != nil && !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.ENOTSUP) {
-		unlock()
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, &files.Error{Code: files.Offline, Err: err}
-		}
-		return nil, err
-	}
-	return unlock, nil
 }

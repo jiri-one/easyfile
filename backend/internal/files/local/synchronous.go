@@ -17,12 +17,18 @@ const (
 	maxBlocks       = 4 * blocksPerDevice
 )
 
+// Synchronous tells that files reach the disk one by one, so more writers finish sooner.
 func Synchronous(path string) bool {
-	var st unix.Statfs_t
-	if unix.Statfs(Decode(path), &st) != nil || st.Flags&unix.ST_SYNCHRONOUS == 0 {
+	var st unix.Stat_t
+	var fs unix.Statfs_t
+	name := Decode(path)
+	if unix.Statfs(name, &fs) != nil {
 		return false
 	}
-	parallel, _ := synchronous(uint32(st.Type))
+	if fs.Flags&unix.ST_SYNCHRONOUS == 0 {
+		return unix.Stat(name, &st) == nil && hidesDisk(uint64(st.Dev), uint32(fs.Type))
+	}
+	parallel, _ := synchronous(uint32(fs.Type))
 	return parallel
 }
 

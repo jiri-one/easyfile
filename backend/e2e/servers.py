@@ -147,11 +147,11 @@ def test_ssh_speed(c):
 
 
 def test_edited_source_on_sftp_upload(c):
-    interrupted_edit(c, dst='box')
+    interrupted_edit(c, dst='box', disk=Disk(c, 32 << 20, '-hold'))
 
 
 def resume_download(c, source, remote):
-    pc, disk = c.pc, Disk(c, 32 << 20, '-lose')
+    pc, disk = c.pc, Disk(c, 32 << 20)
     big_file(source, 48 << 20)
     job = pc.start_job('copy', [remote], disk.path)
     disk.checkpoint()
@@ -370,7 +370,7 @@ def test_damaged_disk_and_servers(c):
 def test_long_pause_on_servers(c):
     if not importlib.util.find_spec('pyftpdlib'):
         raise SkipTest('pyftpdlib is not installed')
-    pc, disk = c.pc, Disk(c, 1)
+    pc, disk = c.pc, Disk(c, 1, '-hold')
     c.ftp = disk.path
     ftp = pc.post('/v1/connections', name='ftp', kind='ftp', address=f"127.0.0.1:{ftp_server(c, 'plain')}", user='tester')['id']
     pc.post(f'/v1/connections/{ftp}/connect', password='test ž')

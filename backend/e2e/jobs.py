@@ -18,7 +18,7 @@ def setup(c, test):
 
 def crash(c, *flags):
     # Up to 16 MiB are in flight on a synchronous disk; each crash must come after some progress.
-    pc, disk = c.pc, Disk(c, 32 << 20, '-lose', *flags)
+    pc, disk = c.pc, Disk(c, 32 << 20, *flags)
     assert bool(os.statvfs(disk.path).f_flag & os.ST_SYNCHRONOUS) == ('-sync' in flags)
     source = pc.home / 'work'
     source.mkdir()

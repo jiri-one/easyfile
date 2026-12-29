@@ -17,6 +17,24 @@ type disk struct {
 	failure error
 }
 
+// FUSE hides errors of the disk below it from syncfs. While such a disk is open,
+// writeFile asks for them file by file.
+var fuseDisks sync.Map
+
+func onFUSE(out *os.File) (found bool) {
+	fuseDisks.Range(func(_, device any) bool {
+		dev, err := deviceOf(out)
+		found = err == nil && dev == device
+		return !found
+	})
+	return found
+}
+
+// The kernel knows the disk below only when it is mounted as a block device.
+func hidesDisk(device uint64, magic uint32) bool {
+	return magic == unix.FUSE_SUPER_MAGIC && unix.Major(device) == 0
+}
+
 func (f *FS) OpenDisk(ctx context.Context, name string) (files.Disk, error) {
 	if err := check(name); err != nil {
 		return nil, err
@@ -33,12 +51,26 @@ func PinDisk(name string, open func(string) (*os.File, error)) (files.Disk, erro
 	if err != nil {
 		return nil, err
 	}
-	return &disk{name: name, dir: dir, open: open}, nil
+	d := &disk{name: name, dir: dir, open: open}
+	var fs unix.Statfs_t
+	device, err := deviceOf(dir)
+	if err == nil {
+		err = unix.Fstatfs(int(dir.Fd()), &fs)
+	}
+	if err != nil {
+		dir.Close()
+		return nil, files.Wrap(name, err)
+	}
+	if hidesDisk(device, uint32(fs.Type)) {
+		fuseDisks.Store(d, device)
+	}
+	return d, nil
 }
 
 func (d *disk) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	fuseDisks.Delete(d)
 	return d.dir.Close()
 }
 
@@ -67,13 +99,17 @@ func (d *disk) flush() error {
 		return files.Wrap(d.name, err)
 	}
 	err := unix.Syncfs(fd)
-	if err == unix.ENOENT || err == unix.ESTALE {
-		// FUSE and NFS report this for a file that was deleted before its last change reached the disk.
+	// FUSE and NFS report these for a file that was deleted before its last change reached the disk.
+	deleted := err == unix.ENOENT || err == unix.ESTALE
+	if deleted {
 		err = nil
 	}
 	if uint32(fs.Type) == unix.FUSE_SUPER_MAGIC {
 		// Android shared storage can buffer writes on a separate backing disk.
 		unix.Sync()
+	}
+	if _, hidden := fuseDisks.Load(d); err == nil && (hidden || deleted) {
+		err = syncParts(before.Dev)
 	}
 	dir, openErr := d.open(d.name)
 	if openErr != nil {

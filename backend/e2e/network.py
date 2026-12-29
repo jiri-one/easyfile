@@ -380,6 +380,21 @@ def test_deleted_files_on_a_cached_disk(c):
         same(wire(pc.home / 'film'), wire(disk.path / name / 'film'))
 
 
+def test_lost_writes_behind_fuse(c):
+    pc, disk = c.pc, Disk(c, 0, '-lost')
+    for kind, place in (('move', 'local'), ('copy', 'nas'), ('move', 'nas')):
+        source = pc.home / f'{kind} to {place}'
+        source.mkdir()
+        for i in range(40):
+            (source / f'{i}').write_bytes(bytes([i]) * 4000)
+        (source / 'lost').write_bytes(b'photo')
+        done = pc.wait(pc.start_job(kind, [source], (place, disk.path)))
+        assert [e['path'] for e in done['errors']] == [str(disk.path / source.name / 'lost')], done
+        assert (source / 'lost').read_bytes() == b'photo'
+        assert len(list(source.iterdir())) == (1 if kind == 'move' else 41)
+        assert len(list((disk.path / source.name).iterdir())) == 40 and not leftovers(disk.data)
+
+
 def test_crash_during_small_files(c):
     pc, nas, server = c.pc, c.nas, c.server
     disk = Disk(c, 4096)

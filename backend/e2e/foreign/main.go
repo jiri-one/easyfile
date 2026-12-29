@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,14 +21,15 @@ var (
 	owner   = flag.Bool("foreign", false, "show all files as owned by another user")
 	pause   = flag.Int64("pause", 0, "pause after this many bytes, then read the next interval from stdin")
 	writing sync.Mutex
+	paused  chan struct{}
+	hold    = flag.Bool("hold", false, "leave writes unanswered during a pause, an SFTP server would not repeat them")
 	refuse  = flag.Bool("refuse", false, "refuse modes, times, attributes, links and rename flags")
 	round   = flag.Duration("round", 0, "round times down, FAT keeps 2s")
 	instant = flag.Bool("sync", false, "mount with the option sync")
 	fold    = flag.Bool("fold", false, "find names in any case, as shared storage on Android does")
-	lose    = flag.Bool("lose", false, "lose the writes that wait during a pause, as a power cut does")
 	cached  = flag.Bool("cache", false, "keep writes in the kernel until a flush, as shared storage on Android does")
 	damaged = flag.Duration("damaged", 0, "fail reads of a file named damaged after this time, from 1 MiB on")
-	pauses  atomic.Int64
+	lost    = flag.Bool("lost", false, "lose a file named lost and report it to fsync alone, as a disk below FUSE does")
 )
 
 var foreign = fuse.Owner{Uid: 4242, Gid: 4242}
@@ -95,26 +95,54 @@ func (n *node) Read(ctx context.Context, file fs.FileHandle, data []byte, off in
 	return file.(fs.FileReader).Read(ctx, data, off)
 }
 
-// A checkpoint keeps the copy in flight even on a very fast disk.
+// A pause keeps the copy in flight even on a very fast disk.
 func (n *node) Write(ctx context.Context, file fs.FileHandle, data []byte, off int64) (uint32, syscall.Errno) {
-	arrived := pauses.Load()
 	writing.Lock()
-	defer writing.Unlock()
-	if *lose && arrived != pauses.Load() {
-		return 0, syscall.EIO
+	for paused != nil {
+		wait := paused
+		writing.Unlock()
+		if !*cached && !*hold {
+			// An unanswered write would hold up fsync of the same file. A living program repeats
+			// this one, and one that was killed loses it as in a power cut.
+			time.Sleep(10 * time.Millisecond)
+			return 0, syscall.EINTR
+		}
+		<-wait
+		writing.Lock()
 	}
+	defer writing.Unlock()
 	count, err := file.(fs.FileWriter).Write(ctx, data, off)
 	if *pause > 0 {
 		*pause -= int64(count)
 		if *pause <= 0 {
+			paused = make(chan struct{})
 			fmt.Println("paused")
-			if _, err := fmt.Scan(pause); err != nil {
-				log.Fatal(err)
-			}
-			pauses.Add(1)
+			go resume()
 		}
 	}
 	return count, err
+}
+
+func resume() {
+	var next int64
+	if _, err := fmt.Scan(&next); err != nil {
+		log.Fatal(err)
+	}
+	writing.Lock()
+	defer writing.Unlock()
+	*pause = next
+	close(paused)
+	paused = nil
+}
+
+func (n *node) Fsync(ctx context.Context, file fs.FileHandle, flags uint32) syscall.Errno {
+	if *lost && strings.HasPrefix(filepath.Base(n.Path(n.Root())), ".lost.") {
+		return syscall.EIO
+	}
+	if saved, ok := file.(fs.FileFsyncer); ok {
+		return saved.Fsync(ctx, flags)
+	}
+	return 0
 }
 
 func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
