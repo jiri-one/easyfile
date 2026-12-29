@@ -170,11 +170,16 @@ void main() {
       await tester.pump();
     }
     expect(find.byType(RawImage), findsOneWidget);
-    await tester.tap(find.text('1:1'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('Fit to window'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(find.text('b.png'), findsOneWidget);
+    Focus.of(tester.element(find.byIcon(Icons.close))).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('b.png'), findsNothing);
   });
 }

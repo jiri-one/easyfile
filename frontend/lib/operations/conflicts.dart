@@ -142,13 +142,7 @@ class _ConflictsState extends State<_Conflicts> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = AppLocalizations.of(context);
-    final fmt = Formats.of(context);
-    final compact = isPhone(context) || MediaQuery.sizeOf(context).width < 700;
-    final height = MediaQuery.textScalerOf(context).scale(14) * 1.3;
-    _extent = height * (compact ? 6 : 3) + 18;
+  Widget _listKeys(Widget child) {
     const keys = [
       LogicalKeyboardKey.digit1,
       LogicalKeyboardKey.digit2,
@@ -171,6 +165,7 @@ class _ConflictsState extends State<_Conflicts> {
           _current + max(1, _controller.position.viewportDimension ~/ _extent),
         ),
         const SingleActivator(LogicalKeyboardKey.enter): _submit,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): _submit,
         for (final (i, key) in keys.indexed) ...{
           SingleActivator(key): () => _set(_choices[i], all: false),
           SingleActivator(key, shift: true): () => _set(_choices[i], all: true),
@@ -179,6 +174,7 @@ class _ConflictsState extends State<_Conflicts> {
       child: Focus(
         autofocus: true,
         focusNode: _focus,
+        descendantsAreFocusable: false,
         onKeyEvent: (_, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
           final n = int.tryParse(event.character ?? '');
@@ -188,97 +184,109 @@ class _ConflictsState extends State<_Conflicts> {
           _set(_choices[n - 1], all: HardwareKeyboard.instance.isShiftPressed);
           return KeyEventResult.handled;
         },
-        child: FileDialog(
-          title:
-              '${compact ? t.jobConflicts : t.jobAnswer} (${fmt.number(_items.length)})',
-          width: 940,
-          scrollable: false,
-          actions: [
-            if (_exceptions.isNotEmpty)
-              ToolButton(
-                Icons.restart_alt,
-                t.jobReset,
-                () => setState(_exceptions.clear),
-              ),
-            FileButton(t.dialogCancel, () => Navigator.pop(context)),
-            FileButton(t.jobApply, _sending ? null : _submit, primary: true),
-          ],
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final fmt = Formats.of(context);
+    final compact = isPhone(context) || MediaQuery.sizeOf(context).width < 700;
+    final height = MediaQuery.textScalerOf(context).scale(14) * 1.3;
+    _extent = height * (compact ? 6 : 3) + 18;
+    return FileDialog(
+      title:
+          '${compact ? t.jobConflicts : t.jobAnswer} (${fmt.number(_items.length)})',
+      width: 940,
+      scrollable: false,
+      actions: [
+        if (_exceptions.isNotEmpty)
+          ToolButton(
+            Icons.restart_alt,
+            t.jobReset,
+            () => setState(_exceptions.clear),
+          ),
+        FileButton(t.dialogCancel, () => Navigator.pop(context)),
+        FileButton(t.jobApply, _sending ? null : _submit, primary: true),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          if (!compact) Text(t.jobInstructions),
+          Text(
+            _exceptions.isEmpty
+                ? t.jobAll
+                : '${t.jobAll} · ${t.jobException(fmt.number(_exceptions.length))}',
+          ),
+          Wrap(
+            spacing: 5,
+            alignment: compact ? WrapAlignment.center : WrapAlignment.start,
+            runSpacing: 5,
             children: [
-              if (!compact) Text(t.jobInstructions),
-              Text(
-                _exceptions.isEmpty
-                    ? t.jobAll
-                    : '${t.jobAll} · ${t.jobException(fmt.number(_exceptions.length))}',
-              ),
-              Wrap(
-                spacing: 5,
-                alignment: compact ? WrapAlignment.center : WrapAlignment.start,
-                runSpacing: 5,
-                children: [
-                  for (final (i, r) in _choices.indexed)
-                    Tooltip(
-                      message:
-                          '${_label(t, r)} (${i + 1}) · ${t.jobAll} (Shift+${i + 1})',
-                      child: FileButton(
-                        '${i + 1} ${_label(t, r)}',
-                        () => _set(r, all: true),
-                        primary: r == _all,
-                      ),
-                    ),
-                ],
-              ),
-              Expanded(
-                child: ListView.builder(
-                  controller: _controller,
-                  itemExtent: _extent,
-                  itemCount: _items.length,
-                  itemBuilder: (context, index) {
-                    final c = _items[index];
-                    final choice = _exceptions[c.path] ?? _all;
-                    final name = Tooltip(
-                      message: c.path,
-                      child: Text(
-                        c.path,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    );
-                    final decision = Text(
-                      '${_exceptions.containsKey(c.path) ? '✓ ' : ''}${_label(t, choice)}',
-                    );
-                    return FileRow(
-                      current: index == _current,
-                      onPressed: () => _choose(index),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (compact) ...[
-                            name,
-                            decision,
-                          ] else
-                            Row(
-                              children: [
-                                Expanded(child: name),
-                                const SizedBox(width: 16),
-                                decision,
-                              ],
-                            ),
-                          _details(t.jobSource, c.source, c.dest, fmt, compact),
-                          _details(t.jobDest, c.dest, c.source, fmt, compact),
-                        ],
-                      ),
-                    );
-                  },
+              for (final (i, r) in _choices.indexed)
+                Tooltip(
+                  message:
+                      '${_label(t, r)} (${i + 1}) · ${t.jobAll} (Shift+${i + 1})',
+                  child: FileButton(
+                    '${i + 1} ${_label(t, r)}',
+                    () => _set(r, all: true),
+                    primary: r == _all,
+                  ),
                 ),
-              ),
             ],
           ),
-        ),
+          Expanded(
+            child: _listKeys(
+              ListView.builder(
+                controller: _controller,
+                itemExtent: _extent,
+                itemCount: _items.length,
+                itemBuilder: (context, index) {
+                  final c = _items[index];
+                  final choice = _exceptions[c.path] ?? _all;
+                  final name = Tooltip(
+                    message: c.path,
+                    child: Text(
+                      c.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  );
+                  final decision = Text(
+                    '${_exceptions.containsKey(c.path) ? '✓ ' : ''}${_label(t, choice)}',
+                  );
+                  return FileRow(
+                    current: index == _current && Focus.of(context).hasFocus,
+                    onPressed: () => _choose(index),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (compact) ...[
+                          name,
+                          decision,
+                        ] else
+                          Row(
+                            children: [
+                              Expanded(child: name),
+                              const SizedBox(width: 16),
+                              decision,
+                            ],
+                          ),
+                        _details(t.jobSource, c.source, c.dest, fmt, compact),
+                        _details(t.jobDest, c.dest, c.source, fmt, compact),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

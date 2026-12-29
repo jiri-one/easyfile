@@ -221,13 +221,10 @@ class _ViewerState extends State<_Viewer> {
               _open(_index - 1),
           const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
               _open(_index + 1),
-          const SingleActivator(LogicalKeyboardKey.enter): () =>
-              setState(() => _actual = !_actual),
         } else ...{
           const SingleActivator(LogicalKeyboardKey.pageUp): () => _move(false),
           const SingleActivator(LogicalKeyboardKey.pageDown): () => _move(true),
           if (!_searchFocus.hasFocus) ...{
-            const SingleActivator(LogicalKeyboardKey.space): () => _move(true),
             const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
                 _move(true, line: true),
             const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
@@ -244,9 +241,23 @@ class _ViewerState extends State<_Viewer> {
       },
       child: Focus(
         focusNode: _viewerFocus,
-        onKeyEvent: (_, event) {
+        onKeyEvent: (node, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
-          switch (matchCommand(event, _bindings)) {
+          final key = shortcut(event);
+          if (key == null) return KeyEventResult.ignored;
+          if (!node.hasPrimaryFocus &&
+              (key == 'Enter' || key == 'Space' || int.tryParse(key) != null)) {
+            return KeyEventResult.ignored;
+          }
+          if (_image && key == 'Enter') {
+            setState(() => _actual = !_actual);
+            return KeyEventResult.handled;
+          }
+          if (!_image && key == 'Space') {
+            _move(true);
+            return KeyEventResult.handled;
+          }
+          switch (_bindings[key]) {
             case Command.edit:
               _edit();
             case Command.view:

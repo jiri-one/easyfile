@@ -198,6 +198,30 @@ void main() {
     },
   );
 
+  testWidgets('Enter on Cancel never confirms Replace for all', (tester) async {
+    backend.jobs = [job(JobState.asking, count: 2)];
+    await mount(tester, backend, child: const JobsIndicator());
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('Replace'), findsNWidgets(2));
+    final cancel = Focus.of(tester.element(find.text('Cancel')));
+    for (var i = 0; i < 12 && !cancel.hasPrimaryFocus; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(cancel.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2, character: '2');
+    await tester.pumpAndSettle();
+    expect(cancel.hasPrimaryFocus, isTrue);
+    expect(find.text('Replace'), findsNWidgets(2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.all, isNull);
+    expect(find.text('Apply'), findsNothing);
+  });
+
   testWidgets('only a new trash failure offers permanent deletion once', (
     tester,
   ) async {
