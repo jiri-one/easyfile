@@ -400,12 +400,15 @@ func TestMoveOntoSameFolderWithTicket(t *testing.T) {
 		if err := os.WriteFile(dir+"/item", []byte("only copy"), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Mkdir(dir+"/folder", 0700); err != nil {
+			t.Fatal(err)
+		}
 		before, err := os.Lstat(dir + "/item")
 		if err != nil {
 			t.Fatal(err)
 		}
 		spec := api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
-			Sources: []api.Location{{FS: from, Path: dir + "/item"}}, Dest: &api.Location{FS: to, Path: dir}}
+			Sources: []api.Location{{FS: from, Path: dir + "/item"}, {FS: from, Path: dir + "/folder"}}, Dest: &api.Location{FS: to, Path: dir}}
 		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
 		if err != nil {
 			t.Fatal(err)
@@ -416,8 +419,11 @@ func TestMoveOntoSameFolderWithTicket(t *testing.T) {
 			t.Fatalf("source replaced, pull=%t", pull)
 		}
 		entries, err := os.ReadDir(dir)
-		if err != nil || len(entries) != 1 || entries[0].Name() != "item" || job.ErrorCount != 1 || job.Errors[0].Code != files.Invalid {
+		if err != nil || len(entries) != 2 || job.ErrorCount != 2 || job.Errors[0].Code != files.Invalid || job.Errors[1].Code != files.Invalid {
 			t.Fatalf("pull=%t: %v %v %v", pull, entries, job.Errors, err)
+		}
+		if entries, err := os.ReadDir(dir + "/folder"); err != nil || len(entries) != 0 {
+			t.Fatal(entries, err)
 		}
 	}
 }

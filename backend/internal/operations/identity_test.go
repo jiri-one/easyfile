@@ -5,6 +5,7 @@ import (
 	"os"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -147,7 +148,10 @@ func (d lostProbe) Mkdir(ctx context.Context, p string, mode uint32) error {
 
 func TestLostMarkerReplyStillCleansUp(t *testing.T) {
 	dir := t.TempDir()
-	err := checkFolders(t.Context(), lostProbe{&local.FS{}}, &local.FS{}, dir, dir, api.Location{})
+	spec := job(api.Move, dir, dir)
+	spec.Dest.FS = "other"
+	p := &plan{ctx: t.Context(), spec: spec, dest: lostProbe{&local.FS{}}}
+	err := p.distinct(&item{entry: files.Entry{Kind: files.Dir}, paths: &paths{place: &local.FS{}, source: spec.Sources[0], target: dir}})
 	if files.CodeOf(err) != files.Offline {
 		t.Fatal(err)
 	}
@@ -178,5 +182,57 @@ func TestOverwriteLinkedTargets(t *testing.T) {
 				t.Errorf("%s to %s left %q, errors %v", kind, name, got, run.errors)
 			}
 		}
+	}
+}
+
+func TestMoveChecksOnlyWriteToTarget(t *testing.T) {
+	source, to := t.TempDir()+"/work", t.TempDir()
+	must(t, os.Mkdir(source, 0700))
+	must(t, os.WriteFile(source+"/draft", []byte("file"), 0600))
+	must(t, os.Mkdir(to+"/work", 0700))
+	old := time.Unix(100000, 0)
+	must(t, os.Chtimes(source, old, old))
+	must(t, os.Chmod(source, 0555))
+	defer os.Chmod(source, 0700)
+	spec := job(api.Move, to, source)
+	spec.Dest.FS = "other"
+	run := &testRun{disk: &local.FS{}, other: &local.FS{}}
+	_, err := scan(t.Context(), run, spec, run, Options{JobID: "move"})
+	must(t, err)
+	after, err := os.Stat(source)
+	must(t, err)
+	if !old.Equal(after.ModTime()) || len(run.errors) != 0 {
+		t.Errorf("source changed during scan: %v, %v, %v", old, after.ModTime(), run.errors)
+	}
+}
+
+type keepMarker struct{ files.FS }
+
+func (keepMarker) Remove(context.Context, string) error { return os.ErrPermission }
+
+func TestMoveReclaimsOwnMarker(t *testing.T) {
+	source, to := t.TempDir()+"/folder", t.TempDir()
+	must(t, os.Mkdir(source, 0700))
+	must(t, os.Mkdir(to+"/folder", 0700))
+	spec := job(api.Move, to, source)
+	spec.Dest.FS = "other"
+	opts := Options{JobID: "move"}
+	run := &testRun{disk: &local.FS{}, other: keepMarker{&local.FS{}}}
+	_, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	entries, err := os.ReadDir(to + "/folder")
+	must(t, err)
+	if len(entries) != 1 || len(run.errors) != 1 {
+		t.Fatal(entries, run.errors)
+	}
+	run.other = &local.FS{}
+	run.errors = nil
+	opts.Resume = true
+	_, err = scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	entries, err = os.ReadDir(to + "/folder")
+	must(t, err)
+	if len(entries) != 0 || len(run.errors) != 0 {
+		t.Fatal(entries, run.errors)
 	}
 }

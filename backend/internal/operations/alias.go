@@ -3,8 +3,11 @@ package operations
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base32"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -44,36 +47,74 @@ func (p *plan) distinct(t *item) error {
 			return nil
 		}
 	}
-	// Keep the marker local so a disconnect cannot strand it on another machine.
-	writer, reader := p.dest, t.place()
-	create, look, anchor := pair.target, pair.source.Path, src
-	if p.spec.Dest.FS == api.PeerFS || localSource {
-		writer, reader = reader, writer
-		create, look = look, create
-		anchor = api.Location{FS: p.spec.Dest.FS, Path: target}
-	}
-	err := checkFolders(p.ctx, writer, reader, create, look, anchor)
+	err := p.probeFolders(t, pair)
 	p.checked[pair] = err
 	return err
 }
 
-func checkFolders(ctx context.Context, writer, reader files.FS, create, look string, anchor api.Location) (err error) {
-	name := "easyfile-probe-" + rand.Text()
-	marker := join(create, name)
-	err = writer.Mkdir(ctx, marker, 0700)
+func probeName(jobID, folder string) string {
+	if jobID == "" {
+		jobID = rand.Text()
+	}
+	sum := sha256.Sum256([]byte(jobID + "\x00" + folder))
+	return "easyfile-probe-" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(sum[:16])
+}
+
+func (p *plan) probeFolders(t *item, pair folderPair) (err error) {
+	ctx := p.ctx
+	token := probeName(p.options.JobID, pair.target)
+	name := token
+	var remove func(context.Context) error
+	if p.spec.Dest.FS == api.PeerFS {
+		client, ok := p.dest.(*remote.Client)
+		if !ok {
+			return invalid(t.target())
+		}
+		// A push may create a partial beside a selected file but cannot remove a sibling.
+		file := t.target()
+		if t.entry.Kind == files.Dir {
+			file = join(file, "easyfile")
+		}
+		var reply struct {
+			Name string `json:"name"`
+		}
+		q := url.Values{"path": {file}, "part": {token}}
+		err = client.JSON(ctx, "PUT", "partial", q, nil, &reply)
+		name = reply.Name
+		remove = func(c context.Context) error { return client.DropPartial(c, file, token) }
+	} else {
+		marker := join(pair.target, name)
+		err = p.dest.Mkdir(ctx, marker, 0700)
+		if err != nil && files.CodeOf(err) != files.Offline {
+			// A crash can leave this job's marker in the target.
+			d, e := p.dest.Stat(ctx, marker)
+			if e != nil || d.Entry.Kind != files.Dir {
+				return err
+			}
+			err = nil
+		}
+		remove = func(c context.Context) error { return p.dest.Remove(c, marker) }
+	}
 	if err != nil && files.CodeOf(err) != files.Offline {
 		return err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		if e := writer.Remove(cleanup, marker); e != nil && files.CodeOf(e) != files.NotFound {
+		if e := remove(cleanup); e != nil && files.CodeOf(e) != files.NotFound {
 			err = e
 		}
 	}()
 	if err != nil {
 		return err
 	}
+	if p.spec.Dest.FS == api.PeerFS && (!validName(name) || !strings.HasSuffix(name, "."+token+".part")) {
+		return invalid(t.target())
+	}
+	return checkSource(ctx, t.place(), t.source(), pair.source.Path, name)
+}
+
+func checkSource(ctx context.Context, reader files.FS, anchor api.Location, folder, name string) error {
 	if anchor.FS == api.PeerFS {
 		client, ok := reader.(*remote.Client)
 		if !ok {
@@ -91,7 +132,7 @@ func checkFolders(ctx context.Context, writer, reader files.FS, create, look str
 		}
 		return nil
 	}
-	_, err = reader.Stat(ctx, join(look, name))
+	_, err := reader.Stat(ctx, join(folder, name))
 	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}
