@@ -238,15 +238,19 @@ func (f *FS) Symlink(ctx context.Context, target, path string) error {
 	return files.Wrap(path, os.Symlink(Decode(target), Decode(path)))
 }
 
-// A ticket and a local job can reach the same target through different directory descriptors.
-var replacementLocks [256]sync.Mutex
-var replacementSeed = maphash.MakeSeed()
+var nameLocks [256]sync.Mutex
+var nameSeed = maphash.MakeSeed()
+
+// A ticket and a local job can reach the same file through different directory descriptors.
+func lockName(path string) (unlock func()) {
+	lock := &nameLocks[byte(maphash.String(nameSeed, filepath.Base(path)))]
+	lock.Lock()
+	return lock.Unlock
+}
 
 func rename(from, to, replace string) error {
 	if replace != "" {
-		lock := &replacementLocks[byte(maphash.String(replacementSeed, filepath.Base(to)))]
-		lock.Lock()
-		defer lock.Unlock()
+		defer lockName(to)()
 		if replace != "*" {
 			info, err := os.Lstat(to)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {

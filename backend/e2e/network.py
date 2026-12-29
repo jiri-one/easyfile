@@ -405,7 +405,7 @@ def test_crash_during_small_files(c):
     expected = wire(source)
     job = pc.start_job('move', [('nas', source)], ('server', disk.path))
     disk.checkpoint()
-    assert leftovers(disk.data)
+    wait_for(lambda: leftovers(disk.data), 'a file held by the disk')
     disk.interrupt(server)
     server.start()
     success(pc.wait(job))

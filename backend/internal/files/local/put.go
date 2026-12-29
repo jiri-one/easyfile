@@ -60,8 +60,9 @@ func checkOwner(dir string, info fs.FileInfo) error {
 	var name string
 	probe, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, 0600)
 	if err != nil {
-		// A repeated check can reclaim the empty probe left by a crash.
+		// The next check can reclaim an empty probe left by a crash, but not the one still in use.
 		name = filepath.Join(dir, fmt.Sprintf(".owner-%x", sha256.Sum256([]byte(info.Name()))))
+		defer lockName(name)()
 		if err := removeOwnerProbe(name, uid, nil); err != nil {
 			return err
 		}

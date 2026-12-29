@@ -41,6 +41,27 @@ func (n *lateNode) Write(ctx context.Context, f fs.FileHandle, data []byte, off 
 	return f.(fs.FileWriter).Write(ctx, data, off)
 }
 
+// Shares with squashed users show every file as owned by somebody else.
+func squash(a *fuse.Attr) { a.Uid++ }
+
+func (n *lateNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	errno := n.LoopbackNode.Getattr(ctx, f, out)
+	squash(&out.Attr)
+	return errno
+}
+
+func (n *lateNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	inode, errno := n.LoopbackNode.Lookup(ctx, name, out)
+	squash(&out.Attr)
+	return inode, errno
+}
+
+func (n *lateNode) Create(ctx context.Context, name string, flags, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	inode, file, more, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
+	squash(&out.Attr)
+	return inode, file, more, errno
+}
+
 func (n *lateNode) Tmpfile(context.Context, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	return nil, nil, 0, syscall.EOPNOTSUPP
 }
@@ -122,5 +143,23 @@ func TestFlushWaitsForPartsBehindFUSE(t *testing.T) {
 	if size != 1<<20 {
 		t.Error("confirmed 1 MiB, but the disk has", size)
 	}
+	must(t, finish())
+}
+
+func TestManyChecksOfOnePart(t *testing.T) {
+	_, above := mountLate(t)
+	finish := startPart(t, above+"/film")
+	var checks sync.WaitGroup
+	for range 8 {
+		checks.Go(func() {
+			for range 50 {
+				if _, err := new(FS).Partial(t.Context(), above+"/film", "abc"); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	checks.Wait()
 	must(t, finish())
 }
