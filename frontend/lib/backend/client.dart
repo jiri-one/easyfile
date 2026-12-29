@@ -34,11 +34,8 @@ class BackendClient {
 
   Future<Listing> list(Location folder, {Future<void>? abort}) async {
     final request = await _open('GET', 'list', folder.toQuery());
-    unawaited(abort?.then((_) => request.abort()));
-    final response = await _close(request);
-    final buffer = BytesBuilder(copy: false);
-    await response.forEach(buffer.add);
-    return _listing(buffer.takeBytes());
+    final response = await _close(request, abort);
+    return _listing(await _bytes(response, abort));
   }
 
   static Future<Listing> _listing(Uint8List bytes) async {
@@ -50,7 +47,6 @@ class BackendClient {
   Future<Details> stat(Location file) async =>
       Details.fromJson(await _get('stat', file.toQuery()));
 
-  /// Counts a whole folder. [abort] stops the counting.
   Future<TreeSize> size(Location folder, {Future<void>? abort}) async =>
       TreeSize.fromJson(await _get('size', folder.toQuery(), abort));
 
@@ -61,10 +57,7 @@ class BackendClient {
       final last = end == null ? '' : '${end - 1}';
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$last');
     }
-    final response = await _close(request);
-    final bytes = BytesBuilder(copy: false);
-    await response.forEach(bytes.add);
-    return bytes.takeBytes();
+    return _bytes(await _close(request));
   }
 
   Future<void> createFolder(Location folder) => _post('mkdir', folder.toJson());
@@ -206,8 +199,7 @@ class BackendClient {
     Future<void>? abort,
   ]) async {
     final request = await _open('GET', path, query);
-    unawaited(abort?.then((_) => request.abort()));
-    return _read(await _close(request));
+    return _read(await _close(request, abort), abort);
   }
 
   Future<List<T>> _getList<T>(
@@ -245,10 +237,14 @@ class BackendClient {
     ..headers.contentType = ContentType.json
     ..add(utf8.encode(jsonEncode(body)));
 
-  Future<HttpClientResponse> _close(HttpClientRequest request) async {
+  Future<HttpClientResponse> _close(
+    HttpClientRequest request, [
+    Future<void>? abort,
+  ]) async {
+    unawaited(abort?.then((_) => request.abort()));
     final response = await request.close();
     if (response.statusCode < 400) return response;
-    final body = await _read(response);
+    final body = await _read(response, abort);
     throw switch (body) {
       {'error': final Json error} => BackendError.fromJson(error),
       _ => BackendError(ErrorCode.internal, 'HTTP ${response.statusCode}'),
@@ -257,10 +253,34 @@ class BackendClient {
 
   static final _decoder = const Utf8Decoder().fuse(const JsonDecoder());
 
-  Future<dynamic> _read(HttpClientResponse response) async {
+  Future<Uint8List> _bytes(
+    HttpClientResponse response, [
+    Future<void>? abort,
+  ]) async {
     final bytes = BytesBuilder(copy: false);
-    await response.forEach(bytes.add);
-    return bytes.isEmpty ? null : _decoder.convert(bytes.takeBytes());
+    final subscription = response.listen(bytes.add);
+    final done = subscription.asFuture<void>();
+    if (abort == null) {
+      await done;
+    } else {
+      final cancelled = await Future.any([
+        done.then((_) => false),
+        abort.then((_) => true),
+      ]);
+      if (cancelled) {
+        await subscription.cancel();
+        throw const HttpException('Request cancelled');
+      }
+    }
+    return bytes.takeBytes();
+  }
+
+  Future<dynamic> _read(
+    HttpClientResponse response, [
+    Future<void>? abort,
+  ]) async {
+    final bytes = await _bytes(response, abort);
+    return bytes.isEmpty ? null : _decoder.convert(bytes);
   }
 }
 

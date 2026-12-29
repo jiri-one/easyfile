@@ -15,6 +15,38 @@ Future<void> _until(bool Function() condition) async {
 }
 
 void main() {
+  for (final method in ['list', 'size']) {
+    test('cancel $method after the response headers', () async {
+      const timeout = Duration(seconds: 2);
+      final temp = await Directory.systemTemp.createTemp('easyfile-');
+      addTearDown(() => temp.delete(recursive: true));
+      final path = '${temp.path}/s';
+      final server = await HttpServer.bind(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      );
+      addTearDown(() => server.close(force: true));
+      final client = BackendClient(path);
+      addTearDown(client.close);
+      final incoming = server.first;
+      final cancel = Completer<void>();
+      const home = Location('/home');
+      final result = method == 'list'
+          ? client.list(home, abort: cancel.future)
+          : client.size(home, abort: cancel.future);
+      final request = await incoming.timeout(timeout);
+      await request.drain<void>();
+      final socket = await request.response.detachSocket(writeHeaders: false);
+      addTearDown(socket.destroy);
+      socket.write('HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{');
+      await socket.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      cancel.complete();
+      await expectLater(result.timeout(timeout), throwsA(isA<HttpException>()));
+      await socket.drain<void>().timeout(timeout);
+    });
+  }
+
   final binary = Platform.environment['EASYFILE_TEST_BACKEND'];
   test(
     'Unix socket file operations, folder watches and reconnect after restart',
