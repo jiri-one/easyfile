@@ -367,6 +367,18 @@ class Disk:
         ready, _, _ = select.select([self.process.stdout], [], [], 30)
         assert ready and self.process.stdout.readline() == b'paused\n', 'copy did not reach checkpoint'
 
+    def confirmed(self, machine, job):
+        record = machine.root / 'state/easyfile/jobs' / (job['id'] + '.json')
+        previous = getattr(self, 'saved', {})
+
+        def progressed():
+            point = json.loads(record.read_text()).get('Confirmed', {})
+            if point.get('Count', 0) > previous.get('Count', 0) or any(
+                    n > previous.get('Parts', {}).get(part, 0) for part, n in point.get('Parts', {}).items()):
+                return point
+
+        self.saved = wait_for(progressed, 'new flushed data')
+
     def release(self, after=0):
         self.process.stdin.write(f'{after}\n'.encode())
         self.process.stdin.flush()

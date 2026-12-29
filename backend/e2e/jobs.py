@@ -28,6 +28,7 @@ def crash(c, *flags):
     job = pc.start_job('copy', [source], disk.path)
     for remaining in (32, 32, 0):
         disk.checkpoint()
+        disk.confirmed(pc, job)
         disk.interrupt(pc, remaining << 20)
         assert leftovers(disk.data)
         pc.start()
@@ -225,6 +226,7 @@ def foreign_disk(c, *flags):
     big_file(big, 32 << 20)
     job = pc.start_job('copy', [big], mount)
     disk.checkpoint()
+    disk.confirmed(pc, job)
     disk.interrupt(pc, 32 << 20)
     assert leftovers(mount)
     pc.start()

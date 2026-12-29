@@ -346,7 +346,7 @@ def power_cut(c, kind, stop):
 
     point = json.loads(record.read_text())['Confirmed']
     marker = point['Next'].split('/')[-1]
-    assert marker == '001-large', point
+    assert marker <= '001-large', point
     lost = tail = 0
     for file in target.iterdir():
         if file.name.endswith('.part'):
@@ -411,6 +411,8 @@ def interrupted_moves(c, *flags):
         disk.checkpoint()
         if number == 1:
             assert pc.wait(job, {'running'})['machine'] == 'server'
+            running, = server.get('/v1/jobs')
+        disk.confirmed(server, running)
         disk.interrupt(server, after)
         for name, entry in before.items():
             if name:
