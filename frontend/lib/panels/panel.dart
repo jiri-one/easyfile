@@ -46,6 +46,9 @@ class PanelView extends StatelessWidget {
     final font = MediaQuery.textScalerOf(context).scale(14);
     final line = math.max(phone ? 48.0 : 36.0, font * 1.2 + 6);
     final folder = panel.folder;
+    final machine = panel.results || folder.isLocal
+        ? null
+        : panel.backend.machine(folder.fs);
     final selection = t.panelSelected(
       formats.number(panel.items.length),
       formats.number(panel.selected.length),
@@ -86,11 +89,22 @@ class PanelView extends StatelessWidget {
                         size: 19,
                       ),
                       const SizedBox(width: 6),
-                      if (!panel.results && !folder.isLocal) ...[
-                        Text(
-                          panel.backend.machine(folder.fs),
-                          maxLines: 1,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                      if (machine != null) ...[
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth / 3,
+                          ),
+                          child: Tooltip(
+                            message: machine,
+                            child: Text(
+                              machine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 12),
                       ],
@@ -111,7 +125,7 @@ class PanelView extends StatelessWidget {
                               )
                             : _fit(
                                 space == null
-                                    ? panel.backend.address(folder)
+                                    ? folder.path
                                     : t.panelSpace(
                                         formats.size(space.free),
                                         '${space.mount} [${space.type}]',

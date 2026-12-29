@@ -12,6 +12,38 @@ import 'screen.dart';
 void main() {
   const home = Location('/home');
 
+  testWidgets('a long connection name leaves room for free space', (
+    tester,
+  ) async {
+    final s = Screen();
+    final name = 'Archiv oddělení a dlouhodobé archivní kopie ' * 3;
+    s.backend.peers['backup'] = Connection(
+      id: 'backup',
+      name: name,
+      kind: ConnectionKind.easyfile,
+      address: 'backup',
+      state: ConnectionState.online,
+    );
+    s.settings.panels = [
+      {
+        'tabs': [const Location('/home', fs: 'backup').toJson()],
+      },
+    ];
+    await s.show(tester, scale: 18 / 14);
+    expect(tester.takeException(), isNull);
+    s.client.space = const Space(
+      mount: '/home',
+      type: 'ext4',
+      free: 75,
+      total: 100,
+    );
+    s.backend.refresh(const Location('/home', fs: 'backup'));
+    await tester.pumpAndSettle();
+    final disk = tester.getRect(find.textContaining('75 B free'));
+    expect(disk.left, greaterThan(tester.getRect(find.text(name)).right));
+    expect(disk.width, greaterThan(0));
+  });
+
   testWidgets('a tap cannot finish on a replacement row', (tester) async {
     final s = Screen();
     s.client.entries = [file('alpha.txt'), file('bravo.txt')];
