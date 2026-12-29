@@ -126,3 +126,17 @@ func (c *Client) Places(ctx context.Context) ([]api.Place, error) {
 	err := c.JSON(ctx, "GET", "places", nil, nil, &places)
 	return places, err
 }
+
+func (c *Client) Search(ctx context.Context, q api.Search) (io.ReadCloser, error) {
+	q.Location.FS = api.Local
+	q.Location.Peer = nil
+	data, err := json.Marshal(q)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.request(ctx, "POST", "search", nil, bytes.NewReader(data), 0)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
