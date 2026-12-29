@@ -21,8 +21,8 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
@@ -41,7 +41,7 @@ jobs:
               -o bin/easyfile-backend ./cmd/easyfile-backend
             tar -C bin -czf "$PWD/bin/EasyFile-linux-$arch.tar.gz" easyfile-backend
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EasyFile-servers
           path: backend/bin/*.tar.gz
@@ -53,8 +53,8 @@ jobs:
     env:
       EASYFILE_TEST_TMP: ${{ github.workspace }}/e2e
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
@@ -66,7 +66,7 @@ jobs:
           echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: e2e/run.sh --strict
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: EasyFile-end-to-end-logs
