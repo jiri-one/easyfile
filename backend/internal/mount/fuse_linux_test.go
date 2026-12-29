@@ -33,9 +33,11 @@ func (d *mountedDisk) Stat(ctx context.Context, p string) (files.Details, error)
 	}
 	return d.FS.Stat(ctx, d.dir+p)
 }
+
 func (d *mountedDisk) Open(ctx context.Context, p string, off int64) (io.ReadCloser, error) {
 	return d.FS.Open(ctx, d.dir+p, off)
 }
+
 func (d *mountedDisk) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
 	if d.away.Load() {
 		return &files.Error{Code: files.Offline}
@@ -49,7 +51,9 @@ func mounted(t *testing.T) (*mountedDisk, *Mount, string) {
 		t.Skip(err)
 	}
 	d := &mountedDisk{FS: &local.FS{}, dir: t.TempDir()}
-	m := New(t.TempDir(), t.TempDir(), folders{remote: d}, func() []api.Connection { return []api.Connection{{ID: "nas"}} })
+	m := New(t.TempDir(), t.TempDir(), folders{remote: d}, func() []api.Connection {
+		return []api.Connection{{ID: "nas"}}
+	})
 	t.Cleanup(m.Close)
 	name, err := m.LocalPath(t.Context(), api.Location{FS: "nas", Path: "/test"})
 	if err != nil {

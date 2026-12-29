@@ -87,7 +87,8 @@ func sameFolder(ctx context.Context, r Resolver, e export, id string) bool {
 		a.Entry.Size == b.Entry.Size && a.Entry.Modified == b.Entry.Modified
 }
 
-func Map(ctx context.Context, file string, connections []api.Connection, r Resolver, locations []api.Location) {
+func Map(ctx context.Context, file string, connections []api.Connection,
+	r Resolver, locations []api.Location) {
 	if len(connections) == 0 || file == "" {
 		return
 	}

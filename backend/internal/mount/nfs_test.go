@@ -52,19 +52,21 @@ func TestMapMountedNFS(t *testing.T) {
 	disk := &local.FS{}
 	conns := []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "127.0.0.1:13279"}}
 	for _, different := range []bool{false, true} {
-		r := folders{FS: disk, remote: remoteFolder{stat: func(ctx context.Context, p string) (files.Details, error) {
-			if p != "/srv/data" {
-				t.Error(p)
-			}
-			d, err := disk.Stat(ctx, here)
-			if different {
-				d.Entry.Modified++
-			}
-			return d, err
-		}}}
+		r := folders{FS: disk, remote: remoteFolder{
+			stat: func(ctx context.Context, p string) (files.Details, error) {
+				if p != "/srv/data" {
+					t.Error(p)
+				}
+				d, err := disk.Stat(ctx, here)
+				if different {
+					d.Entry.Modified++
+				}
+				return d, err
+			}}}
 		locations := []api.Location{{Path: here + "/a"}, {Path: here + "/sleeping/b"}, {Path: here + "2/c"}}
 		Map(t.Context(), file, conns, r, locations)
-		if different && locations[0].FS != "" || !different && locations[0] != (api.Location{FS: "nas", Path: "/srv/data/a"}) {
+		if different && locations[0].FS != "" ||
+			!different && locations[0] != (api.Location{FS: "nas", Path: "/srv/data/a"}) {
 			t.Fatal(locations)
 		}
 		if locations[1].FS != "" || locations[2].FS != "" {
@@ -73,10 +75,11 @@ func TestMapMountedNFS(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
 	defer cancel()
-	r := folders{FS: disk, remote: remoteFolder{stat: func(ctx context.Context, p string) (files.Details, error) {
-		<-ctx.Done()
-		return files.Details{}, ctx.Err()
-	}}}
+	r := folders{FS: disk, remote: remoteFolder{
+		stat: func(ctx context.Context, p string) (files.Details, error) {
+			<-ctx.Done()
+			return files.Details{}, ctx.Err()
+		}}}
 	locations := []api.Location{{Path: here}}
 	Map(ctx, file, conns, r, locations)
 	if locations[0].FS != "" {

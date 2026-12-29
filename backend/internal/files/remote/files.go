@@ -67,7 +67,9 @@ func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCl
 	if err != nil {
 		return nil, err
 	}
-	if offset > 0 && resp.StatusCode != 416 && (resp.StatusCode != http.StatusPartialContent || !strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+number(offset)+"-")) {
+	partial := resp.StatusCode == http.StatusPartialContent &&
+		strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+number(offset)+"-")
+	if offset > 0 && resp.StatusCode != 416 && !partial {
 		resp.Body.Close()
 		return nil, &files.Error{Code: files.Invalid, Path: path, Err: errors.New("source range changed")}
 	}

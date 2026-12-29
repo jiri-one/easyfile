@@ -27,7 +27,8 @@ func TestConnections(t *testing.T) {
 	if _, err := m.Resolve(t.Context(), api.Location{FS: c.ID}); files.CodeOf(err) != files.NeedsCode {
 		t.Fatal(err)
 	}
-	if len(events) != 3 || events[1].Connection.State != api.Connecting || events[2].Connection.Error.Code != files.NeedsCode {
+	if len(events) != 3 || events[1].Connection.State != api.Connecting ||
+		events[2].Connection.Error.Code != files.NeedsCode {
 		t.Fatal(events)
 	}
 	other, err := m.Store("", c)

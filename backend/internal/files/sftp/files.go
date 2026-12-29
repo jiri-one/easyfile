@@ -56,7 +56,8 @@ func wrap(p string, err error) error {
 		}
 	}
 	var ne net.Error
-	if errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, sftp.ErrSSHFxConnectionLost) {
+	if errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, sftp.ErrSSHFxConnectionLost) {
 		return &files.Error{Code: files.Offline, Path: p, Err: err}
 	}
 	return files.Wrap(p, err)
@@ -76,7 +77,10 @@ func kind(m os.FileMode) files.Kind {
 }
 
 func (f *FS) entry(p string, i os.FileInfo) files.Entry {
-	e := files.Entry{Name: local.Encode(i.Name()), Kind: kind(i.Mode()), Mode: uint32(i.Mode().Perm()), Size: i.Size(), Modified: i.ModTime().UnixNano()}
+	e := files.Entry{
+		Name: local.Encode(i.Name()), Kind: kind(i.Mode()), Mode: uint32(i.Mode().Perm()),
+		Size: i.Size(), Modified: i.ModTime().UnixNano(),
+	}
 	if e.Kind == files.Link {
 		link, _ := f.client.ReadLink(p)
 		e.Target = local.Encode(link)
@@ -122,7 +126,10 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 		return files.Details{}, wrap(p, err)
 	}
 	s := i.Sys().(*sftp.FileStat)
-	return files.Details{Entry: f.entry(local.Decode(p), i), Owner: strconv.FormatUint(uint64(s.UID), 10), Group: strconv.FormatUint(uint64(s.GID), 10)}, nil
+	return files.Details{
+		Entry: f.entry(local.Decode(p), i),
+		Owner: strconv.FormatUint(uint64(s.UID), 10), Group: strconv.FormatUint(uint64(s.GID), 10),
+	}, nil
 }
 
 type reader struct {
@@ -136,6 +143,7 @@ func (r *reader) Close() error {
 	defer r.conn.Active()()
 	return r.File.Close()
 }
+
 func (r *reader) Read(buf []byte) (int, error) {
 	defer r.conn.Active()()
 	if err := r.ctx.Err(); err != nil {
@@ -187,6 +195,7 @@ func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
 	}
 	return prefix(i.Size()), nil
 }
+
 func (f *FS) DropPartial(ctx context.Context, p, part string) error {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -309,6 +318,7 @@ func (f *FS) Mkdir(ctx context.Context, p string) error {
 	defer f.conn.Active()()
 	return wrap(p, f.client.Mkdir(local.Decode(p)))
 }
+
 func (f *FS) Symlink(ctx context.Context, target, p string) error {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -317,6 +327,7 @@ func (f *FS) Symlink(ctx context.Context, target, p string) error {
 	defer f.conn.Active()()
 	return wrap(p, f.client.Symlink(local.Decode(target), local.Decode(p)))
 }
+
 func (f *FS) Remove(ctx context.Context, p string) error {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -325,6 +336,7 @@ func (f *FS) Remove(ctx context.Context, p string) error {
 	defer f.conn.Active()()
 	return wrap(p, f.client.Remove(local.Decode(p)))
 }
+
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -347,6 +359,7 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	}
 	return wrap(to, f.client.Rename(src, dst))
 }
+
 func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) error {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -378,6 +391,7 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 	}
 	return nil
 }
+
 func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
 	f, err := f.session(ctx)
 	if err != nil {
@@ -391,7 +405,9 @@ func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
 	if err != nil {
 		return files.Space{}, wrap(p, err)
 	}
-	return files.Space{Mount: "/", Type: "sftp", Free: int64(s.Bavail * s.Frsize), Total: int64(s.TotalSpace())}, nil
+	return files.Space{
+		Mount: "/", Type: "sftp", Free: int64(s.Bavail * s.Frsize), Total: int64(s.TotalSpace()),
+	}, nil
 }
 
 func (f *FS) Wait() { f.ssh.Wait(); f.stale.Store(true) }

@@ -101,7 +101,8 @@ func TestRediscoverPairedMachine(t *testing.T) {
 			if _, err = c.Info(ctx); err != nil || calls.Load() != 1 {
 				t.Fatal(err, calls.Load())
 			}
-		} else if files.CodeOf(err) != files.Offline || load().List()[0].Address != old || m.List()[0].State != api.Offline {
+		} else if files.CodeOf(err) != files.Offline || load().List()[0].Address != old ||
+			m.List()[0].State != api.Offline {
 			t.Fatal("accepted wrong machine", err)
 		}
 	}

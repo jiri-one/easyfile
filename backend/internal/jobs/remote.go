@@ -149,7 +149,8 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 		return job, err
 	}
 	err = runner.JSON(ctx, "POST", "jobs", url.Values{"request": {request}}, spec, &job)
-	if e, ok := errors.AsType[*files.Error](err); ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
+	e, ok := errors.AsType[*files.Error](err)
+	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
 		if err := d.revoke(ctx, m); err != nil {
 			return job, err
 		}

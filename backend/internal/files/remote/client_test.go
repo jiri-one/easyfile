@@ -75,7 +75,8 @@ func TestResumeUpload(t *testing.T) {
 			fmt.Fprint(w, `{"size":3}`)
 		case "/v1/content":
 			body, err := io.ReadAll(r.Body)
-			if err != nil || string(body) != "def" || q.Get("part") != "p" || q.Get("offset") != "3" || q.Get("size") != "6" || q.Get("mode") != "420" || q.Get("replace") != "1" {
+			if err != nil || string(body) != "def" || q.Get("part") != "p" ||
+				q.Get("offset") != "3" || q.Get("size") != "6" || q.Get("mode") != "420" || q.Get("replace") != "1" {
 				t.Error("bad resume")
 			}
 			w.WriteHeader(204)
@@ -90,7 +91,10 @@ func TestResumeUpload(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	mode := uint32(0644)
-	if err := c.Put(ctx, "/file", strings.NewReader("def"), files.PutOptions{Attributes: files.Attributes{Mode: &mode}, Part: "p", Size: 6, Offset: n, Replace: true}); err != nil {
+	options := files.PutOptions{
+		Attributes: files.Attributes{Mode: &mode}, Part: "p", Size: 6, Offset: n, Replace: true,
+	}
+	if err := c.Put(ctx, "/file", strings.NewReader("def"), options); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Mkdir(ctx, "/file"); files.CodeOf(err) != files.Exists {

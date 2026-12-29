@@ -54,8 +54,11 @@ var (
 )
 
 func Load(d config.Dirs, name func() string, publish func(api.Event)) (*Manager, error) {
-	m := &Manager{path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry), name: name, publish: publish,
-		lookup: peer.Find, SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")}}
+	m := &Manager{
+		path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry),
+		name: name, publish: publish, lookup: peer.Find,
+		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")},
+	}
 	b, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return m, nil
@@ -90,7 +93,8 @@ func (m *Manager) save() error {
 
 func slug(s string) string {
 	var b strings.Builder
-	for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	separator := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	for _, word := range strings.FieldsFunc(strings.ToLower(s), separator) {
 		if b.Len() != 0 {
 			b.WriteByte('-')
 		}
@@ -100,7 +104,8 @@ func slug(s string) string {
 }
 
 func valid(c api.Connection) bool {
-	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 128 || c.Address == "" || (c.Path != "" && !local.ValidPath(c.Path)) {
+	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 128 ||
+		c.Address == "" || (c.Path != "" && !local.ValidPath(c.Path)) {
 		return false
 	}
 	a := c.Address

@@ -187,7 +187,9 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 	keys := []string{host.KeyFile}
 	if host.KeyFile == "" {
 		dir := filepath.Join(c.Home, ".ssh")
-		keys = []string{filepath.Join(dir, "id_ed25519"), filepath.Join(dir, "id_ecdsa"), filepath.Join(dir, "id_rsa")}
+		keys = []string{
+			filepath.Join(dir, "id_ed25519"), filepath.Join(dir, "id_ecdsa"), filepath.Join(dir, "id_rsa"),
+		}
 	}
 	for _, path := range keys {
 		if b, err := os.ReadFile(path); err == nil {
@@ -229,7 +231,8 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 		return nil, &files.Error{Code: files.Offline, Err: err}
 	}
 	sshClient := ssh.NewClient(cc, ch, req)
-	client, err := sftp.NewClient(sshClient, sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
+	client, err := sftp.NewClient(sshClient,
+		sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
 	if err != nil {
 		sshClient.Close()
 		return nil, err

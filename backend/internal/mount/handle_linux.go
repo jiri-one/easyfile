@@ -52,7 +52,8 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	return h, 0, 0
 }
 
-func (n *node) Create(ctx context.Context, name string, flags, perm uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+func (n *node) Create(ctx context.Context, name string, flags, perm uint32,
+	out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	f, l, code := n.target(ctx)
 	if code != 0 {
 		return nil, nil, 0, code
@@ -259,7 +260,8 @@ func (h *handle) Release(ctx context.Context) syscall.Errno {
 	return 0
 }
 
-func (n *node) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+func (n *node) Setattr(ctx context.Context, fh fs.FileHandle,
+	in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	size, resize := in.GetSize()
 	var a files.Attributes
 	if mode, ok := in.GetMode(); ok {

@@ -104,6 +104,7 @@ func stat(c *ftp.ServerConn, p string) (files.Entry, error) {
 	}
 	return files.Entry{}, os.ErrNotExist
 }
+
 func (f *FS) Stat(ctx context.Context, p string) (d files.Details, err error) {
 	err = f.do(ctx, p, func(c *ftp.ServerConn) error {
 		var e error
@@ -132,6 +133,7 @@ func (r *reader) Close() error {
 	})
 	return r.err
 }
+
 func (r *reader) Read(b []byte) (int, error) {
 	if r.remaining == 0 {
 		return 0, io.EOF
@@ -242,6 +244,7 @@ func rename(c *ftp.ServerConn, src, dst string, replace bool) error {
 	}
 	return c.Rename(src, dst)
 }
+
 func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
 	tmp, err := remote.UploadName(local.Decode(p), o)
 	if err != nil {
@@ -275,7 +278,8 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 			}
 		}
 		if o.Modified != nil && c.IsSetTimeSupported() {
-			if err := c.SetTime(tmp, time.Unix(0, *o.Modified)); err != nil && files.CodeOf(wrap(p, err)) != files.Unsupported {
+			err := c.SetTime(tmp, time.Unix(0, *o.Modified))
+			if err != nil && files.CodeOf(wrap(p, err)) != files.Unsupported {
 				return err
 			}
 		}
@@ -286,9 +290,13 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 func (f *FS) Mkdir(ctx context.Context, p string) error {
 	return f.do(ctx, p, func(c *ftp.ServerConn) error { return c.MakeDir(local.Decode(p)) })
 }
+
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
-	return f.do(ctx, to, func(c *ftp.ServerConn) error { return rename(c, local.Decode(from), local.Decode(to), replace) })
+	return f.do(ctx, to, func(c *ftp.ServerConn) error {
+		return rename(c, local.Decode(from), local.Decode(to), replace)
+	})
 }
+
 func (f *FS) Remove(ctx context.Context, p string) error {
 	return f.do(ctx, p, func(c *ftp.ServerConn) error {
 		name := local.Decode(p)
@@ -324,9 +332,11 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 		return err
 	})
 }
+
 func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
 	return files.Space{}, files.Wrap(p, errors.ErrUnsupported)
 }
+
 func (f *FS) Symlink(ctx context.Context, target, p string) error {
 	return files.Wrap(p, errors.ErrUnsupported)
 }

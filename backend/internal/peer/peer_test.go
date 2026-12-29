@@ -50,7 +50,8 @@ func TestJoinCode(t *testing.T) {
 	if len(code) != 19 {
 		t.Fatal("wrong code length")
 	}
-	if _, err := pair(load(t, t.TempDir()).Begin(nil).Code); files.CodeOf(err) != files.WrongCode || calls.Load() != 0 {
+	otherCode := load(t, t.TempDir()).Begin(nil).Code
+	if _, err := pair(otherCode); files.CodeOf(err) != files.WrongCode || calls.Load() != 0 {
 		t.Fatal("wrong machine received join request")
 	}
 	other := "A"
@@ -128,7 +129,8 @@ func TestTokenValidation(t *testing.T) {
 	}
 	id = load(t, dir)
 	a, err := id.Authorize(ticket.Token)
-	if err != nil || a.Subject != d.ID || a.Rights != api.Read || a.ID != ticket.ID || a.Paths[0] != req.Paths[0] {
+	if err != nil || a.Subject != d.ID || a.Rights != api.Read ||
+		a.ID != ticket.ID || a.Paths[0] != req.Paths[0] {
 		t.Fatal("ticket lost on restart")
 	}
 	if err = id.Revoke(d.ID, ticket.ID); err != nil {

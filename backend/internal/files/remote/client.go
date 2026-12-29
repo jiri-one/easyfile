@@ -52,7 +52,8 @@ func offline(ctx context.Context, err error) error {
 	return &files.Error{Code: files.Offline, Err: err}
 }
 
-func (c *Client) request(ctx context.Context, method, endpoint string, q url.Values, body io.Reader, offset int64) (*http.Response, error) {
+func (c *Client) request(ctx context.Context, method, endpoint string, q url.Values,
+	body io.Reader, offset int64) (*http.Response, error) {
 	u := url.URL{Scheme: "https", Host: c.address(), Path: "/v1/" + endpoint, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {

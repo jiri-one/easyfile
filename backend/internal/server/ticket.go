@@ -111,7 +111,9 @@ func detail(dir *os.Root, rel, name string) (files.Details, error) {
 		return files.Details{}, files.Wrap(name, err)
 	}
 	st := info.Sys().(*syscall.Stat_t)
-	e := files.Entry{Name: name, Mode: uint32(info.Mode().Perm()), Size: info.Size(), Modified: info.ModTime().UnixNano()}
+	e := files.Entry{
+		Name: name, Mode: uint32(info.Mode().Perm()), Size: info.Size(), Modified: info.ModTime().UnixNano(),
+	}
 	switch {
 	case info.IsDir():
 		e.Kind = files.Dir
@@ -257,6 +259,7 @@ func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
 	return f.write(p, o.Part != "", func(at string) error { return f.disk.Put(ctx, at, r, o) })
 }
+
 func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err error) {
 	err = f.write(p, true, func(at string) error {
 		var e error
@@ -265,18 +268,23 @@ func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err er
 	})
 	return
 }
+
 func (f *ticketFS) DropPartial(ctx context.Context, p, part string) error {
 	return f.write(p, true, func(at string) error { return f.disk.DropPartial(ctx, at, part) })
 }
+
 func (f *ticketFS) Mkdir(ctx context.Context, p string) error {
 	return f.write(p, false, func(at string) error { return f.disk.Mkdir(ctx, at) })
 }
+
 func (f *ticketFS) Symlink(ctx context.Context, target, p string) error {
 	return f.write(p, false, func(at string) error { return f.disk.Symlink(ctx, target, at) })
 }
+
 func (f *ticketFS) SetAttributes(ctx context.Context, p string, a files.Attributes) error {
 	return f.write(p, false, func(at string) error { return f.disk.SetAttributes(ctx, at, a) })
 }
+
 func (f *ticketFS) Rename(context.Context, string, string, bool) error { return unauthorized }
 func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {
 	root, rel, err := f.root(p, true)
@@ -293,5 +301,7 @@ func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {
 	if err := unix.Fstatfs(int(dir.Fd()), &s); err != nil {
 		return files.Space{}, err
 	}
-	return files.Space{Mount: p, Free: int64(s.Bavail) * int64(s.Bsize), Total: int64(s.Blocks) * int64(s.Bsize)}, nil
+	return files.Space{
+		Mount: p, Free: int64(s.Bavail) * int64(s.Bsize), Total: int64(s.Blocks) * int64(s.Bsize),
+	}, nil
 }

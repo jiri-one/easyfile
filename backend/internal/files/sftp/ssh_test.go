@@ -84,17 +84,21 @@ func TestSSH(t *testing.T) {
 	if err := os.Mkdir(cfg.Home+"/.ssh", 0700); err != nil {
 		t.Fatal(err)
 	}
-	config := fmt.Sprintf("Host phone\n HostName 127.0.0.1\n Port %s\n User test\n IdentityFile ~/key\nHost *\n User fallback\n", port)
+	config := fmt.Sprintf(
+		"Host phone\n HostName 127.0.0.1\n Port %s\n User test\n IdentityFile ~/key\n"+
+			"Host *\n User fallback\n", port)
 	if err := os.WriteFile(cfg.Home+"/.ssh/config", []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
 	hosts, err := cfg.Hosts()
-	if err != nil || len(hosts) != 1 || hosts[0].Address != addr || hosts[0].User != "test" || hosts[0].KeyFile != cfg.Home+"/key" {
+	if err != nil || len(hosts) != 1 || hosts[0].Address != addr ||
+		hosts[0].User != "test" || hosts[0].KeyFile != cfg.Home+"/key" {
 		t.Fatal(hosts, err)
 	}
 	ctx := t.Context()
 	conn := api.Connection{Address: "phone"}
-	if _, err := cfg.Dial(ctx, conn, api.Connect{}); files.CodeOf(err) != files.UnknownHost || err.Error() != key {
+	_, err = cfg.Dial(ctx, conn, api.Connect{})
+	if files.CodeOf(err) != files.UnknownHost || err.Error() != key {
 		t.Fatal(err)
 	}
 	if _, err := cfg.Dial(ctx, conn, api.Connect{HostKey: key}); files.CodeOf(err) != files.NeedsPassword {

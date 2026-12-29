@@ -126,7 +126,8 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 		return nil, code
 	}
 	attr(&out.Attr, e)
-	if existing := n.GetChild(name); existing != nil && existing.Mode()&syscall.S_IFMT == out.Mode&syscall.S_IFMT {
+	existing := n.GetChild(name)
+	if existing != nil && existing.Mode()&syscall.S_IFMT == out.Mode&syscall.S_IFMT {
 		return existing, 0
 	}
 	return n.NewInode(ctx, &node{mount: n.mount}, fs.StableAttr{Mode: out.Mode}), 0
@@ -151,7 +152,8 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 		}
 		for _, e := range list {
 			name := local.Decode(e.Name)
-			if e.Kind == files.Other || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			if e.Kind == files.Other || name == "" || name == "." ||
+				name == ".." || strings.ContainsAny(name, "/\x00") {
 				continue
 			}
 			entries = append(entries, fuse.DirEntry{Name: name, Mode: mode(e)})
@@ -173,7 +175,8 @@ func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 	return []byte(path.Join(n.mount.dir, l.FS, local.Decode(path.Clean(target)))), 0
 }
 
-func (n *node) Mkdir(ctx context.Context, name string, perm uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+func (n *node) Mkdir(ctx context.Context, name string, perm uint32,
+	out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	f, l, code := n.target(ctx)
 	if code != 0 {
 		return nil, code
@@ -183,13 +186,15 @@ func (n *node) Mkdir(ctx context.Context, name string, perm uint32, out *fuse.En
 		return nil, errno(err)
 	}
 	perm &= 0777
-	if err := f.SetAttributes(ctx, p, files.Attributes{Mode: &perm}); err != nil && files.CodeOf(err) != files.Unsupported {
+	err := f.SetAttributes(ctx, p, files.Attributes{Mode: &perm})
+	if err != nil && files.CodeOf(err) != files.Unsupported {
 		return nil, errno(err)
 	}
 	return n.Lookup(ctx, name, out)
 }
 
-func (n *node) Rename(ctx context.Context, name string, parent fs.InodeEmbedder, to string, flags uint32) syscall.Errno {
+func (n *node) Rename(ctx context.Context, name string, parent fs.InodeEmbedder,
+	to string, flags uint32) syscall.Errno {
 	f, l, code := n.target(ctx)
 	if code != 0 {
 		return code
@@ -212,7 +217,8 @@ func (n *node) Rename(ctx context.Context, name string, parent fs.InodeEmbedder,
 			}
 		}
 	}
-	return errno(f.Rename(ctx, path.Join(l.Path, local.Encode(name)), path.Join(dest.Path, local.Encode(to)), flags == 0))
+	from := path.Join(l.Path, local.Encode(name))
+	return errno(f.Rename(ctx, from, path.Join(dest.Path, local.Encode(to)), flags == 0))
 }
 
 func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
@@ -222,6 +228,7 @@ func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
 	}
 	return errno(f.Remove(ctx, path.Join(l.Path, local.Encode(name))))
 }
+
 func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno { return n.Unlink(ctx, name) }
 
 func (n *node) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {

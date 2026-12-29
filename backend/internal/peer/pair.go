@@ -106,7 +106,8 @@ func Pair(ctx context.Context, target api.Peer, name, code string) (api.Peer, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+target.Address+"/v1/pair", bytes.NewReader(body))
+	endpoint := "https://" + target.Address + "/v1/pair"
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 	if err != nil {
 		return api.Peer{}, err
 	}
@@ -120,7 +121,8 @@ func Pair(ctx context.Context, target api.Peer, name, code string) (api.Peer, er
 	}
 	defer resp.Body.Close()
 	var reply Welcome
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&reply) != nil || reply.Token == "" {
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode != 200 || decoder.Decode(&reply) != nil || reply.Token == "" {
 		return api.Peer{}, errCode
 	}
 	target.Token = reply.Token

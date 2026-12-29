@@ -31,11 +31,15 @@ func (id *Identity) Forget(device string) error {
 	id.mu.Lock()
 	defer id.mu.Unlock()
 	next := id.state
-	next.Devices = slices.DeleteFunc(slices.Clone(next.Devices), func(d api.Device) bool { return d.ID == device })
+	next.Devices = slices.DeleteFunc(slices.Clone(next.Devices), func(d api.Device) bool {
+		return d.ID == device
+	})
 	if len(next.Devices) == len(id.state.Devices) {
 		return &files.Error{Code: files.NotFound}
 	}
-	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Device == device })
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
+		return g.Device == device
+	})
 	return id.save(next)
 }
 
@@ -50,7 +54,9 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 	}
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	if !slices.ContainsFunc(id.state.Devices, func(d api.Device) bool { return d.ID == device }) {
+	if !slices.ContainsFunc(id.state.Devices, func(d api.Device) bool {
+		return d.ID == device
+	}) {
 		return api.Ticket{}, &files.Error{Code: files.Unauthorized}
 	}
 	a := Access{Paths: req.Paths, Rights: req.Rights}

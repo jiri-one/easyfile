@@ -24,7 +24,8 @@ func PartialName(p, part string) (string, error) {
 }
 
 func UploadName(p string, o files.PutOptions) (string, error) {
-	if o.Offset < 0 || (o.Size >= 0 && o.Offset > o.Size) || (o.Offset > 0 && o.Part == "") || (o.Mode != nil && *o.Mode > 0777) {
+	if o.Offset < 0 || (o.Size >= 0 && o.Offset > o.Size) ||
+		(o.Offset > 0 && o.Part == "") || (o.Mode != nil && *o.Mode > 0777) {
 		return "", &files.Error{Code: files.Invalid, Path: p}
 	}
 	if o.Part == "" {

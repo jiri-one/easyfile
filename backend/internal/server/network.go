@@ -46,7 +46,9 @@ func (s *Server) registerNetwork() error {
 		"POST /v1/connections/{id}/connect", "POST /v1/connections/{id}/disconnect", "GET /v1/ssh-hosts"} {
 		s.Mux.HandleFunc(route, s.connection)
 	}
-	for _, route := range []string{"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices", "DELETE /v1/devices/{id}"} {
+	for _, route := range []string{
+		"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices", "DELETE /v1/devices/{id}",
+	} {
 		s.Mux.HandleFunc(route, s.devices)
 	}
 	s.Mux.HandleFunc("POST /v1/tickets", s.tickets)
