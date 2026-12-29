@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -26,7 +27,10 @@ func TestSlowListingWhileMachineAnswers(t *testing.T) {
 	var checks atomic.Int32
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/stats" {
-			checks.Add(1)
+			if checks.Add(1) == 1 {
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			}
 			fmt.Fprint(w, "[]")
 			return
 		}
@@ -51,5 +55,59 @@ func TestSlowListingWhileMachineAnswers(t *testing.T) {
 	resp.Body.Close()
 	if checks.Load() < 2 {
 		t.Fatal("machine was never asked if it was still there")
+	}
+}
+
+func TestSearchKeepsCheckingUntilItEnds(t *testing.T) {
+	for _, end := range []string{"eof", "close", "cancel"} {
+		t.Run(end, func(t *testing.T) {
+			var checks atomic.Int32
+			finish := make(chan struct{})
+			c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/stats" {
+					checks.Add(1)
+					fmt.Fprint(w, "[]")
+					return
+				}
+				w.(http.Flusher).Flush()
+				select {
+				case <-finish:
+					fmt.Fprintln(w, `{"done":{}}`)
+				case <-r.Context().Done():
+				}
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, "POST", "https://"+c.address()+"/v1/search", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := c.waitForHeaders(req, 20*time.Millisecond)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			time.Sleep(120 * time.Millisecond)
+			if checks.Load() == 0 {
+				t.Fatal("no liveness checks during silent search")
+			}
+			switch end {
+			case "eof":
+				close(finish)
+				if _, err := io.ReadAll(resp.Body); err != nil {
+					t.Fatal(err)
+				}
+			case "close":
+				resp.Body.Close()
+			case "cancel":
+				cancel()
+			}
+			time.Sleep(30 * time.Millisecond)
+			last := checks.Load()
+			time.Sleep(80 * time.Millisecond)
+			if checks.Load() != last {
+				t.Fatal("liveness checks continued after search ended")
+			}
+		})
 	}
 }

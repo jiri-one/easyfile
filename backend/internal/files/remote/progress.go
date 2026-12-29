@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -68,10 +69,12 @@ func dial(ctx context.Context, network, address string) (net.Conn, error) {
 	return conn, nil
 }
 
-// A disk can take longer than the connection timeout to list or flush.
+// A disk can stay silent longer than the connection timeout.
 func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*http.Response, error) {
+	if deadline, ok := req.Context().Deadline(); ok && time.Until(deadline) <= interval {
+		return c.transport.RoundTrip(req)
+	}
 	ctx, cancel := context.WithCancel(req.Context())
-	defer cancel()
 	var conn atomic.Pointer[Conn]
 	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
 		if secure, ok := info.Conn.(*tls.Conn); ok {
@@ -85,19 +88,50 @@ func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*htt
 			probe, stop := context.WithTimeout(ctx, 5*time.Second)
 			_, err := c.Stats(probe, []string{})
 			stop()
-			if err != nil || ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return
 			}
-			if active := conn.Load(); active != nil {
+			wait := interval
+			if err != nil {
+				wait /= 5
+			} else if active := conn.Load(); active != nil {
 				active.progress()
 			}
+			pause := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
+				pause.Stop()
 				return
-			case <-time.After(interval):
+			case <-pause.C:
 			}
 		}
 	})
-	defer timer.Stop()
-	return c.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	stop := func() { timer.Stop(); cancel() }
+	resp, err := c.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	if err == nil && req.URL.Path == "/v1/search" {
+		// A search can return headers long before the first match.
+		detach := context.AfterFunc(req.Context(), stop)
+		resp.Body = &searchBody{resp.Body, func() { detach(); stop() }}
+	} else {
+		stop()
+	}
+	return resp, err
+}
+
+type searchBody struct {
+	io.ReadCloser
+	stop func()
+}
+
+func (b *searchBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.stop()
+	}
+	return n, err
+}
+
+func (b *searchBody) Close() error {
+	b.stop()
+	return b.ReadCloser.Close()
 }

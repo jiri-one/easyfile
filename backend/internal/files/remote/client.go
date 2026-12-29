@@ -81,13 +81,7 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+number(offset)+"-")
 	}
-	var resp *http.Response
-	switch endpoint {
-	case "list", "stats", "size", "space", "sync", "trash":
-		resp, err = c.waitForHeaders(req, Timeout/2)
-	default:
-		resp, err = c.transport.RoundTrip(req)
-	}
+	resp, err := c.waitForHeaders(req, Timeout/2)
 	if err != nil {
 		err = offline(ctx, err)
 		if c.observe != nil && ctx.Err() == nil {
