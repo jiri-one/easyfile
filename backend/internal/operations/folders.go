@@ -82,19 +82,21 @@ func (p *plan) parents(id string, group *sourceGroup, found []files.StatResult) 
 	var results []files.StatResult
 	switch place := group.place.(type) {
 	case *remote.Client:
-		var folders []*Folder
-		err := place.JSON(p.ctx, "POST", "stats", url.Values{"parents": {"1"}}, map[string][]string{"paths": selected}, &folders)
-		if err != nil {
-			return err
-		}
-		if len(folders) != len(parents) {
-			return invalid(parents[0])
-		}
-		for _, f := range folders {
-			if f == nil {
-				results = append(results, files.StatResult{Err: os.ErrNotExist})
-			} else {
-				results = append(results, files.StatResult{Details: files.Details{Device: f.Device, Inode: f.Inode}})
+		for batch := range files.StatBatches(selected) {
+			var folders []*Folder
+			err := place.JSON(p.ctx, "POST", "stats", url.Values{"parents": {"1"}}, map[string][]string{"paths": batch}, &folders)
+			if err != nil {
+				return err
+			}
+			if len(folders) != len(batch) {
+				return invalid(batch[0])
+			}
+			for _, f := range folders {
+				if f == nil {
+					results = append(results, files.StatResult{Err: os.ErrNotExist})
+				} else {
+					results = append(results, files.StatResult{Details: files.Details{Device: f.Device, Inode: f.Inode}})
+				}
 			}
 		}
 	case *local.FS:

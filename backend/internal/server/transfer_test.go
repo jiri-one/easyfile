@@ -275,6 +275,9 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 	a.Mux = http.NewServeMux()
 	var clients sync.Map
 	a.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/stats" && r.ContentLength > 32<<10 {
+			t.Errorf("oversized stats batch %d bytes, parents=%s", r.ContentLength, r.URL.Query().Get("parents"))
+		}
 		if r.URL.Path == "/v1/content" {
 			clients.Store(r.RemoteAddr, true)
 		}
@@ -284,7 +287,11 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 	to := connectPeer(t, pc, b, "nas", true)
 	spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{FS: to, Path: b.Dirs.Home}}
 	for i := range 48 {
-		name := fmt.Sprintf("%s/item%d", a.Dirs.Home, i)
+		dir := fmt.Sprintf("%s/%s%d", a.Dirs.Home, strings.Repeat("&", 175), i)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := fmt.Sprintf("%s/item%d", dir, i)
 		if err := os.WriteFile(name, []byte("data"), 0600); err != nil {
 			t.Fatal(err)
 		}
