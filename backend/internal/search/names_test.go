@@ -185,3 +185,23 @@ func TestSlowNetworkMount(t *testing.T) {
 		t.Fatalf("%+v %+v in %s", hits, done, elapsed)
 	}
 }
+
+func TestAsterisksMatchInOrderWithoutOverlap(t *testing.T) {
+	for _, test := range []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"*99*.dat", "file number 991.dat", true},
+		{"a*bc*d*e", "abccdde", true},
+		{"a*d*bc*e", "abccdde", false},
+		{"a*ab", "ab", false},
+		{"*cd*de", "abcde", false},
+		{"**", "abc", true},
+		{"a?*", "ař", true},
+		{"*.txt", "x.txt.bak", false},
+	} {
+		if namePattern(test.pattern)(test.name) != test.want {
+			t.Errorf("%q on %q, want %t", test.pattern, test.name, test.want)
+		}
+	}
+}

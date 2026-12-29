@@ -11,8 +11,10 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
+type pattern func(string) bool
+
 type names struct {
-	include, exclude []string
+	include, exclude []pattern
 	expression       *regexp.Regexp
 	matchCase        bool
 }
@@ -35,11 +37,7 @@ func parseNames(m api.TextMatch) (names, error) {
 		if !m.MatchCase {
 			pattern = fold(pattern)
 		}
-		if strings.ContainsAny(pattern, "*?") {
-			pattern = strings.ReplaceAll(pattern, "\\", "\\\\")
-			pattern = strings.ReplaceAll(pattern, "[", "\\[")
-		}
-		*group = append(*group, pattern)
+		*group = append(*group, namePattern(pattern))
 		word.Reset()
 	}
 	quoted := false
@@ -94,13 +92,41 @@ func (n *names) check(name string) (match, excluded bool) {
 	return len(n.include) == 0 || anyPattern(n.include, name), false
 }
 
-func anyPattern(patterns []string, name string) bool {
-	for _, p := range patterns {
-		if !strings.ContainsAny(p, "*?") {
-			if strings.Contains(name, p) {
-				return true
+func namePattern(p string) pattern {
+	if strings.ContainsRune(p, '?') {
+		p = strings.ReplaceAll(p, "\\", "\\\\")
+		p = strings.ReplaceAll(p, "[", "\\[")
+		return func(name string) bool {
+			match, _ := path.Match(p, name)
+			return match
+		}
+	}
+	parts := strings.Split(p, "*")
+	if len(parts) == 1 {
+		return func(name string) bool { return strings.Contains(name, p) }
+	}
+	return func(name string) bool {
+		name, ok := strings.CutPrefix(name, parts[0])
+		if !ok {
+			return false
+		}
+		name, ok = strings.CutSuffix(name, parts[len(parts)-1])
+		if !ok {
+			return false
+		}
+		for _, part := range parts[1 : len(parts)-1] {
+			_, name, ok = strings.Cut(name, part)
+			if !ok {
+				return false
 			}
-		} else if ok, _ := path.Match(p, name); ok {
+		}
+		return true
+	}
+}
+
+func anyPattern(patterns []pattern, name string) bool {
+	for _, match := range patterns {
+		if match(name) {
 			return true
 		}
 	}
