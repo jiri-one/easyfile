@@ -59,7 +59,7 @@ type PutOptions struct {
 }
 
 // FS takes absolute paths with "/" separators and returns errors that carry a
-// Code. No method follows a link in the last element of its path, except Open.
+// Code. Only List and Open follow a link in the last element of their path.
 type FS interface {
 	List(ctx context.Context, dir string) ([]Entry, error)
 	Stat(ctx context.Context, path string) (Details, error)
