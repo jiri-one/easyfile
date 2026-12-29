@@ -35,7 +35,6 @@ func (r *testRun) RememberNames(map[string]string) error            { return nil
 func (r *testRun) Grow(int64, int64)                                {}
 func (r *testRun) Check() error                                     { return nil }
 func (r *testRun) Advance(string, int64, int64)                     {}
-func (r *testRun) Stored()                                          {}
 func (r *testRun) Problem(_ Failure, err error)                     { r.errors = append(r.errors, err) }
 func (r *testRun) Wait(err error, d time.Duration) error            { return err }
 

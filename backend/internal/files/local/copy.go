@@ -46,7 +46,7 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 		if !os.SameFile(info, now) || now.Size() != e.Size || now.ModTime().UnixNano() != e.Modified {
 			return changed(src)
 		}
-		if options.Offset != 0 || st.Ctim != now.Sys().(*syscall.Stat_t).Ctim {
+		if st.Ctim != now.Sys().(*syscall.Stat_t).Ctim {
 			if err := compareContents(ctx, in, out, e.Size); err != nil {
 				return err
 			}

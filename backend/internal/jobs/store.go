@@ -92,20 +92,16 @@ func (m *Manager) End(owner string) {
 	}
 }
 
-func (t *task) clearRestarts() {
-	if t.Restarts != 0 || t.manager.ctx.Err() != nil && len(t.Parts) > 0 {
-		t.Restarts = 0
-		if err := t.save(); err != nil {
-			slog.Warn("Could not clear the job restart counter")
-		}
-	}
-}
-
 func (t *task) restart() error {
 	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) {
 		return errors.New("interrupted by restart")
 	}
-	if t.Remote == nil && t.Job.State == api.Paused {
+	t.Job.Flushing = false
+	if t.Stopped {
+		t.Stopped = false
+		return t.save()
+	}
+	if t.Remote != nil || t.Job.State == api.Waiting || t.Job.State == api.Paused {
 		return nil
 	}
 	t.Restarts++
@@ -165,7 +161,9 @@ func (m *Manager) prune() {
 	slices.SortFunc(done, func(a, b *task) int { return cmp.Compare(b.Job.Finished, a.Job.Finished) })
 	for i, t := range done {
 		if i >= 100 || t.Job.Finished < cutoff {
-			m.forget(t)
+			if m.forget(t) == nil && t.Job.State != api.Done {
+				go m.cleanParts(t.record)
+			}
 		}
 	}
 }

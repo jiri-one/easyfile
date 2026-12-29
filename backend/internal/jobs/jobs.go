@@ -31,25 +31,26 @@ type Manager struct {
 }
 
 type record struct {
-	Parts      map[string]string            `json:",omitempty"`
-	ArchiveTag string                       `json:",omitempty"`
-	Folders    map[string]operations.Folder `json:",omitempty"`
-	Restarts   int                          `json:",omitempty"`
-	Reached    map[string]int64             `json:",omitempty"`
-	Request    string                       `json:",omitempty"`
-	Remote     *mirror                      `json:",omitempty"`
-	Job        api.Job
-	Spec       api.JobSpec
-	Owner      string
-	Answer     api.Answer
-	Names      map[string]string              `json:",omitempty"`
-	Approved   map[string]operations.Approval `json:",omitempty"`
-	Planned    bool                           `json:",omitempty"`
-	Failed     []operations.Failure
-	Overflow   failureLog `json:",omitzero"`
-	RetryLog   failureLog `json:",omitzero"`
-	Retry      []operations.Failure
-	Undo       *operations.Undo
+	RetryFolders bool                         `json:",omitempty"`
+	Confirmed    operations.Checkpoint        `json:",omitzero"`
+	ArchiveTag   string                       `json:",omitempty"`
+	Folders      map[string]operations.Folder `json:",omitempty"`
+	Stopped      bool                         `json:",omitempty"`
+	Restarts     int                          `json:",omitempty"`
+	Request      string                       `json:",omitempty"`
+	Remote       *mirror                      `json:",omitempty"`
+	Job          api.Job
+	Spec         api.JobSpec
+	Owner        string
+	Answer       api.Answer
+	Names        map[string]string              `json:",omitempty"`
+	Approved     map[string]operations.Approval `json:",omitempty"`
+	Planned      bool                           `json:",omitempty"`
+	Failed       []operations.Failure
+	Overflow     failureLog `json:",omitzero"`
+	RetryLog     failureLog `json:",omitzero"`
+	Retry        []operations.Failure
+	Undo         *operations.Undo
 }
 
 type task struct {
@@ -165,17 +166,39 @@ func (t *task) run(input record) {
 	} else if input.Undo != nil {
 		err = operations.Reverse(t.ctx, m.resolver, *input.Undo, t)
 	} else {
-		var retry operations.RetrySet
-		retry, err = m.retrySet(input)
-		options := operations.Options{
-			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
-			Answer: input.Answer, Approved: input.Approved, Names: input.Names, TrackPart: t.trackPart,
+		for {
+			var retry operations.RetrySet
+			retry, err = m.retrySet(input)
+			options := operations.Options{
+				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
+				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing,
+			}
+			if err == nil {
+				undo, err = t.execute(input.Spec, options)
+			}
+			if !errors.Is(err, files.ErrDiskChanged) || t.ctx.Err() != nil {
+				break
+			}
+			m.mu.Lock()
+			t.Job.Flushing = false
+			t.Job.State = api.Scanning
+			t.Job.Errors = []api.Error{}
+			t.Job.ErrorCount = 0
+			m.discardFailures(t.Job.ID, t.Overflow)
+			t.Overflow = failureLog{}
+			t.Failed = nil
+			input = t.record
+			t.emit()
+			m.mu.Unlock()
 		}
-		if err == nil {
-			undo, err = t.execute(input.Spec, options)
-		}
-		if len(input.Parts) > 0 && t.ctx.Err() != nil && m.ctx.Err() == nil {
-			t.dropPreviousParts(input)
+	}
+	if m.ctx.Err() == nil && (t.ctx.Err() != nil || err == nil && input.Planned) {
+		m.mu.Lock()
+		snapshot := t.record
+		active := m.jobs[t.Job.ID] == t
+		m.mu.Unlock()
+		if active {
+			m.cleanParts(snapshot)
 		}
 	}
 	m.mu.Lock()
@@ -184,7 +207,7 @@ func (t *task) run(input record) {
 	if m.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
 		return
 	}
-	t.Parts, t.Reached = nil, nil
+	t.Job.Flushing = false
 	t.ArchiveTag = input.ArchiveTag
 	switch {
 	case t.ctx.Err() != nil:
@@ -194,6 +217,7 @@ func (t *task) run(input record) {
 		t.addError(api.Location{}, err)
 	default:
 		t.Job.State = api.Done
+		t.Confirmed = operations.Checkpoint{}
 		t.Approved = nil
 		t.rememberUndo(undo)
 	}
@@ -205,6 +229,7 @@ func (t *task) finish() {
 	t.Restarts = 0
 	t.Job.Finished = time.Now().UnixNano()
 	t.Job.Speed = 0
+	t.Job.Flushing = false
 	t.Job.Current = ""
 	t.Job.Conflicts = []api.Conflict{}
 	t.Job.ConflictCount = 0
@@ -288,7 +313,9 @@ func (m *Manager) Close() {
 	m.cancel()
 	for _, t := range m.jobs {
 		if t.ctx != nil && t.Job.Finished == 0 {
-			t.clearRestarts()
+			t.Stopped = true
+			t.Restarts = 0
+			t.save()
 		}
 	}
 }
@@ -304,11 +331,17 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 		}
 		return m.forward(t, d, finished, action, answer, spec)
 	}
-	defer m.mu.Unlock()
 	if t == nil {
+		m.mu.Unlock()
 		return notFound
 	}
-	return m.apply(t, action, answer)
+	err := m.apply(t, action, answer)
+	snapshot := t.record
+	m.mu.Unlock()
+	if err == nil && action == "forget" && snapshot.Job.State != api.Done {
+		m.cleanParts(snapshot)
+	}
+	return err
 }
 
 func (t *task) persist(next record) error {
@@ -330,6 +363,7 @@ func (t *task) retry(next record) error {
 		return invalid
 	}
 	next.Restarts = 0
+	next.RetryFolders = true
 	next.Job.Started = time.Now().UnixNano()
 	next.Job.Finished = 0
 	next.Job.Files = api.Progress{}
@@ -345,6 +379,8 @@ func (t *task) retry(next record) error {
 	next.Failed, next.Overflow = nil, failureLog{}
 	if done || !next.Planned {
 		next.Planned = false
+		next.Confirmed = operations.Checkpoint{}
+		next.Folders = nil
 		next.Approved = nil
 		next.Answer = api.Answer{}
 	}

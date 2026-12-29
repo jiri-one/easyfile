@@ -1,10 +1,12 @@
 package operations
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
@@ -12,13 +14,14 @@ import (
 )
 
 type Folder struct {
-	Device uint64 `json:"device"`
-	Inode  uint64 `json:"inode"`
+	Mount string `json:"mount,omitempty"`
+	Type  string `json:"type,omitempty"`
+	Inode uint64 `json:"inode"`
 }
 
 func (p *plan) rememberFolder(key, name string, info files.Details, err error) error {
-	folder := Folder{Device: info.Device, Inode: info.Inode}
-	if old, ok := p.options.Folders[key]; ok && (files.CodeOf(err) == files.NotFound || err == nil && folder != old) {
+	folder := Folder{Mount: info.Mount, Type: info.FSType, Inode: info.Inode}
+	if old, ok := p.options.Folders[key]; ok && (files.CodeOf(err) == files.NotFound || err == nil && (old.Mount != "" && (old.Mount != folder.Mount || old.Type != folder.Type) || !p.options.RetryFolders && old.Inode != folder.Inode)) {
 		return &files.Error{Code: files.Offline, Path: name, Err: errors.New("waiting for the original disk or folder")}
 	}
 	if err != nil {
@@ -33,8 +36,8 @@ func (p *plan) rememberFolder(key, name string, info files.Details, err error) e
 
 func (p *plan) destination(name string, info files.Details, err error) error {
 	if err == nil && info.Entry.Kind == files.Link && info.Entry.TargetKind == files.Dir {
-		if _, ok := p.dest.(*local.FS); ok {
-			info, err = DirectoryID(name)
+		if disk, ok := p.dest.(*local.FS); ok {
+			info, err = DirectoryID(p.ctx, disk, name)
 		}
 	}
 	if err := p.rememberFolder(name, name, info, err); err != nil {
@@ -49,12 +52,19 @@ func (p *plan) destination(name string, info files.Details, err error) error {
 	return nil
 }
 
-func DirectoryID(name string) (files.Details, error) {
+func DirectoryID(ctx context.Context, disk *local.FS, name string) (files.Details, error) {
 	var d files.Details
 	raw := local.Decode(name)
 	info, err := os.Stat(raw)
 	if err == nil {
 		local.Identify(&d, info, nil, raw)
+		if disk != nil {
+			resolved, e := filepath.EvalSymlinks(raw)
+			if e != nil {
+				return d, files.Wrap(name, e)
+			}
+			err = disk.FolderMount(ctx, local.Encode(resolved), &d)
+		}
 	}
 	return d, files.Wrap(name, err)
 }
@@ -95,13 +105,14 @@ func (p *plan) parents(id string, group *sourceGroup, found []files.StatResult) 
 				if f == nil {
 					results = append(results, files.StatResult{Err: os.ErrNotExist})
 				} else {
-					results = append(results, files.StatResult{Details: files.Details{Device: f.Device, Inode: f.Inode}})
+					results = append(results, files.StatResult{Details: files.Details{Mount: f.Mount, FSType: f.Type, Inode: f.Inode}})
 				}
 			}
 		}
 	case *local.FS:
+		ctx := place.WithMountTable(p.ctx)
 		for _, name := range parents {
-			d, err := DirectoryID(name)
+			d, err := DirectoryID(ctx, place, name)
 			results = append(results, files.StatResult{Details: d, Err: err})
 		}
 	default:

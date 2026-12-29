@@ -362,9 +362,6 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			}
 			return
 		}
-		if err == nil && d.ID != "" {
-			t.clearRestarts()
-		}
 		t.emit()
 		m.mu.Unlock()
 		interval := time.Second / 4

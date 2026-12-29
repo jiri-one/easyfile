@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 )
 
 type plan struct {
+	progress  *progress
 	ctx       context.Context
 	control   Control
 	spec      api.JobSpec
@@ -33,6 +35,7 @@ type plan struct {
 	disks     map[uint64]string
 	opened    []files.Disk
 	syncEach  bool
+	lowSpace  bool
 	compare   []byte
 }
 
@@ -338,6 +341,7 @@ func sameEntry(a, b files.Entry) bool {
 
 func (p *plan) decide(answer api.Answer) error {
 	var needed int64
+	var staged []int64
 	var chosen map[string]string
 	for _, item := range p.items {
 		if item.parent != nil {
@@ -351,7 +355,7 @@ func (p *plan) decide(answer api.Answer) error {
 		if item.resumed {
 			continue
 		}
-		if item.existing != nil && !item.skip {
+		if item.existing != nil && !item.skip && !item.replace {
 			old := item.existing.Entry
 			rel := item.relative()
 			choice := p.conflicts.Targets[rel].choice(answer, rel)
@@ -388,12 +392,18 @@ func (p *plan) decide(answer api.Answer) error {
 		}
 		n := item.size()
 		if n >= 1<<20 && (p.options.Resume || len(p.options.Retry) > 0) && p.spec.Kind != api.Unpack {
+			// Truncating an unconfirmed tail frees its space before rewriting it.
 			var offset int64
 			err := retry(p.control, func() error { var err error; offset, err = p.partial(item, p.partID(item)); return err })
 			if err != nil {
 				return err
 			}
 			n -= offset
+		}
+		if item.repair && item.existing.Entry.Size > 0 {
+			reclaim := min(n, item.existing.Entry.Size)
+			n -= reclaim
+			staged = append(staged, reclaim)
 		}
 		if n > 0 && needed > int64(^uint64(0)>>1)-n {
 			return invalid(item.source().Path)
@@ -405,7 +415,21 @@ func (p *plan) decide(answer api.Answer) error {
 			return err
 		}
 	}
-	return p.space(needed)
+	// A replacement occupies space beside its old version until the rename.
+	base := needed
+	slices.Sort(staged)
+	for _, n := range staged[max(0, len(staged)-max(1, p.workers)):] {
+		if n > int64(^uint64(0)>>1)-needed {
+			return invalid(p.spec.Dest.Path)
+		}
+		needed += n
+	}
+	err := p.space(needed)
+	if files.CodeOf(err) == files.NoSpace && base < needed && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move) && p.spec.Dest.FS != api.PeerFS {
+		p.lowSpace = true
+		return p.space(base)
+	}
+	return err
 }
 
 func (p *plan) space(needed int64) error {

@@ -1,7 +1,6 @@
 package jobs
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"maps"
@@ -43,6 +42,10 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 	}
 	next := t.record
 	next.Folders = conflicts.Folders
+	next.RetryFolders = false
+	if conflicts.Confirmed != nil {
+		next.Confirmed = *conflicts.Confirmed
+	}
 	next.Job.Files = api.Progress{Total: count}
 	next.Job.Bytes = api.Progress{Total: bytes}
 	if next.Answer.Conflicts == "" && next.ArchiveTag == "" {
@@ -113,66 +116,42 @@ func (t *task) Advance(name string, count, bytes int64) {
 	t.emit()
 }
 
-func (t *task) trackPart(name, part string, offset int64) {
+func (t *task) confirm(point operations.Checkpoint) error {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
-	if t.ctx.Err() != nil {
-		return
+	if err := t.ctx.Err(); err != nil {
+		return err
 	}
-	if old := t.Parts[name]; old != part {
-		delete(t.Reached, old)
+	prev := t.Confirmed
+	if point.Next == "" && !point.Complete && len(point.Parts) == 1 && len(prev.Parts) > 0 {
+		// FTP and SFTP report individual acknowledged offsets.
+		parts := maps.Clone(prev.Parts)
+		maps.Copy(parts, point.Parts)
+		point.Parts = parts
 	}
-	t.Parts = maps.Clone(t.Parts)
-	if part == "" {
-		delete(t.Parts, name)
-		return
+	if prev.Next == point.Next && prev.Complete == point.Complete && prev.Count == point.Count && maps.Equal(prev.Parts, point.Parts) {
+		return nil
 	}
-	if t.Parts == nil {
-		t.Parts = make(map[string]string)
+	next := t.record
+	if point.Count > prev.Count || point.Complete && !prev.Complete {
+		next.Restarts = 0
 	}
-	t.Parts[name] = part
-	// Only the target can confirm what survived an interruption.
-	if offset > t.Reached[part] {
-		if t.Reached == nil {
-			t.Reached = make(map[string]int64)
-		}
-		t.Reached[part] = offset
-		t.Restarts = 0
-		if err := t.save(); err != nil {
-			slog.Warn("Could not save confirmed file progress")
+	for part, n := range point.Parts {
+		if n > prev.Parts[part] {
+			next.Restarts = 0
 		}
 	}
+	next.Confirmed = point
+	return t.persist(next)
 }
 
-// Cancellation can precede a fresh scan when the source has gone offline.
-func (t *task) dropPreviousParts(input record) {
-	if d := input.Spec.Dest; d == nil || d.FS != "" && d.FS != api.Local {
-		return
-	}
-	ctx, cancel := context.WithTimeout(t.manager.ctx, 2*time.Second)
-	defer cancel()
-	dest := *input.Spec.Dest
-	d, err := operations.DirectoryID(dest.Path)
-	if err != nil || input.Folders[dest.Path] != (operations.Folder{Device: d.Device, Inode: d.Inode}) {
-		return
-	}
-	fs, err := t.manager.resolver.Resolve(ctx, dest)
-	if err != nil {
-		return
-	}
-	for name, part := range input.Parts {
-		if ctx.Err() != nil {
-			return
-		}
-		fs.DropPartial(ctx, name, part)
-	}
-}
-
-func (t *task) Stored() {
+func (t *task) flushing(active bool) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
 	if t.ctx.Err() == nil {
-		t.clearRestarts()
+		t.Job.Flushing = active
+		t.Job.Speed = 0
+		t.emit()
 	}
 }
 
@@ -222,6 +201,9 @@ func (t *task) Wait(err error, delay time.Duration) error {
 		reason := problem(api.Location{}, err)
 		t.waiting = &reason
 		t.Job.State = api.Waiting
+		if err := t.save(); err != nil {
+			slog.Warn("Could not save waiting job")
+		}
 		t.Job.Speed = 0
 		t.emit()
 	}

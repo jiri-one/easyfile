@@ -136,6 +136,12 @@ func (d *awaySource) Open(context.Context, string, int64) (io.ReadCloser, error)
 }
 
 func TestCancelAfterRestartWithSourceOffline(t *testing.T) {
+	for _, how := range []string{"stop", "crash"} {
+		t.Run(how, func(t *testing.T) { cancelWithSourceOffline(t, how == "crash") })
+	}
+}
+
+func cancelWithSourceOffline(t *testing.T, crash bool) {
 	state, to := t.TempDir(), t.TempDir()
 	d := &awaySource{FS: &local.FS{}, source: t.TempDir() + "/large"}
 	check(t, os.WriteFile(d.source, make([]byte, 1<<20), 0600))
@@ -144,7 +150,11 @@ func TestCancelAfterRestartWithSourceOffline(t *testing.T) {
 	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Dest: &api.Location{Path: to}, Sources: []api.Location{{FS: "nas", Path: d.source}}})
 	check(t, err)
 	wait(t, m, j.ID, api.Waiting)
-	m.Close()
+	if crash {
+		m.cancel()
+	} else {
+		m.Close()
+	}
 	list, err := os.ReadDir(to)
 	if err != nil || len(list) != 1 || !strings.HasSuffix(list[0].Name(), ".part") {
 		t.Fatal(list, err)

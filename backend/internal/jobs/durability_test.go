@@ -1,0 +1,158 @@
+package jobs
+
+import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+type testDisk struct {
+	*local.FS
+	flush func() error
+	deny  atomic.Bool
+}
+
+func (d *testDisk) Resolve(_ context.Context, loc api.Location) (files.FS, error) {
+	if loc.FS == "usb" {
+		return d, nil
+	}
+	return d.FS, nil
+}
+func (d *testDisk) OpenDisk(context.Context, string) (files.Disk, error) { return d, nil }
+func (d *testDisk) Flush(context.Context) error                          { return d.flush() }
+func (d *testDisk) Close() error                                         { return nil }
+func (d *testDisk) Put(ctx context.Context, name string, r io.Reader, options files.PutOptions) error {
+	if d.deny.Load() && filepath.Base(name) == "b" {
+		return &files.Error{Code: files.Denied}
+	}
+	return d.FS.Put(ctx, name, r, options)
+}
+
+func TestRecoverAfterFlushFailure(t *testing.T) {
+	for _, failure := range []error{syscall.EIO, files.ErrDiskChanged} {
+		t.Run(failure.Error(), func(t *testing.T) {
+			from, to := t.TempDir()+"/sample", t.TempDir()
+			const data = "original data"
+			check(t, os.WriteFile(from, []byte(data), 0600))
+			name := to + "/sample"
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once atomic.Bool
+			disk := &testDisk{FS: &local.FS{}, flush: func() error {
+				if once.Swap(true) {
+					return nil
+				}
+				close(entered)
+				<-release
+				return failure
+			}}
+			m, err := New(t.TempDir(), disk, nil)
+			check(t, err)
+			defer m.Close()
+			job, err := m.Start("", api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: from}}, Dest: &api.Location{FS: "usb", Path: to}})
+			check(t, err)
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatal("flush never started")
+			}
+			now, err := m.Get("", job.ID)
+			check(t, err)
+			if !now.Flushing || now.Files.Done != now.Files.Total {
+				t.Error(now)
+			}
+			info, err := os.Stat(name)
+			check(t, err)
+			check(t, os.WriteFile(name, make([]byte, len(data)), 0600))
+			check(t, os.Chtimes(name, info.ModTime(), info.ModTime()))
+			close(release)
+			if failure != files.ErrDiskChanged {
+				first := wait(t, m, job.ID, api.Failed)
+				if first.Flushing {
+					t.Fatal(first)
+				}
+				_, err = os.Stat(from)
+				check(t, err)
+				check(t, m.Action("", job.ID, "retry", api.Answer{}))
+			}
+			done := wait(t, m, job.ID, api.Done)
+			got, err := os.ReadFile(name)
+			if err != nil || string(got) != data || done.ErrorCount != 0 || done.Flushing {
+				t.Fatal(done, string(got), err)
+			}
+			if _, err := os.Stat(from); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRetryAfterRecreatingDestination(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()+"/out"
+	check(t, os.Mkdir(dst, 0700))
+	spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{FS: "usb", Path: dst}}
+	for _, name := range []string{"a", "b"} {
+		check(t, os.WriteFile(src+"/"+name, []byte(name), 0600))
+		spec.Sources = append(spec.Sources, api.Location{Path: src + "/" + name})
+	}
+	disk := &testDisk{FS: &local.FS{}, flush: func() error { return nil }}
+	disk.deny.Store(true)
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	j, err := m.Start("", spec)
+	check(t, err)
+	if done := wait(t, m, j.ID, api.Done); done.ErrorCount != 1 {
+		t.Fatal(done)
+	}
+	check(t, os.Rename(dst, dst+".old"))
+	check(t, os.Mkdir(dst, 0700))
+	disk.deny.Store(false)
+	check(t, m.Action("", j.ID, "retry", api.Answer{}))
+	if done := wait(t, m, j.ID, api.Done); done.ErrorCount != 0 {
+		t.Fatal(done)
+	}
+	got, err := os.ReadFile(dst + "/b")
+	if err != nil || string(got) != "b" {
+		t.Fatal(string(got), err)
+	}
+}
+
+func TestForgetAfterFullDisk(t *testing.T) {
+	to, from := t.TempDir(), t.TempDir()+"/large"
+	check(t, os.WriteFile(from, make([]byte, 1<<20), 0600))
+	disk := &fullTarget{FS: &local.FS{}}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{FS: "usb", Path: to}})
+	check(t, err)
+	wait(t, m, j.ID, api.Failed)
+	other := ".large." + strings.Repeat("a", 32) + ".part"
+	check(t, os.WriteFile(to+"/"+other, nil, 0600))
+	check(t, m.Action("", j.ID, "forget", api.Answer{}))
+	entries, err := os.ReadDir(to)
+	if err != nil || len(entries) != 1 || entries[0].Name() != other {
+		t.Fatal(entries, err)
+	}
+}
+
+type fullTarget struct{ files.FS }
+
+func (d *fullTarget) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+func (d *fullTarget) Put(_ context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	// A concurrent writer stopped by ENOSPC has to leave its part for Retry.
+	if err := os.WriteFile(filepath.Dir(name)+"/.left."+opts.Part+".part", []byte("partial"), 0600); err != nil {
+		return err
+	}
+	return &files.Error{Code: files.NoSpace, Path: name}
+}

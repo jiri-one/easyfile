@@ -61,6 +61,17 @@ func (f *ticketFS) probe(p, name string) (any, error) {
 
 func sourceParents(place files.FS, paths []string) ([]*operations.Folder, error) {
 	ids := make([]*operations.Folder, len(paths))
+	var disk *local.FS
+	switch f := place.(type) {
+	case *local.FS:
+		disk = f
+	case *ticketFS:
+		disk = f.disk
+	}
+	ctx := context.Background()
+	if disk != nil {
+		ctx = disk.WithMountTable(ctx)
+	}
 	for i, p := range paths {
 		if !local.ValidPath(p) {
 			return nil, invalid
@@ -75,14 +86,14 @@ func sourceParents(place files.FS, paths []string) ([]*operations.Folder, error)
 		default:
 			return nil, invalid
 		}
-		d, err := operations.DirectoryID(path.Dir(p))
+		d, err := operations.DirectoryID(ctx, disk, path.Dir(p))
 		if files.CodeOf(err) == files.NotFound {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		ids[i] = &operations.Folder{Device: d.Device, Inode: d.Inode}
+		ids[i] = &operations.Folder{Mount: d.Mount, Type: d.FSType, Inode: d.Inode}
 	}
 	return ids, nil
 }

@@ -34,6 +34,8 @@ type extraction struct {
 func canUnpack(name string) bool { return isZip(name) || tarball(name) != nil }
 
 func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	source := spec.Sources[0]
 	input, err := resolver.Resolve(ctx, source)
 	if err != nil {
@@ -72,6 +74,9 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	if err := archive.walk(true, x.inspect); err != nil {
 		return err
 	}
+	if err := x.restoreCheckpoint(); err != nil {
+		return err
+	}
 	answer, err := control.Plan(int64(len(x.items)), x.bytes, x.conflicts)
 	if err != nil {
 		return err
@@ -90,6 +95,8 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	if !sameEntry(info.Entry, now.Entry) || info.Inode != now.Inode {
 		return changed(source.Path)
 	}
+	stop := x.watch(cancel)
+	defer stop()
 	for _, task := range x.items {
 		if err := control.Check(); err != nil {
 			return err
@@ -98,6 +105,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			task.skip = true
 		}
 		if task.skip {
+			x.ready(task)
 			control.Advance(task.target(), 1, task.size())
 			continue
 		}
@@ -107,12 +115,13 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 		if err := x.atParent(task, x.directory); err != nil {
 			x.problem(task, err, true)
 			task.skip = true
-		} else if task.existing == nil {
-			control.Stored()
 		}
 		control.Advance(task.target(), 1, 0)
 	}
 	if err := archive.walk(false, x.extract); err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
 		return err
 	}
 	for i := len(x.items) - 1; i >= 0; i-- {
@@ -125,7 +134,11 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			x.problem(task, err, false)
 		}
 	}
-	return x.flush()
+	stop()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	return x.finishWrites()
 }
 
 func archivePath(name string) string {
@@ -268,7 +281,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 	} else {
 		task.complete = true
 		x.control.Advance(task.target(), 1, 0)
-		x.control.Stored()
+		x.ready(task)
 	}
 	return nil
 }

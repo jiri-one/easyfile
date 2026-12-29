@@ -3,6 +3,8 @@ package operations
 import (
 	"bytes"
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -63,6 +65,9 @@ func (p *walk) readFolders(ctx context.Context, group []folderScan) {
 					f.err = local.CheckTree(t.source().Path, f.entries)
 				}
 			}
+			if f.err == nil {
+				slices.SortFunc(f.entries, func(a, b files.Entry) int { return strings.Compare(a.Name, b.Name) })
+			}
 			if f.err == nil && t.entry.Mode == 0 && t.entry.Modified == 0 {
 				if d, err := t.place().Stat(p.ctx, t.source().Path); err == nil && d.Entry.Kind == files.Dir {
 					t.entry.Mode, t.entry.Modified = d.Entry.Mode, d.Entry.Modified
@@ -116,7 +121,7 @@ func (p *plan) folders(tasks []*item, action string, done func(*item, *remote.Ba
 }
 
 func (p *plan) smallPeer(t *item) *remote.Client {
-	if p.spec.Kind != api.Copy || t.parent == nil || t.entry.Kind != files.File || t.size() < 0 || t.size() > remote.SmallFile {
+	if p.lowSpace || p.spec.Kind != api.Copy || t.parent == nil || t.entry.Kind != files.File || t.size() < 0 || t.size() > remote.SmallFile {
 		return nil
 	}
 	if _, localTarget := p.dest.(*local.FS); localTarget {

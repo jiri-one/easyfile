@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
 
@@ -24,6 +23,8 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	if err != nil {
 		return err
 	}
+	stop := p.watch(cancel)
+	defer stop()
 	if err := p.work(cancel, false); err != nil {
 		return err
 	}
@@ -31,7 +32,8 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	if err := context.Cause(p.ctx); err != nil {
 		return err
 	}
-	if err := p.flush(); err != nil {
+	stop()
+	if err := p.finishWrites(); err != nil {
 		return err
 	}
 	if p.spec.Kind == api.Move {
@@ -82,8 +84,10 @@ func (p *plan) work(cancel context.CancelCauseFunc, remove bool) error {
 					}
 					t.complete = err == nil
 					if err == nil {
-						p.control.Stored()
-					} else if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
+						if !remove {
+							p.ready(t)
+						}
+					} else if errors.Is(err, files.ErrDiskChanged) || files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 						cancel(err)
 						return
 					} else if p.ctx.Err() == nil {
@@ -245,9 +249,6 @@ func (p *plan) prepare(t *item, cancel context.CancelCauseFunc, result *remote.B
 		t.skip = true
 		return
 	}
-	if t.renamed || t.existing == nil {
-		p.control.Stored()
-	}
 	if t.renamed {
 		t.complete = true
 	}
@@ -274,11 +275,13 @@ func (p *plan) schedule(pending chan<- []*item, cancel context.CancelCauseFunc) 
 		}
 		if current.skip || current.parent != nil && current.parent.skip {
 			current.skip = true
+			p.ready(current)
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.resumed || current.renamed {
 			current.complete = true
+			p.ready(current)
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
@@ -419,7 +422,7 @@ func (p *plan) unchanged(task *item) error {
 	}
 	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
 		v := task.stamps()
-		if v.source != "" && v.source != info.Identity() && !(strings.HasSuffix(v.source, "-") && strings.HasPrefix(info.ETag, v.source)) {
+		if v.source != "" && !info.MatchesIdentity(v.source) {
 			return changed(task.source().Path)
 		}
 		v.source = info.Identity()
@@ -517,10 +520,11 @@ func (p *plan) originals(pending chan<- []*item) {
 }
 
 func (p *plan) remove(task *item) error {
-	return retry(p.control, func() error { return p.removeOriginal(task) })
+	sent := false
+	return retry(p.control, func() error { return p.removeOriginal(task, &sent) })
 }
 
-func (p *plan) removeOriginal(task *item) error {
+func (p *plan) removeOriginal(task *item, sent *bool) error {
 	if p.dest != nil {
 		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
@@ -529,17 +533,25 @@ func (p *plan) removeOriginal(task *item) error {
 		e := info.Entry
 		if e.Kind != task.entry.Kind || e.Kind == files.File && e.Size != task.size() ||
 			e.Kind == files.Link && e.Target != task.entry.Target ||
-			task.resumed && info.Identity() != task.existing.Identity() ||
+			task.resumed && !info.MatchesIdentity(task.existing.Identity()) ||
 			task.versions != nil && task.versions.output != "" && task.versions.output != info.ETag {
 			return changed(task.target())
 		}
 	}
 	if task.entry.Kind != files.Dir {
 		if err := p.unchanged(task); err != nil {
+			if *sent && files.CodeOf(err) == files.NotFound {
+				return nil
+			}
 			return err
 		}
 	}
-	return task.place().Remove(p.ctx, task.source().Path)
+	err := task.place().Remove(p.ctx, task.source().Path)
+	if *sent && files.CodeOf(err) == files.NotFound {
+		return nil
+	}
+	*sent = true
+	return err
 }
 
 func (p *plan) removeDirectory(t *item) {
@@ -584,7 +596,7 @@ func (p *plan) undo() Undo {
 			task.covered = true
 			continue
 		}
-		if task.replace && p.spec.Kind == api.Copy {
+		if task.replace && !task.repair && p.spec.Kind == api.Copy {
 			return Undo{}
 		}
 		if task.skip || !task.complete || task.incomplete {
@@ -641,7 +653,7 @@ func (p *plan) openDisks() error {
 	}
 	switch p.dest.(type) {
 	case *local.FS, *remote.Client:
-		p.syncEach = len(p.items) <= 16 && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move)
+		p.syncEach = !p.lowSpace && len(p.items) <= 16 && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move)
 	}
 	required := false
 	for _, t := range p.items {

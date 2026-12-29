@@ -57,6 +57,11 @@ func (p *plan) writeLink(task *item) error {
 	return nil
 }
 
+func jobMark(id string) string {
+	hash := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(hash[:8])
+}
+
 func (p *plan) partID(task *item) string {
 	source := task.source()
 	id := orLocal(source.FS)
@@ -66,7 +71,7 @@ func (p *plan) partID(task *item) string {
 	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d:%d",
 		p.options.JobID, id, source.Path, task.entry.Size, task.entry.Modified)
 	hash := sha256.Sum256([]byte(key))
-	return fmt.Sprintf("%x", hash[:16])
+	return jobMark(p.options.JobID) + hex.EncodeToString(hash[:8])
 }
 
 func (p *plan) stage(target string) string {
@@ -74,7 +79,7 @@ func (p *plan) stage(target string) string {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(p.options.JobID + "\x00" + target))
-	return hex.EncodeToString(sum[:16])
+	return jobMark(p.options.JobID) + hex.EncodeToString(sum[:8])
 }
 
 func perFileSync(dest files.FS, required bool) bool {
@@ -115,18 +120,25 @@ func (p *plan) putOptions(task *item) files.PutOptions {
 }
 
 func (p *plan) copyFile(task *item) error {
+	if p.lowSpace && task.repair && task.existing.Entry.Size > 0 {
+		if err := p.reclaim(task); err != nil || task.resumed {
+			return err
+		}
+	}
 	options := p.putOptions(task)
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place().(*local.FS)
+	var inflight *transfer
 	if options.Size >= 1<<20 {
 		options.Part = p.partID(task)
-		offset, err := p.partial(task, options.Part)
+		offset, err := p.startPart(task, options.Part)
 		if err != nil {
 			return err
 		}
 		options.Offset = offset
-		if p.options.TrackPart != nil {
-			p.options.TrackPart(task.target(), options.Part, offset)
+		inflight = p.track(task, options.Part, offset)
+		if inflight != nil {
+			defer p.untrack(options.Part)
 		}
 	}
 	sent := options.Offset
@@ -142,6 +154,9 @@ func (p *plan) copyFile(task *item) error {
 		}
 		p.control.Advance(task.entry.Name, 0, n)
 		sent += n
+		if inflight != nil {
+			inflight.written.Store(sent)
+		}
 		return nil
 	}
 	var err error
@@ -149,9 +164,6 @@ func (p *plan) copyFile(task *item) error {
 		err = disk.Copy(p.writeContext(task), task.source().Path, task.target(), task.entry, options, advance)
 	} else {
 		err = p.stream(task, options, advance)
-	}
-	if options.Part != "" && p.options.TrackPart != nil && files.CodeOf(err) != files.Offline {
-		p.options.TrackPart(task.target(), "", 0)
 	}
 	if err != nil {
 		p.control.Advance(task.entry.Name, 0, -sent)

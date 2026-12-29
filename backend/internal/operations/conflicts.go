@@ -13,9 +13,10 @@ type Approval struct {
 }
 
 type Conflicts struct {
-	Folders map[string]Folder
-	Sample  []api.Conflict
-	Targets map[string]Approval
+	Confirmed *Checkpoint
+	Folders   map[string]Folder
+	Sample    []api.Conflict
+	Targets   map[string]Approval
 }
 
 func (a Approval) choice(answer api.Answer, name string) api.Resolution {
@@ -81,6 +82,9 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		if _, merged := p.options.Folders[task.target()]; merged || !p.options.Resume {
 			return p.destination(task.target(), info, nil)
 		}
+		if info.Entry.Modified != 0 && info.Entry.Modified < task.entry.Modified {
+			task.entry.Modified = info.Entry.Modified
+		}
 		return nil
 	}
 	rel := task.relative()
@@ -118,7 +122,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	approved, known := p.options.Approved[rel]
 	choice := p.previous(rel)
 	renamed := p.options.Names[rel] != ""
-	if !renamed && (choice == api.Rename || known && approved.Identity == info.Identity()) {
+	if !renamed && (choice == api.Rename || known && info.MatchesIdentity(approved.Identity)) {
 		return false, nil
 	}
 	var same bool
@@ -138,7 +142,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		task.replace = choice == api.Overwrite
 		return true, nil
 	}
-	if !renamed && (ResolutionValid(p.spec.Conflicts) || known && approved.Identity == info.Identity()) {
+	if !renamed && (ResolutionValid(p.spec.Conflicts) || known && info.MatchesIdentity(approved.Identity)) {
 		return false, nil
 	}
 	p.problem(task, &files.Error{Code: files.Exists, Path: task.target()}, task.entry.Kind == files.Dir)

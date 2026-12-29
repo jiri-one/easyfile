@@ -22,22 +22,23 @@ type Control interface {
 	RememberNames(map[string]string) error
 	Grow(count, bytes int64)
 	Advance(name string, count, bytes int64)
-	// Stored says that a restart will find more than before.
-	Stored()
 	Problem(Failure, error)
 	Wait(error, time.Duration) error
 }
 
 type Options struct {
-	TrackPart  func(name, part string, offset int64)
-	ArchiveTag *string
-	Folders    map[string]Folder
-	JobID      string
-	Answer     api.Answer
-	Approved   map[string]Approval
-	Names      map[string]string
-	Resume     bool
-	Retry      RetrySet
+	RetryFolders bool
+	Confirmed    Checkpoint
+	Save         func(Checkpoint) error
+	Flushing     func(bool)
+	ArchiveTag   *string
+	Folders      map[string]Folder
+	JobID        string
+	Answer       api.Answer
+	Approved     map[string]Approval
+	Names        map[string]string
+	Resume       bool
+	Retry        RetrySet
 }
 
 type Failure struct {
@@ -184,6 +185,9 @@ func Run(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		return err
 	})
 	if err != nil {
+		return Undo{}, err
+	}
+	if err := plan.restoreCheckpoint(); err != nil {
 		return Undo{}, err
 	}
 	answer, err := control.Plan(int64(len(plan.items)), plan.bytes, plan.conflicts)

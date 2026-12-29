@@ -25,6 +25,8 @@ func canPack(name string) bool {
 }
 
 func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	archive := *spec.Dest
 	spec.Dest = nil
 	var contents *plan
@@ -83,7 +85,8 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err := output.openDisks(); err != nil {
 		return err
 	}
-	return retry(control, func() error {
+	stop := output.watch(cancel)
+	err = retry(control, func() error {
 		for {
 			if err := control.Check(); err != nil {
 				return err
@@ -94,6 +97,15 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 			}
 		}
 	})
+	stop()
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	if err != nil {
+		return err
+	}
+	output.ready(target)
+	return output.finishWrites()
 }
 
 var repack = errors.New("omit incomplete member")
@@ -125,7 +137,6 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	if writeErr != nil {
 		return writeErr
 	}
-	p.control.Stored()
 	if p.options.ArchiveTag != nil {
 		if tag == "" {
 			if err := retry(p.control, func() error {
@@ -140,7 +151,7 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 		}
 		*p.options.ArchiveTag = tag
 	}
-	return p.flush()
+	return nil
 }
 
 type archiveWriter struct {
