@@ -1,0 +1,371 @@
+package connections
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/ftp"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	"github.com/jiri-one/easyfile/backend/internal/files/sftp"
+	"github.com/jiri-one/easyfile/backend/internal/peer"
+)
+
+type saved struct {
+	api.Connection
+	Key      string `json:"key,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+type entry struct {
+	saved
+	password string
+	fs       files.FS
+	dialing  chan struct{}
+}
+
+type Manager struct {
+	mu      sync.Mutex
+	path    string
+	entries map[string]*entry
+	id      *peer.Identity
+	name    func() string
+	publish func(api.Event)
+	SSH     sftp.Config
+}
+
+var (
+	invalid = &files.Error{Code: files.Invalid}
+	missing = &files.Error{Code: files.NotFound}
+)
+
+func Load(d config.Dirs, id *peer.Identity, name func() string, publish func(api.Event)) (*Manager, error) {
+	m := &Manager{path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry), id: id, name: name, publish: publish,
+		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")}}
+	b, err := os.ReadFile(m.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return m, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var values []saved
+	if err = json.Unmarshal(b, &values); err != nil {
+		return nil, err
+	}
+	for _, v := range values {
+		if !valid(v.Connection) || slug(v.ID) != v.ID || v.ID == api.Local || v.ID == "" || m.entries[v.ID] != nil {
+			return nil, invalid
+		}
+		v.State, v.Error = api.Offline, nil
+		m.entries[v.ID] = &entry{saved: v}
+	}
+	return m, nil
+}
+
+func (m *Manager) save() error {
+	out := make([]saved, 0, len(m.entries))
+	for _, e := range m.entries {
+		v := e.saved
+		v.State, v.Error = api.Offline, nil
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b saved) int { return strings.Compare(a.ID, b.ID) })
+	return config.Save(m.path, out)
+}
+
+func slug(s string) string {
+	var b strings.Builder
+	for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if b.Len() != 0 {
+			b.WriteByte('-')
+		}
+		b.WriteString(word)
+	}
+	return b.String()
+}
+
+func valid(c api.Connection) bool {
+	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 128 || c.Address == "" || (c.Path != "" && !local.ValidPath(c.Path)) {
+		return false
+	}
+	a := c.Address
+	switch c.Kind {
+	case api.SFTP, api.EasyFile:
+	case api.FTP:
+		a = strings.TrimPrefix(strings.TrimPrefix(a, "ftps://"), "ftp://")
+	default:
+		return false
+	}
+	if a == "" || strings.ContainsAny(a, "/\\?#@ \t\r\n\x00") {
+		return false
+	}
+	host, port, err := net.SplitHostPort(a)
+	if err == nil {
+		n, e := strconv.ParseUint(port, 10, 16)
+		return e == nil && n > 0 && host != ""
+	}
+	return !strings.Contains(a, ":") || net.ParseIP(strings.Trim(a, "[]")) != nil
+}
+
+func Address(a string) string {
+	if _, _, err := net.SplitHostPort(a); err == nil {
+		return a
+	}
+	return net.JoinHostPort(strings.Trim(a, "[]"), strconv.Itoa(api.Port))
+}
+
+func (m *Manager) List() []api.Connection {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list := make([]api.Connection, 0, len(m.entries))
+	for _, v := range m.entries {
+		list = append(list, v.Connection)
+	}
+	slices.SortFunc(list, func(a, b api.Connection) int { return strings.Compare(a.ID, b.ID) })
+	return list
+}
+
+func (m *Manager) changed(e *entry) {
+	c := e.Connection
+	m.publish(api.Event{Type: api.ConnectionEvent, Connection: &c})
+}
+
+func (m *Manager) Store(id string, c api.Connection) (api.Connection, error) {
+	if !valid(c) {
+		return api.Connection{}, invalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.entries[id]
+	if id == "" {
+		base := slug(c.Name)
+		if base == "" {
+			base = "connection"
+		}
+		id = base
+		for i := 2; id == api.Local || m.entries[id] != nil; i++ {
+			id = base + "-" + strconv.Itoa(i)
+		}
+	} else if old == nil {
+		return api.Connection{}, missing
+	}
+	c.ID, c.State, c.Error = id, api.Offline, nil
+	e := &entry{saved: saved{Connection: c}}
+	if old != nil && old.Kind == c.Kind {
+		e.Key = old.Key
+		if old.Address == c.Address && old.User == c.User {
+			e.Password, e.password = old.Password, old.password
+		}
+	}
+	m.entries[id] = e
+	if err := m.save(); err != nil {
+		if old != nil {
+			m.entries[id] = old
+		} else {
+			delete(m.entries, id)
+		}
+		return api.Connection{}, err
+	}
+	closeFS(old)
+	m.changed(e)
+	return c, nil
+}
+
+func closeFS(e *entry) {
+	if e != nil && e.fs != nil {
+		if c, ok := e.fs.(io.Closer); ok {
+			c.Close()
+		}
+	}
+}
+
+func (m *Manager) Remove(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.entries[id]
+	if e == nil {
+		return missing
+	}
+	delete(m.entries, id)
+	if err := m.save(); err != nil {
+		m.entries[id] = e
+		return err
+	}
+	closeFS(e)
+	m.publish(api.Event{Type: api.ConnectionRemoved, ID: id})
+	return nil
+}
+
+func (m *Manager) Disconnect(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.entries[id]
+	if e == nil {
+		return missing
+	}
+	next := &entry{saved: e.saved}
+	next.State, next.Error = api.Offline, nil
+	m.entries[id] = next
+	closeFS(e)
+	m.changed(next)
+	return nil
+}
+
+func (m *Manager) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.entries {
+		closeFS(e)
+	}
+	clear(m.entries)
+}
+
+func (m *Manager) Peer(id string) (api.Peer, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e := m.entries[id]
+	if e == nil || e.Kind != api.EasyFile {
+		return api.Peer{}, false
+	}
+	return api.Peer{Key: e.Key, Address: Address(e.Address)}, true
+}
+
+func (m *Manager) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
+	if l.Peer != nil {
+		if l.Peer.Ticket == "" || l.Peer.Key == "" {
+			return nil, invalid
+		}
+		return remote.New(m.id, *l.Peer), nil
+	}
+	_, f, err := m.Connect(ctx, l.FS, api.Connect{})
+	return f, err
+}
+
+func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Connection, files.FS, error) {
+	m.mu.Lock()
+	e := m.entries[id]
+	if e == nil {
+		m.mu.Unlock()
+		return api.Connection{}, nil, missing
+	}
+	if e.dialing != nil {
+		done := e.dialing
+		m.mu.Unlock()
+		select {
+		case <-done:
+			return m.Connect(ctx, id, a)
+		case <-ctx.Done():
+			return api.Connection{}, nil, ctx.Err()
+		}
+	}
+	if e.fs != nil && a == (api.Connect{}) {
+		c, f := e.Connection, e.fs
+		m.mu.Unlock()
+		return c, f, nil
+	}
+	closeFS(e)
+	e.fs, e.State, e.Error = nil, api.Connecting, nil
+	e.dialing = make(chan struct{})
+	m.changed(e)
+	in := e.saved
+	if a.Password == "" {
+		a.Password = e.password
+		if a.Password == "" {
+			a.Password = in.Password
+		}
+	}
+	m.mu.Unlock()
+	f, key, err := m.dial(ctx, in, a)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	close(e.dialing)
+	e.dialing = nil
+	if m.entries[id] != e {
+		closeFS(&entry{fs: f})
+		return api.Connection{}, nil, missing
+	}
+	if err == nil {
+		e.Key = key
+		if a.Save {
+			e.Password = a.Password
+		}
+		if e.Key != in.Key || e.Password != in.Password {
+			if err = m.save(); err != nil {
+				e.saved = in
+			}
+		}
+	}
+	if err != nil {
+		closeFS(&entry{fs: f})
+		e.State = api.Offline
+		e.Error = &api.Error{Code: files.CodeOf(err), Message: err.Error()}
+		m.changed(e)
+		return e.Connection, nil, err
+	}
+	e.State, e.fs, e.password = api.Online, f, a.Password
+	m.changed(e)
+	if ssh, ok := f.(*sftp.FS); ok {
+		go func() {
+			ssh.Wait()
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.entries[id] == e && e.fs == ssh {
+				e.State, e.fs = api.Offline, nil
+				e.Error = &api.Error{Code: files.Offline, Message: "connection lost"}
+				m.changed(e)
+			}
+		}()
+	}
+	return e.Connection, f, nil
+}
+
+func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, string, error) {
+	switch v.Kind {
+	case api.SFTP:
+		f, err := m.SSH.Dial(ctx, v.Connection, a)
+		if err != nil {
+			return nil, "", err
+		}
+		return f, "", nil
+	case api.FTP:
+		f, err := ftp.Dial(ctx, v.Connection, a.Password)
+		if err != nil {
+			return nil, "", err
+		}
+		return f, "", nil
+	}
+	addr := Address(v.Address)
+	if a.Code != "" {
+		key, err := m.id.Pair(ctx, addr, m.name(), a.Code)
+		if err != nil {
+			return nil, "", err
+		}
+		if v.Key != "" && key != v.Key {
+			return nil, "", &files.Error{Code: files.HostKeyChanged}
+		}
+		v.Key = key
+	}
+	if v.Key == "" {
+		return nil, "", &files.Error{Code: files.NeedsCode}
+	}
+	client := remote.New(m.id, api.Peer{Address: addr, Key: v.Key})
+	_, err := client.Info(ctx)
+	if files.CodeOf(err) == files.Unauthorized {
+		err = &files.Error{Code: files.NeedsCode}
+	}
+	return client, v.Key, err
+}

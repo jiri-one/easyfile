@@ -283,3 +283,5 @@ func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
 	}
 	return files.Space{Mount: "/", Type: "sftp", Free: int64(s.Bavail * s.Frsize), Total: int64(s.TotalSpace())}, nil
 }
+
+func (f *FS) Wait() { f.ssh.Wait() }
