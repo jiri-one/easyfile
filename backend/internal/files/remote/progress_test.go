@@ -54,7 +54,13 @@ func TestSlowListingWhileMachineAnswers(t *testing.T) {
 	}
 	resp.Body.Close()
 	if checks.Load() < 2 {
-		t.Fatal("machine was never asked if it was still there")
+		t.Fatal("failed check was not retried")
+	}
+	time.Sleep(40 * time.Millisecond)
+	last := checks.Load()
+	time.Sleep(100 * time.Millisecond)
+	if checks.Load() != last {
+		t.Fatal("liveness checks continued after the reply")
 	}
 }
 
