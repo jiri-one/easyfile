@@ -1,0 +1,163 @@
+//go:build !android
+
+package mount
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"golang.org/x/sys/unix"
+)
+
+type mountedDisk struct {
+	files.FS
+	dir  string
+	away atomic.Bool
+}
+
+func (d *mountedDisk) Stat(ctx context.Context, p string) (files.Details, error) {
+	if d.away.Load() {
+		return files.Details{}, &files.Error{Code: files.Offline}
+	}
+	return d.FS.Stat(ctx, d.dir+p)
+}
+func (d *mountedDisk) Open(ctx context.Context, p string, off int64) (io.ReadCloser, error) {
+	return d.FS.Open(ctx, d.dir+p, off)
+}
+func (d *mountedDisk) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	if d.away.Load() {
+		return &files.Error{Code: files.Offline}
+	}
+	return d.FS.Put(ctx, d.dir+p, r, o)
+}
+
+func mounted(t *testing.T) (*mountedDisk, *Mount, string) {
+	t.Helper()
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Skip(err)
+	}
+	d := &mountedDisk{FS: &local.FS{}, dir: t.TempDir()}
+	m := New(t.TempDir(), t.TempDir(), folders{remote: d}, func() []api.Connection { return []api.Connection{{ID: "nas"}} })
+	t.Cleanup(m.Close)
+	name, err := m.LocalPath(t.Context(), api.Location{FS: "nas", Path: "/test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d, m, name
+}
+
+func TestMountedReadAndEdit(t *testing.T) {
+	data := bytes.Repeat([]byte("abcd567"), 300000)
+	if name := os.Getenv("EASYFILE_TEST_MMAP"); name != "" {
+		r, err := os.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		mapped, err := unix.Mmap(int(r.Fd()), 0, len(data), unix.PROT_READ, unix.MAP_PRIVATE)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unix.Munmap(mapped)
+		if !bytes.Equal(mapped, data) {
+			t.Error("mapped data does not match")
+		}
+		return
+	}
+	d, m, name := mounted(t)
+	if err := os.WriteFile(d.dir+"/test", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The process serving FUSE cannot fault on its own pages during a GC pause.
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMountedReadAndEdit$")
+	child.Env = append(os.Environ(), "EASYFILE_TEST_MMAP="+name)
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	f, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Busy() {
+		t.Error("open edit did not hold mount")
+	}
+	if _, err = f.WriteAt([]byte("new"), 105); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Truncate(2048); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	copy(data[105:], "new")
+	got, err := os.ReadFile(d.dir + "/test")
+	if err != nil || !bytes.Equal(got, data[:2048]) {
+		t.Fatal("remote edit", len(got), err)
+	}
+	if err = os.WriteFile(filepath.Dir(name)+"/new", []byte("created"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = os.ReadFile(d.dir + "/new")
+	if string(got) != "created" || err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMountedFailedCloseKeepsEdit(t *testing.T) {
+	for _, away := range []bool{false, true} {
+		d, m, name := mounted(t)
+		if err := os.WriteFile(d.dir+"/test", []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_TRUNC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.WriteString("edited"); err != nil {
+			t.Fatal(err)
+		}
+		want, code := "old", syscall.EHOSTUNREACH
+		if away {
+			d.away.Store(true)
+		} else {
+			want, code = "other program", syscall.ESTALE
+			if err = os.WriteFile(d.dir+"/test", []byte(want), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = f.Close(); !errors.Is(err, code) {
+			t.Fatalf("close: %v, want %v", err, code)
+		}
+		for end := time.Now().Add(time.Second); m.Busy() && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		edits, err := os.ReadDir(m.edits)
+		if m.Busy() || err != nil || len(edits) != 1 {
+			t.Fatal("missing temporary file", err)
+		}
+		b, err := os.ReadFile(filepath.Join(m.edits, edits[0].Name()))
+		if err != nil || string(b) != "edited" {
+			t.Fatal("wrong recovery data", err)
+		}
+		b, err = os.ReadFile(d.dir + "/test")
+		if err != nil || string(b) != want {
+			t.Fatal("overwrote existing file", err)
+		}
+	}
+}

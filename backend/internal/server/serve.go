@@ -49,6 +49,7 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 	}
 	defer ln.Close()
 	defer s.closeNetwork()
+	defer s.startMount()()
 	defer s.Jobs.Close()
 	if s.Settings().Listen {
 		if err := s.setListen(true); err != nil {
