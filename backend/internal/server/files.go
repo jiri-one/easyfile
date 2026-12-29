@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"path"
 	"strings"
@@ -166,7 +167,12 @@ func put(ctx context.Context, req *fileRequest) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nil, req.place.Put(ctx, req.Path, req.request.Body, options)
+	err = req.place.Put(ctx, req.Path, req.request.Body, options)
+	// A socket client still sending the body would see EPIPE instead of the refusal.
+	if err != nil && Machine(ctx) == "" && req.request.Header.Get("Expect") == "" {
+		io.Copy(io.Discard, req.request.Body)
+	}
+	return nil, err
 }
 
 func partial(ctx context.Context, req *fileRequest) (any, error) {

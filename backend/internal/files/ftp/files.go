@@ -39,10 +39,35 @@ func entry(i *ftp.Entry) files.Entry {
 	return e
 }
 
+func list(c *ftp.ServerConn, dir string) ([]*ftp.Entry, error) {
+	entries, err := c.List(dir)
+	if err != nil || c.IsTimePreciseInList() || !c.IsGetTimeSupported() {
+		return entries, err
+	}
+	// LIST sometimes uses local time, but MDTM always uses UTC.
+	for _, e := range entries {
+		if e.Type != ftp.EntryTypeFile || e.Time.IsZero() || strings.ContainsAny(e.Name, "/\r\n") {
+			continue
+		}
+		utc, err := c.GetTime(path.Join(dir, e.Name))
+		if err != nil {
+			break
+		}
+		delta := utc.Sub(e.Time).Round(15 * time.Minute)
+		if delta != 0 && delta.Abs() <= 14*time.Hour {
+			for _, i := range entries {
+				i.Time = i.Time.Add(delta)
+			}
+		}
+		break
+	}
+	return entries, nil
+}
+
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	out := []files.Entry{}
 	err := f.do(ctx, p, func(c *ftp.ServerConn) error {
-		l, err := c.List(local.Decode(p))
+		l, err := list(c, local.Decode(p))
 		if err != nil {
 			return err
 		}
@@ -68,17 +93,12 @@ func stat(c *ftp.ServerConn, p string) (files.Entry, error) {
 		i.Name = path.Base(p)
 		return entry(i), nil
 	}
-	list, err := c.List(path.Dir(p))
+	list, err := list(c, path.Dir(p))
 	if err != nil {
 		return files.Entry{}, err
 	}
 	for _, i := range list {
 		if i.Name == path.Base(p) {
-			if i.Type == ftp.EntryTypeFile && c.IsGetTimeSupported() {
-				if m, err := c.GetTime(p); err == nil {
-					i.Time = m
-				}
-			}
 			return entry(i), nil
 		}
 	}
@@ -95,11 +115,12 @@ func (f *FS) Stat(ctx context.Context, p string) (d files.Details, err error) {
 
 type reader struct {
 	*ftp.Response
-	once   sync.Once
-	finish func(error)
-	path   string
-	err    error
-	stop   func() bool
+	remaining int64
+	once      sync.Once
+	finish    func(error)
+	path      string
+	err       error
+	stop      func() bool
 }
 
 func (r *reader) Close() error {
@@ -112,8 +133,12 @@ func (r *reader) Close() error {
 	return r.err
 }
 func (r *reader) Read(b []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
 	n, err := r.Response.Read(b)
-	if err == io.EOF {
+	r.remaining -= int64(n)
+	if err == io.EOF || r.remaining == 0 {
 		if e := r.Close(); e != nil {
 			return n, e
 		}
@@ -138,12 +163,28 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 		return nil, err
 	}
 	finish := func(err error) { f.release(c, err); <-f.download }
+	size, err := c.FileSize(local.Decode(p))
+	if err != nil {
+		e, err := stat(c, local.Decode(p))
+		if err != nil {
+			finish(err)
+			return nil, wrap(p, err)
+		}
+		size = e.Size
+	}
+	if offset >= size {
+		finish(nil)
+		return io.NopCloser(strings.NewReader("")), nil
+	}
 	res, err := c.RetrFrom(local.Decode(p), uint64(offset))
 	if err != nil {
 		finish(err)
 		return nil, wrap(p, err)
 	}
-	return &reader{Response: res, finish: finish, path: p, stop: context.AfterFunc(ctx, func() { res.SetDeadline(time.Now()) })}, nil
+	return &reader{
+		Response: res, finish: finish, path: p, remaining: size - offset,
+		stop: context.AfterFunc(ctx, func() { res.SetDeadline(time.Now()) }),
+	}, nil
 }
 
 func partial(c *ftp.ServerConn, tmp string) (int64, error) {
@@ -268,9 +309,19 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 	}
 	return f.do(ctx, p, func(c *ftp.ServerConn) error {
 		if !c.IsSetTimeSupported() {
+			if a.Mode != nil {
+				return nil
+			}
 			return errors.ErrUnsupported
 		}
-		return c.SetTime(local.Decode(p), time.Unix(0, *a.Modified))
+		err := c.SetTime(local.Decode(p), time.Unix(0, *a.Modified))
+		if err != nil && a.Mode != nil && files.CodeOf(wrap(p, err)) != files.Offline {
+			// MFMT can be limited to regular files.
+			if e, statErr := stat(c, local.Decode(p)); statErr == nil && e.Kind == files.Dir {
+				return nil
+			}
+		}
+		return err
 	})
 }
 func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
