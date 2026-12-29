@@ -21,7 +21,7 @@ type hub struct {
 type client struct {
 	queue  chan api.Event
 	cancel context.CancelFunc
-	remote bool
+	owner  string
 }
 
 func (c *client) enqueue(e api.Event) {
@@ -33,9 +33,13 @@ func (c *client) enqueue(e api.Event) {
 }
 
 func (s *Server) Publish(e api.Event) {
+	s.publish("", e)
+}
+
+func (s *Server) publish(owner string, e api.Event) {
 	s.events.Lock()
 	for c := range s.events.clients {
-		if c.remote && (e.Connection != nil || e.Device != nil || e.Type == api.ConnectionRemoved) {
+		if c.owner != "" && c.owner != owner {
 			continue
 		}
 		c.enqueue(e)
@@ -54,7 +58,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &client{queue: make(chan api.Event, 128), cancel: cancel, remote: Machine(ctx) != ""}
+	c := &client{queue: make(chan api.Event, 128), cancel: cancel, owner: Machine(ctx)}
 	s.events.Lock()
 	if s.events.clients == nil {
 		s.events.clients = make(map[*client]bool)
@@ -67,7 +71,12 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		s.events.Unlock()
 	}()
 	go s.readWatches(ctx, c, ws)
-	if s.InitialEvents != nil && !c.remote {
+	for _, job := range s.Jobs.List(c.owner) {
+		if wsjson.Write(ctx, ws, api.Event{Type: api.JobEvent, Job: &job}) != nil {
+			return
+		}
+	}
+	if s.InitialEvents != nil && c.owner == "" {
 		for _, e := range s.InitialEvents() {
 			if wsjson.Write(ctx, ws, e) != nil {
 				return

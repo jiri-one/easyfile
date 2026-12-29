@@ -1,0 +1,128 @@
+package server
+
+import (
+	"net/http"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/jobs"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
+)
+
+func (s *Server) registerJobs() error {
+	manager, err := jobs.New(s.Dirs.State, s, s.publish)
+	if err != nil {
+		return err
+	}
+	s.Jobs = manager
+	s.Mux.HandleFunc("POST /v1/jobs", s.startJob)
+	s.Mux.HandleFunc("GET /v1/jobs", s.listJobs)
+	s.Mux.HandleFunc("GET /v1/jobs/{id}", s.getJob)
+	s.Mux.HandleFunc("DELETE /v1/jobs/{id}", s.jobAction)
+	s.Mux.HandleFunc("POST /v1/jobs/{id}/{action}", s.jobAction)
+	s.Mux.HandleFunc("GET /v1/undo", s.undoable)
+	s.Mux.HandleFunc("POST /v1/undo", s.undo)
+	s.Mux.HandleFunc("GET /v1/trash", s.listTrash)
+	s.Mux.HandleFunc("POST /v1/trash/restore", s.changeTrash)
+	s.Mux.HandleFunc("POST /v1/trash/delete", s.changeTrash)
+	return nil
+}
+
+func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
+	var spec api.JobSpec
+	if !decode(w, r, &spec) {
+		return
+	}
+	owner := Machine(r.Context())
+	if owner != "" {
+		for _, source := range spec.Sources {
+			if source.FS != "" && source.FS != api.Local {
+				writeError(w, unauthorized)
+				return
+			}
+		}
+		if spec.Dest != nil && spec.Dest.FS != "" && spec.Dest.FS != api.Local {
+			writeError(w, unauthorized)
+			return
+		}
+	}
+	job, err := s.Jobs.Start(owner, spec)
+	respond(w, job, err)
+}
+
+func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.Jobs.List(Machine(r.Context())))
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
+	job, err := s.Jobs.Get(Machine(r.Context()), r.PathValue("id"))
+	respond(w, job, err)
+}
+
+func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
+	action := r.PathValue("action")
+	if r.Method == http.MethodDelete {
+		action = "forget"
+	} else if action == "forget" {
+		writeError(w, invalid)
+		return
+	}
+	var answer api.Answer
+	if action == "answer" && !decode(w, r, &answer) {
+		return
+	}
+	err := s.Jobs.Action(Machine(r.Context()), r.PathValue("id"), action, answer)
+	respond(w, nil, err)
+}
+
+func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.Jobs.Undoable())
+}
+
+func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
+	job, err := s.Jobs.Undo()
+	respond(w, job, err)
+}
+
+func (s *Server) trashFS(r *http.Request, id string) (operations.TrashFS, error) {
+	place, err := s.Resolve(r.Context(), api.Location{FS: id})
+	if err != nil {
+		return nil, err
+	}
+	bin, ok := place.(operations.TrashFS)
+	if !ok {
+		return nil, &files.Error{Code: files.NoTrash}
+	}
+	return bin, nil
+}
+
+func (s *Server) listTrash(w http.ResponseWriter, r *http.Request) {
+	bin, err := s.trashFS(r, r.URL.Query().Get("fs"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	items, err := bin.ListTrash(r.Context())
+	respond(w, items, err)
+}
+
+func (s *Server) changeTrash(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FS  string
+		IDs []string
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	bin, err := s.trashFS(r, req.FS)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if r.Pattern == "POST /v1/trash/restore" {
+		err = bin.Restore(r.Context(), req.IDs)
+	} else {
+		err = bin.DeleteTrash(r.Context(), req.IDs)
+	}
+	respond(w, nil, err)
+}

@@ -1,0 +1,193 @@
+package local
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"golang.org/x/sys/unix"
+)
+
+func SameDevice(a, b string) bool {
+	var src, dst unix.Stat_t
+	return unix.Lstat(Decode(a), &src) == nil && unix.Stat(Decode(b), &dst) == nil && src.Dev == dst.Dev
+}
+
+func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options files.PutOptions, durable bool,
+	advance func(int64) error) error {
+	in, err := os.OpenFile(Decode(src), os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return files.Wrap(src, err)
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return files.Wrap(src, err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != e.Size || info.ModTime().UnixNano() != e.Modified {
+		return changed(src)
+	}
+	st := info.Sys().(*syscall.Stat_t)
+	options.Mode = nil
+	options.Modified = nil
+	return writeFile(ctx, dst, options, durable, func(out *os.File) error {
+		if err := copyData(in, out, options.Offset, e.Size, st.Blocks*512 < e.Size, advance); err != nil {
+			return err
+		}
+		now, err := os.Lstat(Decode(src))
+		if err != nil {
+			return files.Wrap(src, err)
+		}
+		if !os.SameFile(info, now) || now.Size() != e.Size || now.ModTime().UnixNano() != e.Modified ||
+			now.Sys().(*syscall.Stat_t).Ctim != st.Ctim {
+			return changed(src)
+		}
+		return metadata(in, out, info)
+	})
+}
+
+func changed(p string) error {
+	return &files.Error{Code: files.Invalid, Path: p, Err: errors.New("source changed during copy")}
+}
+
+func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64) error) error {
+	if _, err := in.Seek(pos, io.SeekStart); err != nil {
+		return err
+	}
+	for pos < size {
+		end := size
+		if sparse {
+			data, err := in.Seek(pos, unix.SEEK_DATA)
+			if errors.Is(err, unix.ENXIO) {
+				if err := out.Truncate(size); err != nil {
+					return err
+				}
+				return advance(size - pos)
+			}
+			if err == nil {
+				hole, err := in.Seek(data, unix.SEEK_HOLE)
+				if err == nil && hole > data {
+					if _, err = out.Seek(data, io.SeekStart); err != nil {
+						return err
+					}
+					if err = advance(data - pos); err != nil {
+						return err
+					}
+					pos = data
+					end = min(size, hole)
+				} else {
+					sparse = false
+				}
+			} else {
+				sparse = false
+			}
+			if _, err := in.Seek(pos, io.SeekStart); err != nil {
+				return err
+			}
+		}
+		for pos < end {
+			n := min(end-pos, 8<<20)
+			done, err := out.ReadFrom(io.LimitReader(in, n))
+			if err != nil {
+				return err
+			}
+			if done != n {
+				return io.ErrUnexpectedEOF
+			}
+			if err := advance(n); err != nil {
+				return err
+			}
+			pos += n
+		}
+	}
+	return advance(0)
+}
+
+func metadata(in, out *os.File, i os.FileInfo) error {
+	st := i.Sys().(*syscall.Stat_t)
+	if os.Geteuid() == 0 {
+		if err := out.Chown(int(st.Uid), int(st.Gid)); err != nil {
+			return err
+		}
+	}
+	if err := copyXattrs(int(in.Fd()), int(out.Fd())); err != nil {
+		return err
+	}
+	if err := out.Chmod(i.Mode()); err != nil {
+		return err
+	}
+	return unix.UtimesNanoAt(int(out.Fd()), "", []unix.Timespec{
+		unix.NsecToTimespec(st.Atim.Nano()), unix.NsecToTimespec(i.ModTime().UnixNano()),
+	}, unix.AT_EMPTY_PATH)
+}
+
+func copyXattrs(src, dst int) error {
+	n, err := unix.Flistxattr(src, nil)
+	if errors.Is(err, unix.ENOTSUP) {
+		return nil
+	}
+	if err != nil || n == 0 {
+		return err
+	}
+	keys := make([]byte, n)
+	n, err = unix.Flistxattr(src, keys)
+	if err != nil {
+		return err
+	}
+	for key := range strings.SplitSeq(string(keys[:n]), "\x00") {
+		if !strings.HasPrefix(key, "user.") {
+			continue
+		}
+		size, err := unix.Fgetxattr(src, key, nil)
+		if err != nil {
+			return err
+		}
+		value := make([]byte, size)
+		n, err := unix.Fgetxattr(src, key, value)
+		if err != nil {
+			return err
+		}
+		if err := unix.Fsetxattr(dst, key, value[:n], 0); err != nil && !errors.Is(err, unix.ENOTSUP) {
+			return err
+		}
+	}
+	return nil
+}
+
+func CopyDirMetadata(src, dst string, e files.Entry, durable bool) error {
+	in, err := os.OpenFile(Decode(src), unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return files.Wrap(src, err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(Decode(dst), unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return files.Wrap(dst, err)
+	}
+	defer out.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return files.Wrap(src, err)
+	}
+	if err := metadata(in, out, info); err != nil {
+		return files.Wrap(dst, err)
+	}
+	if err := setTime(out.Name(), e.Modified); err != nil {
+		return files.Wrap(dst, err)
+	}
+	if durable {
+		if err := out.Sync(); err != nil {
+			return files.Wrap(dst, err)
+		}
+		return files.Wrap(dst, syncDir(out.Name()))
+	}
+	return nil
+}
+
+func SyncParent(name string) error {
+	return files.Wrap(name, syncDir(Decode(name)))
+}

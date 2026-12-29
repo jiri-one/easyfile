@@ -10,6 +10,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
 func (s *Server) registerFiles() {
@@ -182,7 +183,14 @@ func remove(ctx context.Context, req *fileRequest) (any, error) {
 }
 
 func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
-	return nil, req.place.Mkdir(ctx, req.Path)
+	err := req.place.Mkdir(ctx, req.Path)
+	if err == nil && Machine(ctx) == "" {
+		if info, e := req.place.Stat(ctx, req.Path); e == nil {
+			step := operations.Step{Location: req.Location, Inode: info.Inode}
+			s.Jobs.Remember(operations.Undo{Kind: "mkdir", Steps: []operations.Step{step}})
+		}
+	}
+	return nil, err
 }
 
 func symlink(ctx context.Context, req *fileRequest) (any, error) {
@@ -193,7 +201,14 @@ func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {
 	if !local.ValidPath(req.To) {
 		return nil, invalid
 	}
-	return nil, req.place.Rename(ctx, req.Path, path.Clean(req.To), req.Replace)
+	target := req.Location
+	target.Path = path.Clean(req.To)
+	err := req.place.Rename(ctx, req.Path, target.Path, req.Replace)
+	if err == nil && Machine(ctx) == "" && !req.Replace {
+		step := operations.Step{Location: target, Original: req.Location}
+		s.Jobs.Remember(operations.Undo{Kind: "rename", Steps: []operations.Step{step}})
+	}
+	return nil, err
 }
 
 func create(ctx context.Context, req *fileRequest) (any, error) {

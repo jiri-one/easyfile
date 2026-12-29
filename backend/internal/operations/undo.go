@@ -1,0 +1,77 @@
+package operations
+
+import (
+	"context"
+	"errors"
+	"path"
+	"syscall"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control) error {
+	if _, err := control.Plan(int64(len(undo.Steps)), 0, nil); err != nil {
+		return err
+	}
+	for _, step := range undo.Steps {
+		err := retry(control, func() error {
+			place, err := resolver.Resolve(ctx, step.Location)
+			if err != nil {
+				return err
+			}
+			switch undo.Kind {
+			case "copy", "trash":
+				bin, ok := place.(TrashFS)
+				if !ok {
+					return &files.Error{Code: files.NoTrash, Path: step.Location.Path}
+				}
+				if undo.Kind == "trash" {
+					return bin.Restore(ctx, []string{step.TrashID})
+				}
+				_, err := bin.Trash(ctx, step.Location.Path)
+				return err
+			case "mkdir":
+				info, err := place.Stat(ctx, step.Location.Path)
+				if err != nil {
+					return err
+				}
+				if info.Entry.Kind != files.Dir || info.Inode != step.Inode {
+					return changed(step.Location.Path)
+				}
+				return place.Remove(ctx, step.Location.Path)
+			case "move", "rename":
+				if sameFS(step.Location, step.Original) {
+					err := place.Rename(ctx, step.Location.Path, step.Original.Path, false)
+					if !errors.Is(err, syscall.EXDEV) {
+						return err
+					}
+				}
+				dest := step.Original
+				dest.Path = path.Dir(dest.Path)
+				spec := api.JobSpec{Kind: api.Move, Sources: []api.Location{step.Location}, Dest: &dest,
+					Name: path.Base(step.Original.Path), Conflicts: api.Skip}
+				_, err = Run(ctx, resolver, spec, reverseControl{control}, Options{})
+				return err
+			default:
+				return invalid("")
+			}
+		})
+		if err != nil {
+			control.Problem(step.Location, err)
+		} else {
+			control.Advance(step.Location.Path, 1, 0)
+		}
+	}
+	return ctx.Err()
+}
+
+type reverseControl struct{ Control }
+
+func (c reverseControl) Plan(_, _ int64, conflicts []api.Conflict) (api.Answer, error) {
+	if len(conflicts) > 0 {
+		return api.Answer{}, &files.Error{Code: files.Exists, Path: conflicts[0].Path}
+	}
+	return api.Answer{}, nil
+}
+func (c reverseControl) Advance(string, int64, int64) {}

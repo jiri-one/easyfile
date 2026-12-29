@@ -1,0 +1,148 @@
+package jobs
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
+)
+
+func New(state string, resolver operations.Resolver, publish func(string, api.Event)) (*Manager, error) {
+	dir := filepath.Join(state, "jobs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	names, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	m := &Manager{dir: dir, resolver: resolver, publish: publish, jobs: make(map[string]*task)}
+	for _, name := range names {
+		if !strings.HasSuffix(name.Name(), ".json") || !name.Type().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name.Name()))
+		if err != nil {
+			return nil, err
+		}
+		t := &task{manager: m}
+		if err := json.Unmarshal(data, &t.record); err != nil {
+			return nil, err
+		}
+		if t.Job.ID+".json" != name.Name() {
+			return nil, invalid
+		}
+		m.jobs[t.Job.ID] = t
+	}
+	data, err := os.ReadFile(m.undoPath())
+	if err == nil {
+		err = json.Unmarshal(data, &m.undo)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	m.ctx, m.cancel = context.WithCancel(context.Background())
+	return m, nil
+}
+
+func (m *Manager) Restart() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.prune()
+	for _, t := range m.jobs {
+		if t.Job.Finished != 0 || t.ctx != nil {
+			continue
+		}
+		if t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil {
+			t.Job.State = api.Failed
+			t.Job.Finished = time.Now().UnixNano()
+			t.addError(api.Location{}, errors.New("interrupted by restart"))
+			t.save()
+			t.emit()
+			continue
+		}
+		resume := t.Job.State == api.Running || t.Job.State == api.Waiting || t.Job.State == api.Paused
+		t.Job.State = api.Scanning
+		t.Job.Errors = []api.Error{}
+		t.Job.ErrorCount = 0
+		t.Job.Conflicts = []api.Conflict{}
+		t.Failed = nil
+		t.launch(resume)
+	}
+}
+
+func (m *Manager) prune() {
+	cutoff := time.Now().AddDate(0, 0, -7).UnixNano()
+	var done []*task
+	for _, t := range m.jobs {
+		if t.Job.Finished != 0 {
+			done = append(done, t)
+		}
+	}
+	slices.SortFunc(done, func(a, b *task) int { return cmp.Compare(b.Job.Finished, a.Job.Finished) })
+	for i, t := range done {
+		if i >= 100 || t.Job.Finished < cutoff {
+			m.forget(t)
+		}
+	}
+}
+
+func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }
+
+func (m *Manager) Remember(undo operations.Undo) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.remember(undo)
+}
+
+func (m *Manager) remember(undo operations.Undo) {
+	m.undo = append(m.undo, undo)
+	if len(m.undo) > 20 {
+		m.undo = m.undo[1:]
+	}
+	config.Save(m.undoPath(), m.undo)
+}
+
+func (m *Manager) Undoable() *api.Undo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.undo) == 0 {
+		return nil
+	}
+	last := m.undo[len(m.undo)-1]
+	return &api.Undo{Kind: last.Kind, Count: len(last.Steps)}
+}
+
+func (m *Manager) Undo() (api.Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.undo) == 0 {
+		return api.Job{}, notFound
+	}
+	last := m.undo[len(m.undo)-1]
+	spec := api.JobSpec{Kind: api.Move}
+	if last.Kind == "copy" {
+		spec.Kind = api.Trash
+	}
+	if last.Kind == "mkdir" {
+		spec.Kind = api.Delete
+	}
+	for _, step := range last.Steps {
+		spec.Sources = append(spec.Sources, step.Location)
+	}
+	job, err := m.start("", spec, &last)
+	if err != nil {
+		return api.Job{}, err
+	}
+	m.undo = m.undo[:len(m.undo)-1]
+	return job, config.Save(m.undoPath(), m.undo)
+}

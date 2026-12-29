@@ -49,11 +49,13 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 	}
 	defer ln.Close()
 	defer s.closeNetwork()
+	defer s.Jobs.Close()
 	if s.Settings().Listen {
 		if err := s.setListen(true); err != nil {
 			return err
 		}
 	}
+	s.Jobs.Restart()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var active atomic.Int64
@@ -77,7 +79,7 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 				case <-ctx.Done():
 					return
 				case <-t.C:
-					if active.Load() > 0 || s.Settings().Listen || s.Busy != nil && s.Busy() {
+					if active.Load() > 0 || s.Settings().Listen || s.Jobs.Busy() || s.Busy != nil && s.Busy() {
 						last.Store(time.Now().UnixNano())
 					}
 					wait := idle - time.Since(time.Unix(0, last.Load()))

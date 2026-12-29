@@ -1,0 +1,155 @@
+package operations
+
+import (
+	"context"
+	"errors"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+type Resolver interface {
+	Resolve(context.Context, api.Location) (files.FS, error)
+}
+
+type Control interface {
+	Check() error
+	Plan(int64, int64, []api.Conflict) (api.Answer, error)
+	Advance(name string, count, bytes int64)
+	Problem(api.Location, error)
+	Wait(error, time.Duration) error
+}
+
+type Options struct {
+	Resume bool
+	Retry  []api.Location
+}
+
+type Undo struct {
+	Kind  string
+	Steps []Step
+}
+
+type Step struct {
+	Inode    uint64
+	Location api.Location
+	Original api.Location
+	TrashID  string
+}
+
+type TrashFS interface {
+	Trash(context.Context, string) (string, error)
+	Restore(context.Context, []string) error
+	ListTrash(context.Context) ([]api.Trashed, error)
+	DeleteTrash(context.Context, []string) error
+}
+
+func invalid(name string) error { return &files.Error{Code: files.Invalid, Path: name} }
+
+func ResolutionValid(value api.Resolution) bool {
+	switch value {
+	case api.Overwrite, api.Skip, api.Newer, api.Rename:
+		return true
+	}
+	return false
+}
+
+func validName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\x00") &&
+		local.ValidPath("/"+name)
+}
+
+func Validate(spec api.JobSpec) error {
+	if len(spec.Sources) == 0 {
+		return invalid("")
+	}
+	if spec.Name != "" && (len(spec.Sources) != 1 || !validName(spec.Name)) {
+		return invalid(spec.Name)
+	}
+	if spec.Conflicts != "" && spec.Conflicts != api.Ask && !ResolutionValid(spec.Conflicts) {
+		return invalid("")
+	}
+	switch spec.Kind {
+	case api.Copy, api.Move:
+		if spec.Dest == nil || !local.ValidPath(spec.Dest.Path) {
+			return invalid("")
+		}
+	case api.Trash, api.Delete:
+		if spec.Dest != nil || spec.Name != "" {
+			return invalid("")
+		}
+	default:
+		return invalid("")
+	}
+	for _, src := range spec.Sources {
+		if !local.ValidPath(src.Path) || path.Clean(src.Path) == "/" {
+			return invalid(src.Path)
+		}
+	}
+	return nil
+}
+
+func sameFS(a, b api.Location) bool {
+	if a.Peer != nil || b.Peer != nil {
+		return a.Peer != nil && b.Peer != nil && a.Peer.Key == b.Peer.Key
+	}
+	return orLocal(a.FS) == orLocal(b.FS)
+}
+func orLocal(id string) string {
+	if id == "" {
+		return api.Local
+	}
+	return id
+}
+
+func retry(control Control, fn func() error) error {
+	delay := time.Second
+	for {
+		if err := control.Check(); err != nil {
+			return err
+		}
+		err := fn()
+		if files.CodeOf(err) != files.Offline {
+			return err
+		}
+		if err := control.Wait(err, delay); err != nil {
+			return err
+		}
+		delay = min(30*time.Second, 2*delay)
+	}
+}
+
+func Run(ctx context.Context, resolver Resolver, spec api.JobSpec,
+	control Control, options Options) (Undo, error) {
+	if err := Validate(spec); err != nil {
+		return Undo{}, err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var plan *plan
+	err := retry(control, func() error {
+		var err error
+		plan, err = scan(ctx, resolver, spec, control, options)
+		return err
+	})
+	if err != nil {
+		return Undo{}, err
+	}
+	answer, err := control.Plan(int64(len(plan.items)), plan.bytes, plan.conflicts)
+	if err != nil {
+		return Undo{}, err
+	}
+	if err = plan.decide(answer); err != nil {
+		return Undo{}, err
+	}
+	if err = plan.execute(cancel); err != nil {
+		return Undo{}, err
+	}
+	return plan.undo(), nil
+}
+
+func unsupported(path string) error { return files.Wrap(path, errors.ErrUnsupported) }

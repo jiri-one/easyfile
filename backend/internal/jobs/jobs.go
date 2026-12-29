@@ -1,0 +1,291 @@
+package jobs
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
+)
+
+type Manager struct {
+	mu       sync.Mutex
+	dir      string
+	jobs     map[string]*task
+	undo     []operations.Undo
+	resolver operations.Resolver
+	publish  func(owner string, event api.Event)
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+type record struct {
+	Job    api.Job
+	Spec   api.JobSpec
+	Owner  string
+	Answer api.Answer
+	Failed []api.Location
+	Retry  []api.Location
+	Undo   *operations.Undo
+}
+
+type task struct {
+	record
+	manager   *Manager
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wake      chan struct{}
+	pause     api.JobState
+	lastEvent time.Time
+	lastBytes int64
+	waiters   int
+	waiting   *api.Error
+}
+
+var (
+	invalid  = &files.Error{Code: files.Invalid}
+	notFound = &files.Error{Code: files.NotFound}
+)
+
+func publicLocation(loc api.Location) api.Location {
+	loc.Peer = nil
+	if loc.FS == "" {
+		loc.FS = api.Local
+	}
+	return loc
+}
+
+func (m *Manager) Start(owner string, spec api.JobSpec) (api.Job, error) {
+	if err := operations.Validate(spec); err != nil {
+		return api.Job{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.start(owner, spec, nil)
+}
+
+func (m *Manager) start(owner string, spec api.JobSpec, undo *operations.Undo) (api.Job, error) {
+	now := time.Now()
+	job := api.Job{
+		ID: now.Format("20060102-") + rand.Text()[:12], Started: now.UnixNano(),
+		Kind: spec.Kind, Machine: api.Local, State: api.Scanning, Conflicts: []api.Conflict{}, Errors: []api.Error{},
+	}
+	for _, source := range spec.Sources {
+		job.Sources = append(job.Sources, publicLocation(source))
+	}
+	if spec.Dest != nil {
+		dest := publicLocation(*spec.Dest)
+		job.Dest = &dest
+	}
+	t := &task{manager: m, record: record{Job: job, Spec: spec, Owner: owner, Undo: undo}}
+	if err := t.save(); err != nil {
+		return api.Job{}, err
+	}
+	m.jobs[job.ID] = t
+	t.launch(false)
+	return job, nil
+}
+
+func (t *task) launch(resume bool) {
+	t.ctx, t.cancel = context.WithCancel(t.manager.ctx)
+	t.wake = make(chan struct{})
+	t.lastEvent = time.Now()
+	t.lastBytes = 0
+	t.emit()
+	go t.run(resume)
+}
+
+func (t *task) run(resume bool) {
+	m := t.manager
+	var undo operations.Undo
+	var err error
+	if t.Undo != nil {
+		err = operations.Reverse(t.ctx, m.resolver, *t.Undo, t)
+	} else {
+		options := operations.Options{Resume: resume, Retry: t.Retry}
+		undo, err = operations.Run(t.ctx, m.resolver, t.Spec, t, options)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer t.cancel()
+	if m.ctx.Err() != nil {
+		return
+	}
+	switch {
+	case t.ctx.Err() != nil:
+		t.Job.State = api.Cancelled
+	case err != nil:
+		t.Job.State = api.Failed
+		t.addError(api.Location{}, err)
+	default:
+		t.Job.State = api.Done
+		if t.Owner == "" && len(undo.Steps) > 0 {
+			m.remember(undo)
+		}
+	}
+	t.Job.Finished = time.Now().UnixNano()
+	t.Job.Speed = 0
+	t.Job.Current = ""
+	t.Job.Conflicts = []api.Conflict{}
+	if err := t.save(); err != nil {
+		t.addError(api.Location{}, err)
+	}
+	t.emit()
+	m.prune()
+}
+
+func (t *task) snapshot() api.Job {
+	job := t.Job
+	job.Errors = slices.Clone(job.Errors)
+	if t.waiting != nil {
+		job.Errors = append(job.Errors, *t.waiting)
+	}
+	return job
+}
+
+func (t *task) emit() {
+	if t.manager.publish == nil {
+		return
+	}
+	job := t.snapshot()
+	t.manager.publish(t.Owner, api.Event{Type: api.JobEvent, Job: &job})
+}
+
+func (m *Manager) find(owner, id string) *task {
+	t := m.jobs[id]
+	if t == nil || owner != "" && t.Owner != owner {
+		return nil
+	}
+	return t
+}
+
+func (m *Manager) Get(owner, id string) (api.Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t := m.find(owner, id); t != nil {
+		return t.snapshot(), nil
+	}
+	return api.Job{}, notFound
+}
+
+func (m *Manager) List(owner string) []api.Job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	jobs := make([]api.Job, 0, len(m.jobs))
+	for _, t := range m.jobs {
+		if owner == "" || owner == t.Owner {
+			jobs = append(jobs, t.snapshot())
+		}
+	}
+	slices.SortFunc(jobs, func(a, b api.Job) int { return cmp.Compare(b.Started, a.Started) })
+	return jobs
+}
+
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.jobs {
+		if t.Job.Finished == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cancel()
+}
+
+func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.find(owner, id)
+	if t == nil {
+		return notFound
+	}
+	if t.Job.Finished != 0 {
+		switch action {
+		case "forget":
+			return m.forget(t)
+		case "retry":
+			if t.Job.ErrorCount == 0 || t.Undo != nil {
+				return invalid
+			}
+			t.Job.Started = time.Now().UnixNano()
+			t.Job.Finished = 0
+			t.Job.Files = api.Progress{}
+			t.Job.Bytes = api.Progress{}
+			t.Job.State = api.Scanning
+			t.Job.Errors = []api.Error{}
+			t.Job.ErrorCount = 0
+			t.Retry, t.Failed = t.Failed, nil
+			if err := t.save(); err != nil {
+				return err
+			}
+			t.launch(false)
+			return nil
+		}
+		return invalid
+	}
+	switch action {
+	case "pause":
+		if t.Job.State == api.Paused || t.Job.State == api.Asking {
+			return invalid
+		}
+		t.pause, t.Job.State = t.Job.State, api.Paused
+	case "resume":
+		if t.Job.State != api.Paused {
+			return invalid
+		}
+		t.Job.State = t.pause
+	case "cancel":
+		t.cancel()
+		return nil
+	case "answer":
+		if t.Job.State != api.Asking || !operations.ResolutionValid(answer.Conflicts) {
+			return invalid
+		}
+		for _, choice := range answer.Files {
+			if !operations.ResolutionValid(choice) {
+				return invalid
+			}
+		}
+		t.Answer = answer
+		t.Job.State = api.Running
+		t.Job.Conflicts = []api.Conflict{}
+	default:
+		return invalid
+	}
+	if err := t.save(); err != nil {
+		return err
+	}
+	close(t.wake)
+	t.wake = make(chan struct{})
+	t.emit()
+	return nil
+}
+
+func (m *Manager) forget(t *task) error {
+	if err := os.Remove(m.path(t.Job.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	delete(m.jobs, t.Job.ID)
+	if m.publish != nil {
+		m.publish(t.Owner, api.Event{Type: api.JobRemoved, ID: t.Job.ID})
+	}
+	return nil
+}
+
+func (m *Manager) path(id string) string { return filepath.Join(m.dir, id+".json") }
+func (t *task) save() error              { return config.Save(t.manager.path(t.Job.ID), t.record) }

@@ -16,6 +16,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/jobs"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
 
@@ -26,6 +27,7 @@ type Resolver interface {
 }
 
 type Server struct {
+	Jobs          *jobs.Manager
 	net           network
 	Dirs          config.Dirs
 	Mux           *http.ServeMux
@@ -66,6 +68,9 @@ func New(d config.Dirs) (*Server, error) {
 	s.Mux.HandleFunc("GET /v1/events", s.subscribe)
 	s.registerFiles()
 	if err := s.registerNetwork(); err != nil {
+		return nil, err
+	}
+	if err := s.registerJobs(); err != nil {
 		return nil, err
 	}
 	return s, nil

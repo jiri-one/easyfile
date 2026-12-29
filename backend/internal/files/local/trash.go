@@ -1,0 +1,333 @@
+package local
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+const dateTime = "2006-01-02T15:04:05"
+
+type bin struct {
+	dir, root string
+	android   bool
+}
+
+func (f *FS) homeBin() bin {
+	if f.DataDir == "" {
+		return bin{}
+	}
+	return bin{dir: filepath.Join(f.DataDir, "Trash")}
+}
+
+func diskBins(root string) []bin {
+	uid := strconv.Itoa(os.Getuid())
+	shared := filepath.Join(root, ".Trash")
+	bins := []bin{{dir: shared + "-" + uid, root: root}}
+	if info, err := os.Lstat(shared); err == nil && info.IsDir() && info.Mode()&os.ModeSticky != 0 {
+		bins = append([]bin{{dir: filepath.Join(shared, uid), root: root}}, bins...)
+	}
+	return bins
+}
+
+func storageBin(root string) bin {
+	return bin{dir: filepath.Join(root, ".Trash-easyfile"), root: root, android: true}
+}
+
+func (f *FS) bins() []bin {
+	var bins []bin
+	if len(f.Storage) > 0 {
+		for _, root := range f.Storage {
+			bins = append(bins, storageBin(root))
+		}
+		return bins
+	}
+	if b := f.homeBin(); b.dir != "" {
+		bins = append(bins, b)
+	}
+	seen := map[string]bool{}
+	for _, m := range f.mounts() {
+		if (m.kind == api.Disk || m.kind == api.Removable) && !seen[m.path] {
+			seen[m.path] = true
+			bins = append(bins, diskBins(m.path)...)
+		}
+	}
+	return bins
+}
+
+func (b bin) ready(create bool) bool {
+	if b.dir == "" {
+		return false
+	}
+	for _, p := range []string{b.dir, b.dir + "/files", b.dir + "/info"} {
+		if create {
+			if err := os.Mkdir(p, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				return false
+			}
+		}
+		info, err := os.Lstat(p)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+		if !b.android && (int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() || info.Mode().Perm()&0077 != 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *FS) trashFor(p string) bin {
+	if len(f.Storage) > 0 {
+		var root string
+		for _, r := range f.Storage {
+			if len(r) > len(root) && strings.HasPrefix(p, r+"/") {
+				root = r
+			}
+		}
+		if root != "" {
+			return storageBin(root)
+		}
+		return bin{}
+	}
+	if SameDevice(p, f.Home) {
+		if f.DataDir != "" {
+			os.MkdirAll(f.DataDir, 0700)
+		}
+		return f.homeBin()
+	}
+	m := f.mountFor(p)
+	if m.typ == "" || p == m.path {
+		return bin{}
+	}
+	for _, b := range diskBins(m.path) {
+		if b.ready(true) {
+			return b
+		}
+	}
+	return bin{}
+}
+
+func (b bin) id(name string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(b.dir + "\x00" + name))
+}
+
+func (f *FS) Trash(ctx context.Context, path string) (string, error) {
+	if err := check(path); err != nil {
+		return "", err
+	}
+	p := Decode(path)
+	if _, err := os.Lstat(p); err != nil {
+		return "", files.Wrap(path, err)
+	}
+	b := f.trashFor(p)
+	if !b.ready(true) || p == b.dir || strings.HasPrefix(p, b.dir+"/") || strings.HasPrefix(b.dir, p+"/") {
+		return "", &files.Error{Code: files.NoTrash, Path: path}
+	}
+	original := p
+	if b.root != "" {
+		rel, err := filepath.Rel(b.root, p)
+		if err != nil || !filepath.IsLocal(rel) {
+			return "", files.Wrap(path, os.ErrInvalid)
+		}
+		original = rel
+	}
+	escaped := strings.ReplaceAll(url.PathEscape(original), "%2F", "/")
+	base := filepath.Base(p)
+	for i := 0; ; i++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		suffix := ""
+		if i != 0 {
+			suffix = "." + strconv.Itoa(i)
+		}
+		name := base[:min(len(base), 255-len(".trashinfo")-len(suffix))] + suffix
+		meta := b.dir + "/info/" + name + ".trashinfo"
+		out, err := os.OpenFile(meta, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", files.Wrap(path, err)
+		}
+		_, err = fmt.Fprintf(out, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", escaped, time.Now().Format(dateTime))
+		if err == nil {
+			err = out.Sync()
+		}
+		if e := out.Close(); err == nil {
+			err = e
+		}
+		if err == nil {
+			err = syncDir(meta)
+		}
+		if err == nil {
+			err = rename(p, b.dir+"/files/"+name, false)
+		}
+		if err == nil {
+			return b.id(name), nil
+		}
+		os.Remove(meta)
+		if !errors.Is(err, os.ErrExist) {
+			return "", files.Wrap(path, err)
+		}
+	}
+}
+
+func (b bin) item(name string) (api.Trashed, error) {
+	var item api.Trashed
+	meta := b.dir + "/info/" + name + ".trashinfo"
+	in, err := os.OpenFile(meta, syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return item, err
+	}
+	defer in.Close()
+	data, err := io.ReadAll(io.LimitReader(in, 64<<10))
+	if err != nil {
+		return item, err
+	}
+	lines := strings.Split(string(data), "\n")
+	if strings.TrimSpace(lines[0]) != "[Trash Info]" {
+		return item, os.ErrInvalid
+	}
+	for _, line := range lines[1:] {
+		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\r"), "=")
+		switch key {
+		case "Path":
+			p, err := url.PathUnescape(value)
+			if err != nil || p == "" || strings.ContainsRune(p, 0) || filepath.Clean(p) != p {
+				return item, os.ErrInvalid
+			}
+			if !filepath.IsAbs(p) {
+				if b.root == "" || !filepath.IsLocal(p) || p == "." {
+					return item, os.ErrInvalid
+				}
+				p = filepath.Join(b.root, p)
+			}
+			item.Path = Encode(p)
+			item.Name = Encode(filepath.Base(p))
+		case "DeletionDate":
+			date, err := time.ParseInLocation(dateTime, value, time.Local)
+			if err != nil {
+				return item, err
+			}
+			item.Deleted = date.UnixNano()
+		}
+	}
+	if item.Path == "" {
+		return item, os.ErrInvalid
+	}
+	i, err := os.Lstat(b.dir + "/files/" + name)
+	if err != nil {
+		return item, err
+	}
+	item.Size = i.Size()
+	item.Kind = kind(i.Mode())
+	item.ID = b.id(name)
+	return item, nil
+}
+
+func (f *FS) ListTrash(ctx context.Context) ([]api.Trashed, error) {
+	out := []api.Trashed{}
+	for _, b := range f.bins() {
+		if !b.ready(false) {
+			continue
+		}
+		entries, err := os.ReadDir(b.dir + "/info")
+		if err != nil {
+			return nil, files.Wrap(Encode(b.dir), err)
+		}
+		for _, info := range entries {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			name, ok := strings.CutSuffix(info.Name(), ".trashinfo")
+			if !ok || name == "" || name == "." || name == ".." {
+				continue
+			}
+			if v, err := b.item(name); err == nil {
+				out = append(out, v)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (f *FS) changeTrash(id string, restore bool) error {
+	data, err := base64.RawURLEncoding.DecodeString(id)
+	dir, name, ok := strings.Cut(string(data), "\x00")
+	if err != nil || !ok || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return &files.Error{Code: files.Invalid}
+	}
+	for _, b := range f.bins() {
+		if b.dir != dir || !b.ready(false) {
+			continue
+		}
+		item, err := b.item(name)
+		if err != nil {
+			return files.Wrap("", err)
+		}
+		p := b.dir + "/files/" + name
+		if restore {
+			target := Decode(item.Path)
+			err = os.MkdirAll(filepath.Dir(target), 0700)
+			if err == nil {
+				err = rename(p, target, false)
+			}
+		} else {
+			err = os.RemoveAll(p)
+		}
+		if err != nil {
+			return files.Wrap(item.Path, err)
+		}
+		return files.Wrap(item.Path, os.Remove(b.dir+"/info/"+name+".trashinfo"))
+	}
+	return &files.Error{Code: files.NotFound}
+}
+
+func (f *FS) Restore(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return &files.Error{Code: files.Invalid}
+	}
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := f.changeTrash(id, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (f *FS) DeleteTrash(ctx context.Context, ids []string) error {
+	if ids == nil {
+		all, err := f.ListTrash(ctx)
+		if err != nil {
+			return err
+		}
+		for _, i := range all {
+			ids = append(ids, i.ID)
+		}
+	}
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := f.changeTrash(id, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}

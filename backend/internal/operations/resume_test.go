@@ -1,0 +1,90 @@
+package operations
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+type interrupted struct {
+	files.FS
+	offsets []int64
+}
+
+func (f *interrupted) Open(ctx context.Context, name string, offset int64) (io.ReadCloser, error) {
+	f.offsets = append(f.offsets, offset)
+	in, err := f.FS.Open(ctx, name, offset)
+	if err == nil && len(f.offsets) == 1 {
+		return &cut{ReadCloser: in}, nil
+	}
+	return in, err
+}
+
+type cut struct {
+	io.ReadCloser
+	read bool
+}
+
+func (c *cut) Read(buf []byte) (int, error) {
+	if c.read {
+		return 0, &files.Error{Code: files.Offline}
+	}
+	c.read = true
+	return c.ReadCloser.Read(buf[:min(len(buf), 1234)])
+}
+
+type reconnect struct{ *testRun }
+
+func (r reconnect) Wait(err error, d time.Duration) error { return nil }
+
+func TestResumeAfterConnectionBreaks(t *testing.T) {
+	src, dst := t.TempDir()+"/data", t.TempDir()
+	body := bytes.Repeat([]byte("abcd"), 5000)
+	must(t, os.WriteFile(src, body, 0600))
+	remote := &interrupted{FS: &local.FS{}}
+	control := reconnect{&testRun{disk: &local.FS{}, other: remote}}
+	spec := job(api.Copy, dst, src)
+	spec.Sources[0].FS = "other"
+	_, err := Run(t.Context(), control, spec, control, Options{})
+	must(t, err)
+	if len(control.errors) > 0 {
+		t.Fatal(control.errors)
+	}
+	if len(remote.offsets) != 2 || remote.offsets[1] != 1234 {
+		t.Fatal(remote.offsets)
+	}
+	data, err := os.ReadFile(dst + "/data")
+	must(t, err)
+	if !bytes.Equal(data, body) {
+		t.Fatal("resumed data differs")
+	}
+}
+
+type fullDisk struct{ files.FS }
+
+func (f fullDisk) Space(context.Context, string) (files.Space, error) {
+	return files.Space{Free: 1, Total: 1024}, nil
+}
+func TestSpaceBeforeFirstWrite(t *testing.T) {
+	src, dst := t.TempDir()+"/file", t.TempDir()
+	must(t, os.WriteFile(src, []byte("big"), 0600))
+	run := &testRun{disk: &local.FS{}, other: fullDisk{&local.FS{}}}
+	spec := job(api.Move, dst, src)
+	spec.Dest.FS = "other"
+	if _, err := Run(t.Context(), run, spec, run, Options{}); files.CodeOf(err) != files.NoSpace {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dst); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}

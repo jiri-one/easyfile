@@ -1,0 +1,145 @@
+package operations
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"path"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+func (p *plan) copyLink(task *item) error {
+	if err := p.unchanged(task); err != nil {
+		return err
+	}
+	name := task.target
+	if task.replace {
+		name = path.Join(path.Dir(name), "."+rand.Text()+".part")
+	}
+	if err := p.dest.Symlink(p.ctx, task.entry.Target, name); err != nil {
+		return err
+	}
+	if task.replace {
+		if err := p.dest.Rename(p.ctx, name, task.target, true); err != nil {
+			p.dest.Remove(p.ctx, name)
+			return err
+		}
+	}
+	if _, ok := p.dest.(*local.FS); ok {
+		attrs := files.Attributes{Modified: &task.entry.Modified}
+		if err := p.dest.SetAttributes(p.ctx, task.target, attrs); err != nil {
+			return err
+		}
+		if p.spec.Kind == api.Move {
+			return local.SyncParent(task.target)
+		}
+	}
+	return nil
+}
+
+func partID(task *item) string {
+	source := task.source
+	id := orLocal(source.FS)
+	if source.Peer != nil {
+		id = source.Peer.Key
+	}
+	key := fmt.Sprintf("%s\x00%s\x00%d:%d", id, source.Path, task.entry.Size, task.entry.Modified)
+	hash := sha256.Sum256([]byte(key))
+	return fmt.Sprintf("%x", hash[:16])
+}
+
+func (p *plan) copyFile(task *item) error {
+	options := files.PutOptions{
+		Size: task.entry.Size, Replace: task.replace,
+		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
+	}
+	disk, localDest := p.dest.(*local.FS)
+	_, localSource := task.place.(*local.FS)
+	if !localDest || !localSource || options.Size >= 1<<20 {
+		options.Part = partID(task)
+		offset, err := p.dest.Partial(p.ctx, task.target, options.Part)
+		if err != nil {
+			return err
+		}
+		if offset < 0 || offset > options.Size {
+			return invalid(task.target)
+		}
+		options.Offset = offset
+	}
+	sent := options.Offset
+	p.control.Advance(task.source.Path, 0, sent)
+	advance := func(n int64) error {
+		if err := p.control.Check(); err != nil {
+			return err
+		}
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
+		p.control.Advance(task.source.Path, 0, n)
+		sent += n
+		return nil
+	}
+	var err error
+	if localDest && localSource {
+		err = disk.Copy(p.ctx, task.source.Path, task.target, task.entry, options, p.spec.Kind == api.Move, advance)
+	} else {
+		err = p.stream(task, options, advance)
+	}
+	if err != nil {
+		p.control.Advance(task.source.Path, 0, -sent)
+		if options.Part != "" && files.CodeOf(err) != files.Offline {
+			p.dest.DropPartial(context.WithoutCancel(p.ctx), task.target, options.Part)
+		}
+	}
+	return err
+}
+
+func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) error) error {
+	if err := p.unchanged(task); err != nil {
+		return err
+	}
+	in, err := task.place.Open(p.ctx, task.source.Path, options.Offset)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	reader := &checkedReader{
+		source: in, remaining: options.Size - options.Offset, advance: advance,
+		verify: func() error { return p.unchanged(task) },
+	}
+	return p.dest.Put(p.ctx, task.target, reader, options)
+}
+
+type checkedReader struct {
+	source    io.Reader
+	remaining int64
+	advance   func(int64) error
+	verify    func() error
+}
+
+func (r *checkedReader) Read(buf []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	n, err := r.source.Read(buf)
+	r.remaining -= int64(n)
+	if r.remaining < 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	if r.remaining == 0 {
+		if e := r.verify(); e != nil {
+			return 0, e
+		}
+	} else if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	if e := r.advance(int64(n)); e != nil {
+		return 0, e
+	}
+	return n, err
+}
