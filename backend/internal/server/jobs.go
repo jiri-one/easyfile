@@ -16,7 +16,7 @@ func (s *Server) registerJobs() error {
 	}
 	manager.SetDevices(s.Identity.Devices)
 	s.Jobs = manager
-	if err := manager.ResumeRevocations(); err != nil {
+	if err := manager.ResumeRevocations(s.net.connections); err != nil {
 		manager.Close()
 		return err
 	}

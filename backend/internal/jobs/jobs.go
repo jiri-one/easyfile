@@ -23,6 +23,7 @@ type Manager struct {
 	jobs     map[string]*task
 	undo     []undoEntry
 	devices  func() []api.Device
+	peers    Peers
 	resolver operations.Resolver
 	publish  func(owner string, event api.Event)
 	ctx      context.Context

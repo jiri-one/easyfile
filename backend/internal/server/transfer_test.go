@@ -589,6 +589,14 @@ func TestRevocationAfterForgettingAndRestart(t *testing.T) {
 	if err := pc.Jobs.Action("", job.ID, "forget", api.Answer{}); err != nil {
 		t.Fatal(err)
 	}
+	call(t, pc, "DELETE", "connections/"+from, "", 204)
+	entries, err := os.ReadDir(pc.Dirs.State + "/jobs")
+	if err != nil || len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".revoke") {
+		t.Fatal(entries, err)
+	}
+	if info, err := entries[0].Info(); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("ticket removal not private", err)
+	}
 	pc.Jobs.Close()
 	pc.closeNetwork()
 	online.Store(true)

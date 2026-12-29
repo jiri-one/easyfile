@@ -391,3 +391,22 @@ def test_remote_undo_is_private(c):
     nas.start()
     success(pc.wait(undo))
     assert source.read_text() == 'draft'
+
+
+def test_cancel_after_removing_the_source(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    for m in (nas, server):
+        (m.home / 'file').write_text(m.name)
+    job = pc.start_job('move', [('nas', nas.home / 'file')], ('server', server.home), conflicts='ask')
+    pc.wait(job, {'asking'})
+    assert tickets(nas)
+    server.crash()
+    nas.crash()
+    pc.post(f"/v1/jobs/{job['id']}/cancel")
+    pc.call('DELETE', '/v1/connections/nas')
+    pc.crash()
+    nas.start()
+    pc.start()
+    assert pc.wait(job)['state'] == 'cancelled'
+    wait_for(lambda: not tickets(nas), 'ticket removal without saved connection', timeout=5)
+    assert (nas.home / 'file').read_text() == 'nas'

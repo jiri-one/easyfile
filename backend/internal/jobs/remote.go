@@ -120,9 +120,16 @@ func (d *mirror) revoke(ctx context.Context, m *Manager) error {
 	if err != nil {
 		return err
 	}
-	err = client.JSON(ctx, "DELETE", "tickets/"+d.Ticket.ID, nil, nil, nil)
-	if err == nil || files.CodeOf(err) == files.NotFound {
-		d.Ticket = api.Ticket{}
+	if err := removeTicket(ctx, client, d.Ticket.ID); err != nil {
+		return err
+	}
+	d.Ticket = api.Ticket{}
+	return nil
+}
+
+func removeTicket(ctx context.Context, client *remote.Client, id string) error {
+	err := client.JSON(ctx, "DELETE", "tickets/"+id, nil, nil, nil)
+	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}
 	return err
@@ -130,25 +137,29 @@ func (d *mirror) revoke(ctx context.Context, m *Manager) error {
 
 type revocation struct {
 	Issuer, ID string
+	Source     *api.Peer `json:",omitempty"`
 	Until      time.Time
 	path       string
 }
 
-func (m *Manager) retire(d *mirror) *revocation {
+func (m *Manager) retire(d *mirror) (*revocation, error) {
 	if d.Ticket.ID == "" {
-		return nil
+		return nil, nil
 	}
 	p := &revocation{Issuer: d.Issuer, ID: d.Ticket.ID, Until: time.Now().Add(7 * 24 * time.Hour),
 		path: filepath.Join(m.dir, rand.Text()+".revoke")}
 	d.Ticket = api.Ticket{}
-	// Cleanup must survive forgetting the job while the issuer is away.
-	if err := config.Save(p.path, p); err != nil {
-		slog.Warn("Cannot save pending ticket removal")
+	// The user can remove the connection while its issuer is away.
+	if m.peers != nil {
+		if source, ok := m.peers.Peer(p.Issuer); ok {
+			p.Source = &source
+		}
 	}
-	return p
+	return p, files.Wrap("", config.Save(p.path, p))
 }
 
-func (m *Manager) ResumeRevocations() error {
+func (m *Manager) ResumeRevocations(peers Peers) error {
+	m.peers = peers
 	paths, err := os.ReadDir(m.dir)
 	if err != nil {
 		return err
@@ -169,22 +180,44 @@ func (m *Manager) ResumeRevocations() error {
 }
 
 func (m *Manager) revokeNow(p *revocation, timeout time.Duration) bool {
-	ctx, cancel := context.WithTimeout(m.ctx, timeout)
+	ctx, cancel := context.WithTimeout(m.ctx, min(timeout, time.Until(p.Until)))
 	defer cancel()
-	d := mirror{Issuer: p.Issuer, Ticket: api.Ticket{ID: p.ID}}
-	if time.Now().Before(p.Until) && d.revoke(ctx, m) != nil {
+	if time.Now().Before(p.Until) {
+		var err error
+		if p.Source != nil && !m.sameIssuer(p) {
+			client := remote.New(*p.Source)
+			defer client.Close()
+			err = removeTicket(ctx, client, p.ID)
+		} else {
+			d := mirror{Issuer: p.Issuer, Ticket: api.Ticket{ID: p.ID}}
+			err = d.revoke(ctx, m)
+		}
+		if err != nil && time.Now().Before(p.Until) {
+			return false
+		}
+	}
+	err := os.Remove(p.path)
+	return err == nil || errors.Is(err, os.ErrNotExist)
+}
+
+func (m *Manager) sameIssuer(p *revocation) bool {
+	if m.peers == nil {
 		return false
 	}
-	os.Remove(p.path)
-	return true
+	current, ok := m.peers.Peer(p.Issuer)
+	return ok && current.Key == p.Source.Key
 }
 
 func (m *Manager) revokeLater(p *revocation) {
 	for delay := time.Second; m.ctx.Err() == nil && !m.revokeNow(p, 10*time.Second); delay = min(2*delay, time.Minute) {
+		pause := delay
+		if remaining := time.Until(p.Until); remaining > 0 {
+			pause = min(delay, remaining)
+		}
 		select {
 		case <-m.ctx.Done():
 			return
-		case <-time.After(delay):
+		case <-time.After(pause):
 		}
 	}
 }
@@ -311,7 +344,10 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.Job = job
 		}
 		if done {
-			pending := m.retire(&d)
+			pending, saveErr := m.retire(&d)
+			if saveErr != nil {
+				t.addError(api.Location{}, saveErr)
+			}
 			t.Remote = &d
 			if t.Job.State == api.Done {
 				t.rememberUndo(operations.Undo{})
@@ -366,12 +402,12 @@ func (m *Manager) cancelDirect(t *task) (mirror, *revocation, error) {
 		return mirror{}, nil, &files.Error{Code: files.Offline, Err: errors.New("waiting for the machine to confirm the job")}
 	}
 	t.cancel()
-	p := m.retire(&d)
+	p, err := m.retire(&d)
 	t.Remote = &d
 	t.Job.State = api.Cancelled
 	t.waiting = nil
 	t.finish()
-	return d, p, nil
+	return d, p, err
 }
 
 func (m *Manager) stopRunner(t *task, d mirror) {

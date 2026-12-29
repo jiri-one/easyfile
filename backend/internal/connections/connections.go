@@ -274,7 +274,7 @@ func (m *Manager) Peer(id string) (api.Peer, bool) {
 	if e == nil || e.Kind != api.EasyFile {
 		return api.Peer{}, false
 	}
-	return api.Peer{Key: e.Key, Address: Address(e.Address)}, true
+	return api.Peer{Key: e.Key, Address: Address(e.Address), Token: e.Token}, true
 }
 
 func (m *Manager) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
