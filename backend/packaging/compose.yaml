@@ -12,6 +12,5 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 192m
     cpu_shares: 256
     restart: unless-stopped

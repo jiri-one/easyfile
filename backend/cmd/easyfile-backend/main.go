@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/server"
+	"golang.org/x/sys/unix"
 )
 
 const usage = `Usage: easyfile-backend COMMAND
@@ -70,6 +72,7 @@ func serve(args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected argument")
 	}
+	limitMemory()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	s, err := server.New(dirs)
@@ -84,6 +87,14 @@ func serve(args []string) error {
 		timeout = time.Minute
 	}
 	return s.Serve(ctx, timeout)
+}
+
+// limitMemory keeps garbage below the MemoryHigh of the systemd unit.
+func limitMemory() {
+	var system unix.Sysinfo_t
+	if os.Getenv("GOMEMLIMIT") == "" && unix.Sysinfo(&system) == nil {
+		debug.SetMemoryLimit(int64(system.Totalram) * int64(system.Unit) / 8)
+	}
 }
 
 func listenArgs(args []string) []string {

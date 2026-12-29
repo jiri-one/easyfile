@@ -11,9 +11,8 @@ LockPersonality=yes
 RestrictRealtime=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-Environment=GOMEMLIMIT=64MiB
-MemoryHigh=96M
-MemoryMax=192M
+MemoryHigh=15%
+MemoryMax=25%
 CPUWeight=25
 IOWeight=25
 

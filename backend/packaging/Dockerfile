@@ -11,7 +11,7 @@ FROM scratch
 COPY --from=build /out/easyfile-backend /easyfile-backend
 USER 65532:65532
 ENV HOME=/srv/data XDG_CONFIG_HOME=/state/config XDG_STATE_HOME=/state/state \
-    XDG_RUNTIME_DIR=/state/run XDG_DATA_HOME=/state/data TMPDIR=/state GOMEMLIMIT=64MiB
+    XDG_RUNTIME_DIR=/state/run XDG_DATA_HOME=/state/data TMPDIR=/state
 EXPOSE 13279/tcp
 ENTRYPOINT ["/easyfile-backend"]
 CMD ["serve", "--listen"]
