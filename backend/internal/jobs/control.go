@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"path"
@@ -109,6 +110,47 @@ func (t *task) Advance(name string, count, bytes int64) {
 	t.lastEvent = time.Now()
 	t.lastBytes = t.Job.Bytes.Done
 	t.emit()
+}
+
+func (t *task) trackPart(name, part string) {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	if t.ctx.Err() != nil {
+		return
+	}
+	t.Parts = maps.Clone(t.Parts)
+	if part == "" {
+		delete(t.Parts, name)
+		return
+	}
+	if t.Parts == nil {
+		t.Parts = make(map[string]string)
+	}
+	t.Parts[name] = part
+}
+
+// Cancellation can precede a fresh scan when the source has gone offline.
+func (t *task) dropPreviousParts(input record) {
+	if input.Spec.Dest == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.manager.ctx, 2*time.Second)
+	defer cancel()
+	dest := *input.Spec.Dest
+	d, err := operations.DirectoryID(dest.Path)
+	if err != nil || input.Folders[dest.Path] != (operations.Folder{Device: d.Device, Inode: d.Inode}) {
+		return
+	}
+	fs, err := t.manager.resolver.Resolve(ctx, dest)
+	if err != nil {
+		return
+	}
+	for name, part := range input.Parts {
+		if ctx.Err() != nil {
+			return
+		}
+		fs.DropPartial(ctx, name, part)
+	}
 }
 
 func (t *task) Stored() {

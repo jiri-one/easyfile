@@ -4,9 +4,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -112,4 +114,66 @@ func TestCancelStuckWorkerAndForget(t *testing.T) {
 	if _, err := m.Get("", j.ID); files.CodeOf(err) != files.NotFound {
 		t.Fatal(err)
 	}
+}
+
+type awaySource struct {
+	files.FS
+	source string
+	away   atomic.Bool
+}
+
+func (d *awaySource) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+
+func (d *awaySource) Stat(ctx context.Context, p string) (files.Details, error) {
+	if d.away.Load() && p == d.source {
+		return files.Details{}, &files.Error{Code: files.Offline}
+	}
+	return d.FS.Stat(ctx, p)
+}
+
+func (d *awaySource) Open(context.Context, string, int64) (io.ReadCloser, error) {
+	return io.NopCloser(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(&files.Error{Code: files.Offline}))), nil
+}
+
+func TestCancelAfterRestartWithSourceOffline(t *testing.T) {
+	state, to := t.TempDir(), t.TempDir()
+	d := &awaySource{FS: &local.FS{}, source: t.TempDir() + "/large"}
+	check(t, os.WriteFile(d.source, make([]byte, 1<<20), 0600))
+	m, err := New(state, d, nil)
+	check(t, err)
+	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Dest: &api.Location{Path: to}, Sources: []api.Location{{FS: "nas", Path: d.source}}})
+	check(t, err)
+	wait(t, m, j.ID, api.Waiting)
+	m.Close()
+	list, err := os.ReadDir(to)
+	if err != nil || len(list) != 1 || !strings.HasSuffix(list[0].Name(), ".part") {
+		t.Fatal(list, err)
+	}
+	d.away.Store(true)
+	m, err = New(state, d, nil)
+	check(t, err)
+	defer m.Close()
+	m.Restart()
+	wait(t, m, j.ID, api.Waiting)
+	check(t, m.Action("", j.ID, "cancel", api.Answer{}))
+	wait(t, m, j.ID, api.Cancelled)
+	if list, err := os.ReadDir(to); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+}
+
+func TestCloseImmediatelyAfterCancel(t *testing.T) {
+	state, to := t.TempDir(), t.TempDir()
+	d := &awaySource{FS: &local.FS{}, source: t.TempDir() + "/missing"}
+	d.away.Store(true)
+	m, err := New(state, d, nil)
+	check(t, err)
+	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Dest: &api.Location{Path: to}, Sources: []api.Location{{FS: "nas", Path: d.source}}})
+	check(t, err)
+	wait(t, m, j.ID, api.Waiting)
+	check(t, m.Action("", j.ID, "cancel", api.Answer{}))
+	m.Close()
+	m = manager(t, state)
+	m.Restart()
+	wait(t, m, j.ID, api.Cancelled)
 }

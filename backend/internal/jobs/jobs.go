@@ -30,6 +30,7 @@ type Manager struct {
 }
 
 type record struct {
+	Parts      map[string]string            `json:",omitempty"`
 	ArchiveTag string                       `json:",omitempty"`
 	Folders    map[string]operations.Folder `json:",omitempty"`
 	Restarts   int                          `json:",omitempty"`
@@ -159,8 +160,14 @@ func (t *task) run(input record) {
 			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
+		if d := input.Spec.Dest; d != nil && (d.FS == "" || d.FS == api.Local) {
+			options.TrackPart = t.trackPart
+		}
 		if err == nil {
 			undo, err = t.execute(input.Spec, options)
+		}
+		if len(input.Parts) > 0 && t.ctx.Err() != nil && m.ctx.Err() == nil {
+			t.dropPreviousParts(input)
 		}
 	}
 	m.mu.Lock()
@@ -169,6 +176,7 @@ func (t *task) run(input record) {
 	if m.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
 		return
 	}
+	t.Parts = nil
 	t.ArchiveTag = input.ArchiveTag
 	switch {
 	case t.ctx.Err() != nil:
@@ -264,6 +272,15 @@ func (m *Manager) Busy() bool {
 func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return
+	}
+	for _, t := range m.jobs {
+		if t.Remote == nil && t.ctx != nil && t.ctx.Err() != nil && t.Job.Finished == 0 {
+			t.Job.State = api.Cancelled
+			t.finish()
+		}
+	}
 	m.cancel()
 	for _, t := range m.jobs {
 		if t.ctx != nil && t.Job.Finished == 0 {

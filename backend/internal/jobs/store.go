@@ -93,7 +93,7 @@ func (m *Manager) End(owner string) {
 }
 
 func (t *task) clearRestarts() {
-	if t.Restarts != 0 {
+	if t.Restarts != 0 || t.manager.ctx.Err() != nil && len(t.Parts) > 0 {
 		t.Restarts = 0
 		if err := t.save(); err != nil {
 			slog.Warn("Could not clear the job restart counter")
