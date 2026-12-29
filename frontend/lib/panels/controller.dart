@@ -35,6 +35,8 @@ class PanelController extends ChangeNotifier {
   final sizes = <String, int>{};
   int selectedBytes = 0;
   String search = '';
+  bool get noMatch =>
+      search.isNotEmpty && current?.searchKey.contains(fold(search)) != true;
   String? editing;
   bool editingPath = false;
 

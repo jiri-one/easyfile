@@ -113,6 +113,8 @@ class PanelView extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (panel.noMatch)
+                          Flexible(child: _fit(t.panelNoMatch)),
                       ] else ...[
                         Expanded(child: _fit(selection)),
                         if (phone && space != null && panel.selected.isEmpty)

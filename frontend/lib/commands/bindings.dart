@@ -31,6 +31,9 @@ String? shortcut(KeyEvent event) {
       printed != null &&
       '+-*?0123456789'.contains(printed) &&
       printed.length == 1;
+  final altGraph =
+      keyboard.logicalKeysPressed.contains(LogicalKeyboardKey.altRight) ||
+      keyboard.logicalKeysPressed.contains(LogicalKeyboardKey.altGraph);
   final question = const CharacterActivator(
     '?',
     control: true,
@@ -43,8 +46,8 @@ String? shortcut(KeyEvent event) {
       : fallback;
   if (label.isEmpty) return null;
   return [
-    if (keyboard.isControlPressed) 'Ctrl',
-    if (keyboard.isAltPressed) 'Alt',
+    if (keyboard.isControlPressed && !altGraph) 'Ctrl',
+    if (keyboard.isAltPressed && !altGraph) 'Alt',
     if (keyboard.isMetaPressed) 'Meta',
     if (keyboard.isShiftPressed && !symbol && !question) 'Shift',
     label.length == 1 ? label.toUpperCase() : label,
