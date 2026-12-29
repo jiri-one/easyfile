@@ -254,3 +254,29 @@ func TestOnlyOneReplacementOfApprovedTarget(t *testing.T) {
 		t.Fatal(found)
 	}
 }
+
+func TestDropMarkedOnlyTouchesTheChosenFileAndJob(t *testing.T) {
+	dir := t.TempDir()
+	target := dir + "/" + strings.Repeat("x", 232)
+	const mark = "a1234567deadbeef"
+	part := mark + "0123456789abcdef"
+	own, err := partName(target, part)
+	must(t, err)
+	other, err := partName(target, "b"+part[1:])
+	must(t, err)
+	sibling, err := partName(dir+"/sibling", part)
+	must(t, err)
+	for _, p := range []string{own, other, sibling} {
+		must(t, os.WriteFile(p, []byte("partial"), 0600))
+	}
+	must(t, DropMarked(t.Context(), target, mark))
+	if _, err := os.Stat(own); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	for _, p := range []string{other, sibling} {
+		data, err := os.ReadFile(p)
+		if err != nil || string(data) != "partial" {
+			t.Fatal(p, err)
+		}
+	}
+}

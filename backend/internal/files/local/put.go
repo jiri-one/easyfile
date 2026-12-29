@@ -150,6 +150,33 @@ func (f *FS) DropPartial(ctx context.Context, path, part string) error {
 	return dropPartial(path, part)
 }
 
+func DropMarked(ctx context.Context, path, mark string) error {
+	name, err := partName(path, mark+"0000000000000000")
+	if err != nil {
+		return err
+	}
+	dir, base := filepath.Split(name)
+	prefix := strings.TrimSuffix(base, "0000000000000000.part")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return files.Wrap(path, err)
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if e.Type().IsRegular() && strings.HasPrefix(e.Name(), prefix) && strings.HasSuffix(e.Name(), ".part") {
+			part := mark + strings.TrimSuffix(e.Name()[len(prefix):], ".part")
+			if (files.PutOptions{Stage: part}).ValidStage() {
+				if err := dropPartial(path, part); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func dropPartial(path, part string) error {
 	p, err := partName(path, part)
 	if err != nil {

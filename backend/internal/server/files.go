@@ -279,6 +279,16 @@ func partial(ctx context.Context, req *fileRequest) (any, error) {
 
 func dropPartial(ctx context.Context, req *fileRequest) (any, error) {
 	q := req.request.URL.Query()
+	if q.Has("mark") {
+		grant, ok := req.place.(*ticketFS)
+		mark := q.Get("mark")
+		if !ok || len(grant.access.Names) == 0 || len(mark) != 16 || strings.Trim(mark, "0123456789abcdef") != "" {
+			return nil, invalid
+		}
+		return nil, grant.write(req.Path, true, func(at string) error {
+			return local.DropMarked(ctx, at, mark)
+		})
+	}
 	if q.Has("keep") {
 		keep, err := strconv.ParseInt(q.Get("keep"), 10, 64)
 		if err != nil || keep <= 0 {
