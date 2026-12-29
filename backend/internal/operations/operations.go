@@ -19,6 +19,7 @@ type Resolver interface {
 type Control interface {
 	Check() error
 	Plan(int64, int64, []api.Conflict) (api.Answer, error)
+	Grow(count, bytes int64)
 	Advance(name string, count, bytes int64)
 	Problem(api.Location, error)
 	Wait(error, time.Duration) error

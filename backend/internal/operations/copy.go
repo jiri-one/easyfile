@@ -40,12 +40,12 @@ func WriteLink(ctx context.Context, dest files.FS, target, name string, replace 
 }
 
 func (p *plan) writeLink(task *item) error {
-	if err := WriteLink(p.writeContext(task), p.dest, task.entry.Target, task.target, task.replace); err != nil {
+	if err := WriteLink(p.writeContext(task), p.dest, task.entry.Target, task.target(), task.replace); err != nil {
 		return err
 	}
 	if _, ok := p.dest.(*local.FS); ok {
 		attrs := files.Attributes{Modified: &task.entry.Modified}
-		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, task.target, attrs)); err != nil {
+		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, task.target(), attrs)); err != nil {
 			return err
 		}
 	}
@@ -53,7 +53,7 @@ func (p *plan) writeLink(task *item) error {
 }
 
 func (p *plan) partID(task *item) string {
-	source := task.source
+	source := task.source()
 	id := orLocal(source.FS)
 	if source.Peer != nil {
 		id = source.Peer.Key
@@ -69,6 +69,17 @@ func perFileSync(dest files.FS, required bool) bool {
 	return required && !batch
 }
 
+func (p *plan) partial(task *item, part string) (int64, error) {
+	offset, err := p.dest.Partial(p.ctx, task.target(), part)
+	if err != nil {
+		return 0, err
+	}
+	if offset < 0 || offset > task.size() {
+		return 0, invalid(task.target())
+	}
+	return offset, nil
+}
+
 func (p *plan) copyFile(task *item) error {
 	options := files.PutOptions{
 		Size: task.entry.Size, Replace: task.replace,
@@ -76,20 +87,19 @@ func (p *plan) copyFile(task *item) error {
 		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
 	}
 	disk, localDest := p.dest.(*local.FS)
-	_, localSource := task.place.(*local.FS)
+	_, localSource := task.place().(*local.FS)
 	if options.Size >= 1<<20 {
 		options.Part = p.partID(task)
-		offset, err := p.dest.Partial(p.ctx, task.target, options.Part)
+		offset, err := p.partial(task, options.Part)
 		if err != nil {
 			return err
-		}
-		if offset < 0 || offset > options.Size {
-			return invalid(task.target)
 		}
 		options.Offset = offset
 	}
 	sent := options.Offset
-	p.control.Advance(task.source.Path, 0, sent)
+	if sent != 0 {
+		p.control.Advance(task.entry.Name, 0, sent)
+	}
 	advance := func(n int64) error {
 		if err := p.control.Check(); err != nil {
 			return err
@@ -97,20 +107,20 @@ func (p *plan) copyFile(task *item) error {
 		if err := p.ctx.Err(); err != nil {
 			return err
 		}
-		p.control.Advance(task.source.Path, 0, n)
+		p.control.Advance(task.entry.Name, 0, n)
 		sent += n
 		return nil
 	}
 	var err error
 	if localDest && localSource {
-		err = disk.Copy(p.writeContext(task), task.source.Path, task.target, task.entry, options, advance)
+		err = disk.Copy(p.writeContext(task), task.source().Path, task.target(), task.entry, options, advance)
 	} else {
 		err = p.stream(task, options, advance)
 	}
 	if err != nil {
-		p.control.Advance(task.source.Path, 0, -sent)
+		p.control.Advance(task.entry.Name, 0, -sent)
 		if options.Part != "" && files.CodeOf(err) != files.Offline {
-			p.dest.DropPartial(context.WithoutCancel(p.ctx), task.target, options.Part)
+			p.dest.DropPartial(context.WithoutCancel(p.ctx), task.target(), options.Part)
 		}
 	}
 	return err
@@ -120,13 +130,13 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 	var in io.ReadCloser
 	var err error
 	reader := &checkedReader{remaining: options.Size - options.Offset, advance: advance}
-	if src, ok := task.place.(*remote.Client); ok && options.Offset == 0 && options.Size <= remote.SnapshotLimit {
-		in, err = src.OpenSnapshot(p.ctx, task.source.Path, task.entry)
+	if src, ok := task.place().(*remote.Client); ok && options.Offset == 0 && options.Size <= remote.SnapshotLimit {
+		in, err = src.OpenSnapshot(p.ctx, task.source().Path, task.entry)
 	} else {
 		if err := p.unchanged(task); err != nil {
 			return err
 		}
-		in, err = task.place.Open(p.ctx, task.source.Path, options.Offset)
+		in, err = task.place().Open(p.ctx, task.source().Path, options.Offset)
 		reader.verify = func() error { return p.unchanged(task) }
 	}
 	if err != nil {
@@ -134,7 +144,7 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 	}
 	defer in.Close()
 	reader.source = in
-	return p.dest.Put(p.writeContext(task), task.target, reader, options)
+	return p.dest.Put(p.writeContext(task), task.target(), reader, options)
 }
 
 type checkedReader struct {

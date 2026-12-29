@@ -23,12 +23,12 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	if source.Kind != files.File {
 		return false, nil
 	}
-	left, err := task.place.Open(p.ctx, task.source.Path, 0)
+	left, err := task.place().Open(p.ctx, task.source().Path, 0)
 	if err != nil {
 		return false, err
 	}
 	defer left.Close()
-	right, err := p.dest.Open(p.ctx, task.target, 0)
+	right, err := p.dest.Open(p.ctx, task.target(), 0)
 	if err != nil {
 		return false, err
 	}

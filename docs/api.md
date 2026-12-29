@@ -134,6 +134,8 @@ Everything that can take long is a job. A job belongs to the backend that runs i
 
 `conflicts` says what happens to files that already exist: `ask`, `overwrite`, `newer` (overwrite older ones), `skip` or `rename` (keep both). Existing folders are merged.
 
+Copy, move and pack number repeated source names in selection order, for example `cover.jpg`, `cover (2).jpg`. The order survives a restart. A whole folder moved by rename counts as one item. If the file system refuses the rename, the totals grow to include the contents.
+
 A **job**:
 
 ```json

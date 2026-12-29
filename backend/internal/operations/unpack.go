@@ -17,10 +17,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+type memberKey struct {
+	parent *item
+	name   string
+}
+
 type extraction struct {
 	*plan
 	source api.Location
-	index  map[string]*item
+	index  map[memberKey]*item
 	root   *os.Root
 }
 
@@ -44,7 +49,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 	}
 	x := &extraction{
 		plan:   &plan{ctx: ctx, control: control, spec: spec, dest: dest, options: options},
-		source: source, index: make(map[string]*item),
+		source: source, index: make(map[memberKey]*item),
 	}
 	if _, ok := dest.(*local.FS); ok {
 		x.root, err = os.OpenRoot(local.Decode(spec.Dest.Path))
@@ -78,7 +83,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			task.skip = true
 		}
 		if task.skip {
-			control.Advance(task.target, 1, task.size())
+			control.Advance(task.target(), 1, task.size())
 			continue
 		}
 		if task.entry.Kind != files.Dir {
@@ -88,7 +93,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			control.Problem(source, err)
 			task.skip = true
 		}
-		control.Advance(task.target, 1, 0)
+		control.Advance(task.target(), 1, 0)
 	}
 	if err := archive.walk(false, x.extract); err != nil {
 		return err
@@ -128,12 +133,9 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		return invalid(name)
 	}
 	for i, part := range parts {
-		rel := part
-		if parent != nil {
-			rel = path.Join(parent.relative, part)
-		}
+		key := memberKey{parent, part}
 		last := i == len(parts)-1
-		if old, ok := x.index[rel]; ok {
+		if old, ok := x.index[key]; ok {
 			if old.entry.Kind != files.Dir || last && entry.Kind != files.Dir {
 				x.control.Problem(x.source, invalid(name))
 				return nil
@@ -148,18 +150,22 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		if last {
 			child = entry
 		}
-		task := &item{
-			source: x.source, entry: child, parent: parent, relative: rel, target: path.Join(x.spec.Dest.Path, rel),
+		child.Name = strings.Clone(part)
+		task := &item{entry: child, parent: parent}
+		if parent == nil {
+			task.paths = &paths{source: x.source, relative: child.Name, target: join(x.spec.Dest.Path, child.Name)}
+		} else if child.Kind == files.Dir {
+			task.setTarget(task.target())
 		}
-		if parent == nil || parent.existing != nil && parent.existing.Entry.Kind == files.Dir {
-			info, err := x.dest.Stat(x.ctx, task.target)
+		if task.mayExist() {
+			info, err := x.dest.Stat(x.ctx, task.target())
 			if err == nil {
 				task.existing = &info
 				if child.Kind != files.Dir || info.Entry.Kind != files.Dir {
 					if x.options.Resume && sameEntry(info.Entry, child) {
 						task.skip = true
 					} else {
-						conflict := api.Conflict{Path: rel, Source: child, Dest: info.Entry}
+						conflict := api.Conflict{Path: task.relative(), Source: child, Dest: info.Entry}
 						x.conflicts = append(x.conflicts, conflict)
 					}
 				}
@@ -172,7 +178,7 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		}
 		x.bytes += task.size()
 		x.items = append(x.items, task)
-		x.index[rel] = task
+		x.index[memberKey{parent, child.Name}] = task
 		parent = task
 	}
 	return nil
@@ -183,30 +189,37 @@ func (x *extraction) atParent(task *item, run func(*item) error) error {
 	if x.root == nil {
 		return run(task)
 	}
-	rel, err := filepath.Rel(local.Decode(x.spec.Dest.Path), local.Decode(task.target))
+	rel, err := filepath.Rel(local.Decode(x.spec.Dest.Path), local.Decode(task.target()))
 	if err != nil {
 		return err
 	}
 	dir, err := x.root.OpenFile(path.Dir(rel), unix.O_DIRECTORY|unix.O_PATH|unix.O_NOFOLLOW, 0)
 	if err != nil {
-		return files.Wrap(task.target, err)
+		return files.Wrap(task.target(), err)
 	}
 	defer dir.Close()
 	pinned := *task
-	pinned.target = "/proc/self/fd/" + strconv.Itoa(int(dir.Fd())) + "/" + local.Encode(path.Base(rel))
+	dirPath := "/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))
+	pinned.paths = &paths{target: dirPath + "/" + local.Encode(path.Base(rel))}
 	return run(&pinned)
 }
 
 func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error {
-	task := x.index[archivePath(name)]
+	var task *item
+	for part := range strings.SplitSeq(archivePath(name), "/") {
+		task = x.index[memberKey{task, part}]
+		if task == nil {
+			return nil
+		}
+	}
 	if task == nil || task.skip || task.entry.Kind == files.Dir || task.complete {
 		return nil
 	}
 	if entry != task.entry {
 		return changed(name)
 	}
-	if sameFS(x.source, *x.spec.Dest) && x.source.Path == task.target {
-		return invalid(task.target)
+	if sameFS(x.source, *x.spec.Dest) && x.source.Path == task.target() {
+		return invalid(task.target())
 	}
 	err := x.atParent(task, func(file *item) error {
 		if err := x.checkTarget(file); err != nil {
@@ -220,8 +233,8 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 			Attributes: files.Attributes{Mode: &mode, Modified: &entry.Modified},
 			Size:       entry.Size, Replace: file.replace, Sync: perFileSync(x.dest, file.replace),
 		}
-		reader := &memberReader{input: in, control: x.control, name: task.target}
-		if err := x.dest.Put(x.writeContext(file), file.target, reader, options); err != nil {
+		reader := &memberReader{input: in, control: x.control, name: task.target()}
+		if err := x.dest.Put(x.writeContext(file), file.target(), reader, options); err != nil {
 			return err
 		}
 		return x.specialMode(file)
@@ -230,10 +243,10 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		if files.CodeOf(err) == files.NoSpace || x.ctx.Err() != nil {
 			return err
 		}
-		x.control.Problem(x.source, files.Wrap(task.target, err))
+		x.control.Problem(x.source, files.Wrap(task.target(), err))
 	} else {
 		task.complete = true
-		x.control.Advance(task.target, 1, 0)
+		x.control.Advance(task.target(), 1, 0)
 	}
 	return nil
 }
@@ -244,7 +257,7 @@ func (x *extraction) setDirectory(task *item) error {
 	if task.entry.Modified != 0 {
 		attrs.Modified = &task.entry.Modified
 	}
-	if err := local.MetadataError(x.dest.SetAttributes(x.ctx, task.target, attrs)); err != nil {
+	if err := local.MetadataError(x.dest.SetAttributes(x.ctx, task.target(), attrs)); err != nil {
 		return err
 	}
 	return x.specialMode(task)
@@ -254,7 +267,7 @@ func (x *extraction) specialMode(task *item) error {
 	if x.root == nil || task.entry.Mode&07000 == 0 || os.Geteuid() == 0 {
 		return nil
 	}
-	err := unix.Fchmodat(unix.AT_FDCWD, local.Decode(task.target), task.entry.Mode, unix.AT_SYMLINK_NOFOLLOW)
+	err := unix.Fchmodat(unix.AT_FDCWD, local.Decode(task.target()), task.entry.Mode, unix.AT_SYMLINK_NOFOLLOW)
 	return local.MetadataError(err)
 }
 

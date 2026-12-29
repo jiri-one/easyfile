@@ -39,20 +39,15 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if len(contents.items) == 0 {
 		return invalid(archive.Path)
 	}
-	seen := make(map[string]bool)
 	for _, file := range contents.items {
-		if seen[file.relative] {
-			return invalid(file.relative)
-		}
-		seen[file.relative] = true
-		if sameFS(file.source, archive) && file.parent == nil {
-			if err := safeDestination(file.place, file.source.Path, archive.Path, file.entry.Kind); err != nil {
+		if file.parent == nil && sameFS(file.source(), archive) {
+			if err := safeDestination(file.place(), file.source().Path, archive.Path, file.entry.Kind); err != nil {
 				return err
 			}
 		}
 	}
 	source := files.Entry{Name: path.Base(archive.Path), Kind: files.File, Modified: time.Now().UnixNano()}
-	target := &item{entry: source, target: archive.Path, relative: source.Name}
+	target := &item{entry: source, paths: &paths{target: archive.Path, relative: source.Name}}
 	var conflicts []api.Conflict
 	if old, err := dest.Stat(ctx, archive.Path); err == nil {
 		target.existing = &old
@@ -83,7 +78,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		done <- err
 	}()
 	opts := files.PutOptions{Size: -1, Replace: target.replace, Sync: perFileSync(dest, target.replace)}
-	err = dest.Put(output.writeContext(target), target.target, reader, opts)
+	err = dest.Put(output.writeContext(target), target.target(), reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
 	if err != nil {
@@ -125,13 +120,13 @@ func (a *archiveWriter) Close() error {
 }
 
 func (a *archiveWriter) header(file *item) (io.Writer, error) {
-	name := local.Decode(file.relative)
+	name := local.Decode(file.relative())
 	modified := time.Unix(0, file.entry.Modified)
 	mode := os.FileMode(file.entry.Mode)
-	if _, ok := file.place.(*local.FS); ok {
-		info, err := os.Lstat(local.Decode(file.source.Path))
+	if _, ok := file.place().(*local.FS); ok {
+		info, err := os.Lstat(local.Decode(file.source().Path))
 		if err != nil {
-			return nil, files.Wrap(file.source.Path, err)
+			return nil, files.Wrap(file.source().Path, err)
 		}
 		mode = info.Mode()
 	}
@@ -195,7 +190,7 @@ func (p *plan) writeArchive(output io.Writer, name string) error {
 			return err
 		}
 		if task.entry.Kind == files.File {
-			in, err := task.place.Open(p.ctx, task.source.Path, 0)
+			in, err := task.place().Open(p.ctx, task.source().Path, 0)
 			if err != nil {
 				return err
 			}
@@ -205,7 +200,7 @@ func (p *plan) writeArchive(output io.Writer, name string) error {
 					if err := p.control.Check(); err != nil {
 						return err
 					}
-					p.control.Advance(task.source.Path, 0, n)
+					p.control.Advance(task.entry.Name, 0, n)
 					return nil
 				},
 				verify: func() error { return p.unchanged(task) },
@@ -216,7 +211,7 @@ func (p *plan) writeArchive(output io.Writer, name string) error {
 				return err
 			}
 		}
-		p.control.Advance(task.source.Path, 1, 0)
+		p.control.Advance(task.entry.Name, 1, 0)
 	}
 	return archive.Close()
 }

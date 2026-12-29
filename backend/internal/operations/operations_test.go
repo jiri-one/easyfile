@@ -2,8 +2,10 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ func (r *testRun) Resolve(ctx context.Context, l api.Location) (files.FS, error)
 	return r.disk, nil
 }
 func (r *testRun) Plan(int64, int64, []api.Conflict) (api.Answer, error) { return r.answer, nil }
+func (r *testRun) Grow(int64, int64)                                     {}
 func (r *testRun) Check() error                                          { return nil }
 func (r *testRun) Advance(string, int64, int64)                          {}
 func (r *testRun) Problem(_ api.Location, err error)                     { r.errors = append(r.errors, err) }
@@ -136,5 +139,84 @@ func TestMountedTreeStopsOnlyItsSource(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+type moveDisk struct {
+	files.FS
+	listed, renamed bool
+	fallback        error
+}
+
+func (d *moveDisk) List(ctx context.Context, dir string) ([]files.Entry, error) {
+	d.listed = true
+	if !d.renamed {
+		return nil, os.ErrPermission
+	}
+	return d.FS.List(ctx, dir)
+}
+
+func (d *moveDisk) Rename(ctx context.Context, from, to string, replace bool) error {
+	d.renamed = true
+	if d.fallback != nil {
+		return d.fallback
+	}
+	return d.FS.Rename(ctx, from, to, replace)
+}
+
+func TestWholeDirectoryMoveAndFallback(t *testing.T) {
+	for _, fallback := range []error{nil, syscall.EXDEV, errors.ErrUnsupported} {
+		src, dst := t.TempDir()+"/tree", t.TempDir()
+		must(t, os.MkdirAll(src+"/child", 0700))
+		must(t, os.WriteFile(src+"/child/file", []byte("body"), 0600))
+		disk := &moveDisk{FS: &local.FS{}, fallback: fallback}
+		run := &testRun{other: disk}
+		spec := job(api.Move, dst, src)
+		spec.Sources[0].FS, spec.Dest.FS = "other", "other"
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		if len(run.errors) != 0 || disk.listed != (fallback != nil) {
+			t.Fatal(fallback, run.errors, disk.listed)
+		}
+		data, err := os.ReadFile(dst + "/tree/child/file")
+		must(t, err)
+		if string(data) != "body" {
+			t.Fatal(string(data))
+		}
+		if _, err := os.Stat(src); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestNumberingUsesOriginalOrder(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Copy, api.Move, api.Pack} {
+		root, out := t.TempDir(), t.TempDir()
+		a, b := root+"/a/cover.jpg", root+"/b/cover.jpg"
+		must(t, os.Mkdir(root+"/a", 0700))
+		must(t, os.Mkdir(root+"/b", 0700))
+		must(t, os.WriteFile(b, []byte("second"), 0600))
+		if kind != api.Move {
+			must(t, os.WriteFile(a, []byte("first"), 0600))
+		}
+		run := &testRun{disk: &local.FS{}}
+		spec := job(kind, out, a, b)
+		if kind == api.Pack {
+			spec.Dest.Path = root + "/covers.zip"
+		}
+		_, err := Run(t.Context(), run, spec, run, Options{Resume: kind == api.Move})
+		must(t, err)
+		if kind == api.Pack {
+			_, err = Run(t.Context(), run, job(api.Unpack, out, spec.Dest.Path), run, Options{})
+			must(t, err)
+		}
+		if len(run.errors) > 0 {
+			t.Fatal(run.errors)
+		}
+		data, err := os.ReadFile(out + "/cover (2).jpg")
+		must(t, err)
+		if string(data) != "second" {
+			t.Fatal(string(data))
+		}
 	}
 }

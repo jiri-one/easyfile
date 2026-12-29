@@ -76,3 +76,26 @@ func TestFlushOnceBeforeRemovingOriginals(t *testing.T) {
 		}
 	}
 }
+
+func TestDisappearingCopyKeepsOriginal(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		must(t, os.WriteFile(from+"/"+name, []byte(name), 0600))
+	}
+	disk := &flushDisk{FS: &local.FS{}, flush: func() error { return os.Remove(to + "/a") }}
+	run := &testRun{disk: &local.FS{}, other: disk}
+	spec := job(api.Move, to, from+"/a", from+"/b")
+	spec.Dest.FS = "other"
+	_, err := Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	if len(run.errors) != 1 {
+		t.Fatal(run.errors)
+	}
+	for _, file := range []string{from + "/a", to + "/b"} {
+		_, err = os.Stat(file)
+		must(t, err)
+	}
+	if _, err := os.Stat(from + "/b"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

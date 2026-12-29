@@ -3,6 +3,7 @@ package operations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -121,5 +122,35 @@ func TestResumeMoveWithDifferentContentsAndSameTime(t *testing.T) {
 	must(t, err)
 	if string(data) != "new" {
 		t.Fatal(string(data))
+	}
+}
+
+type nearlyFull struct{ files.FS }
+
+func (d nearlyFull) Space(context.Context, string) (files.Space, error) {
+	return files.Space{Free: (1 << 20) - 1234, Total: 1 << 20}, nil
+}
+
+func TestResumeCountsOnlyRemainingSpace(t *testing.T) {
+	src, dst := t.TempDir()+"/data", t.TempDir()
+	body := bytes.Repeat([]byte("abcd"), 1<<18)
+	must(t, os.WriteFile(src, body, 0600))
+	run := &testRun{disk: &local.FS{}, other: nearlyFull{&local.FS{}}}
+	spec := job(api.Copy, dst, src)
+	spec.Dest.FS = "other"
+	opts := Options{JobID: "partial", Resume: true}
+	p, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	put := files.PutOptions{Size: 1 << 20, Part: p.partID(p.items[0])}
+	err = run.other.Put(t.Context(), dst+"/data", bytes.NewReader(body[:1234]), put)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal(err)
+	}
+	_, err = Run(t.Context(), run, spec, run, opts)
+	must(t, err)
+	got, err := os.ReadFile(dst + "/data")
+	must(t, err)
+	if !bytes.Equal(got, body) {
+		t.Fatal("resumed contents differ")
 	}
 }

@@ -75,6 +75,13 @@ func (t *record) rememberChoices(conflicts []api.Conflict) {
 	}
 }
 
+func (t *task) Grow(count, bytes int64) {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	t.Job.Files.Total += count
+	t.Job.Bytes.Total += bytes
+}
+
 func (t *task) Advance(name string, count, bytes int64) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()

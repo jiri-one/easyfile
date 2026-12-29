@@ -13,41 +13,51 @@ import (
 )
 
 func (p *plan) execute(cancel context.CancelCauseFunc) error {
+	if err := p.work(cancel, p.file, func(pending chan<- *item) { p.schedule(pending, cancel) }); err != nil {
+		return err
+	}
+	p.finishDirectories()
+	if err := p.flush(); err != nil {
+		return err
+	}
+	if p.spec.Kind == api.Move {
+		if err := p.work(cancel, p.remove, p.originals); err != nil {
+			return err
+		}
+	}
+	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
+		p.removeDirectories()
+	}
+	return p.ctx.Err()
+}
+
+func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue func(chan<- *item)) error {
 	pending := make(chan *item, p.workers)
 	var workers sync.WaitGroup
-	for range min(p.workers, len(p.items)) {
+	for range p.workers {
 		workers.Go(func() {
 			for task := range pending {
 				if p.ctx.Err() != nil {
 					return
 				}
-				err := retry(p.control, func() error { return p.file(task) })
+				err := retry(p.control, func() error { return do(task) })
+				task.complete = err == nil
 				if err != nil {
 					if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 						cancel(err)
 						return
 					}
 					if p.ctx.Err() == nil {
-						p.control.Problem(task.source, err)
+						p.control.Problem(task.source(), err)
 					}
-					continue
 				}
-				task.complete = true
-				var removed int64
-				if p.dest == nil {
-					removed = task.size()
-				}
-				p.control.Advance(task.source.Path, 1, removed)
 			}
 		})
 	}
-	p.schedule(pending, cancel)
+	queue(pending)
 	close(pending)
 	workers.Wait()
-	if err := context.Cause(p.ctx); err != nil {
-		return err
-	}
-	return p.finishDirectories()
+	return context.Cause(p.ctx)
 }
 
 func (p *plan) lostAccess(err error) bool {
@@ -58,6 +68,25 @@ func (p *plan) lostAccess(err error) bool {
 	return files.CodeOf(err) == files.Denied
 }
 
+func (p *plan) checkTree(task *item) error {
+	if task.parent != nil || task.entry.Kind != files.Dir || p.spec.Kind != api.Move && p.spec.Kind != api.Delete {
+		return nil
+	}
+	return retry(p.control, func() error {
+		info, err := task.place().Stat(p.ctx, task.source().Path)
+		if err != nil {
+			return err
+		}
+		if info.Mounted != "" {
+			return &files.Error{Code: files.Mounted, Path: info.Mounted}
+		}
+		if info.Entry.Kind != files.Dir || info.Inode != task.paths.inode {
+			return changed(task.source().Path)
+		}
+		return nil
+	})
+}
+
 func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 	for i := 0; i < len(p.items); i++ {
 		if err := p.control.Check(); err != nil {
@@ -65,14 +94,20 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 			return
 		}
 		current := p.items[i]
+		if !current.skip {
+			if err := p.checkTree(current); err != nil {
+				p.control.Problem(current.source(), err)
+				current.skip = true
+			}
+		}
 		if current.skip || current.parent != nil && current.parent.skip {
 			current.skip = true
-			p.control.Advance(current.source.Path, 1, current.size())
+			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.resumed {
 			current.complete = true
-			p.control.Advance(current.source.Path, 1, current.size())
+			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.entry.Kind != files.Dir || p.spec.Kind == api.Trash {
@@ -92,45 +127,44 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 				cancel(err)
 				return
 			}
-			p.control.Problem(current.source, err)
+			p.control.Problem(current.source(), err)
 			current.skip = true
 			continue
 		}
 		if current.renamed {
-			for _, task := range p.items[i:current.end] {
-				task.complete = true
-				task.renamed = true
-				p.control.Advance(task.source.Path, 1, task.size())
-			}
-			i = current.end - 1
+			current.complete = true
+			p.control.Advance(current.entry.Name, 1, 0)
 		}
 	}
 }
 
 func (p *plan) directory(task *item) error {
 	if task.existing != nil {
-		info, err := p.dest.Stat(p.ctx, task.target)
+		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
 			return err
 		}
 		if info.Entry.Kind != files.Dir || info.Inode != task.existing.Inode {
-			return changed(task.target)
+			return changed(task.target())
 		}
 		return nil
 	}
-	if !task.incomplete && len(p.options.Retry) == 0 {
+	if task.whole {
 		if moved, err := p.rename(task); moved || err != nil {
 			return err
 		}
+		if err := p.expand(task); err != nil {
+			return err
+		}
 	}
-	return p.dest.Mkdir(p.ctx, task.target)
+	return p.dest.Mkdir(p.ctx, task.target())
 }
 
 func (p *plan) rename(task *item) (bool, error) {
-	if p.spec.Kind != api.Move || !sameFS(task.source, *p.spec.Dest) {
+	if !task.location().direct {
 		return false, nil
 	}
-	err := task.place.Rename(p.writeContext(task), task.source.Path, task.target, task.replace)
+	err := task.place().Rename(p.writeContext(task), task.source().Path, task.target(), task.replace)
 	if errors.Is(err, syscall.EXDEV) || files.CodeOf(err) == files.Unsupported {
 		return false, nil
 	}
@@ -139,20 +173,32 @@ func (p *plan) rename(task *item) (bool, error) {
 }
 
 func (p *plan) file(task *item) error {
+	if err := p.apply(task); err != nil {
+		return err
+	}
+	var removed int64
+	if p.dest == nil {
+		removed = task.size()
+	}
+	p.control.Advance(task.entry.Name, 1, removed)
+	return nil
+}
+
+func (p *plan) apply(task *item) error {
 	switch p.spec.Kind {
 	case api.Trash:
-		bin, ok := task.place.(TrashFS)
+		bin, ok := task.place().(TrashFS)
 		if !ok {
-			return &files.Error{Code: files.NoTrash, Path: task.source.Path}
+			return &files.Error{Code: files.NoTrash, Path: task.source().Path}
 		}
-		id, err := bin.Trash(p.ctx, task.source.Path)
-		task.trashID = id
+		id, err := bin.Trash(p.ctx, task.source().Path)
+		task.paths.trashID = id
 		return err
 	case api.Delete:
 		if err := p.unchanged(task); err != nil {
 			return err
 		}
-		return task.place.Remove(p.ctx, task.source.Path)
+		return task.place().Remove(p.ctx, task.source().Path)
 	}
 	if err := p.checkTarget(task); err != nil {
 		return err
@@ -163,7 +209,7 @@ func (p *plan) file(task *item) error {
 		}
 		if moved, err := p.rename(task); moved || err != nil {
 			if moved {
-				p.control.Advance(task.source.Path, 0, task.size())
+				p.control.Advance(task.entry.Name, 0, task.size())
 			}
 			return err
 		}
@@ -179,17 +225,21 @@ func changed(name string) error {
 }
 
 func (p *plan) unchanged(task *item) error {
-	info, err := task.place.Stat(p.ctx, task.source.Path)
+	info, err := task.place().Stat(p.ctx, task.source().Path)
 	if err != nil {
 		return err
 	}
-	if !sameEntry(info.Entry, task.entry) {
-		return changed(task.source.Path)
+	if !sameEntry(info.Entry, task.entry) || task.sourceID != nil && info.Identity() != *task.sourceID {
+		return changed(task.source().Path)
+	}
+	if p.spec.Kind == api.Move && task.sourceID == nil {
+		id := info.Identity()
+		task.sourceID = &id
 	}
 	return nil
 }
 
-func (p *plan) finishDirectories() error {
+func (p *plan) finishDirectories() {
 	for i := len(p.items) - 1; i >= 0; i-- {
 		task := p.items[i]
 		if task.renamed || p.spec.Kind == api.Trash {
@@ -205,64 +255,95 @@ func (p *plan) finishDirectories() error {
 			err := retry(p.control, func() error { return p.finishDir(task) })
 			if err != nil {
 				task.incomplete = true
-				p.control.Problem(task.source, err)
+				p.control.Problem(task.source(), err)
 			}
 			task.complete = !task.incomplete
-			p.control.Advance(task.source.Path, 1, 0)
+			p.control.Advance(task.entry.Name, 1, 0)
 		}
 		if task.incomplete && task.parent != nil {
 			task.parent.incomplete = true
 		}
 	}
-	if err := p.flush(); err != nil {
-		return err
+}
+
+func (p *plan) originals(pending chan<- *item) {
+	for _, task := range p.items {
+		if task.renamed {
+			continue
+		}
+		if task.parent != nil && task.parent.skip {
+			task.skip = true
+			task.complete = false
+		}
+		if !task.skip {
+			if err := p.checkTree(task); err != nil {
+				p.control.Problem(task.source(), err)
+				task.skip = true
+				task.complete = false
+			}
+		}
+		if task.entry.Kind == files.Dir || !task.complete {
+			continue
+		}
+		select {
+		case pending <- task:
+		case <-p.ctx.Done():
+			return
+		}
 	}
-	if p.spec.Kind != api.Move && p.spec.Kind != api.Delete {
-		return nil
+}
+
+func (p *plan) remove(task *item) error {
+	if p.dest != nil {
+		info, err := p.dest.Stat(p.ctx, task.target())
+		if err != nil {
+			return err
+		}
+		e := info.Entry
+		if e.Kind != task.entry.Kind || e.Kind == files.File && e.Size != task.size() ||
+			e.Kind == files.Link && e.Target != task.entry.Target ||
+			task.resumed && info.Identity() != task.existing.Identity() {
+			return changed(task.target())
+		}
 	}
+	if task.entry.Kind != files.Dir {
+		if err := p.unchanged(task); err != nil {
+			return err
+		}
+	}
+	return task.place().Remove(p.ctx, task.source().Path)
+}
+
+func (p *plan) removeDirectories() {
 	for i := len(p.items) - 1; i >= 0; i-- {
 		task := p.items[i]
-		if task.renamed || !task.complete || task.incomplete || task.skip {
+		if task.renamed {
 			continue
 		}
-		if task.entry.Kind != files.Dir && p.spec.Kind == api.Delete {
-			continue
+		if task.entry.Kind == files.Dir && task.complete && !task.incomplete {
+			err := retry(p.control, func() error { return p.remove(task) })
+			if err != nil {
+				p.control.Problem(task.source(), err)
+				task.complete = false
+			}
 		}
-		err := retry(p.control, func() error {
-			if task.entry.Kind != files.Dir {
-				if err := p.unchanged(task); err != nil {
-					return err
-				}
-			}
-			if task.resumed {
-				if err := p.checkTarget(task); err != nil {
-					return err
-				}
-			}
-			return task.place.Remove(p.ctx, task.source.Path)
-		})
-		if err != nil {
-			p.control.Problem(task.source, err)
-			task.complete = false
-			if task.parent != nil {
-				task.parent.incomplete = true
-			}
+		if (!task.complete || task.incomplete) && task.parent != nil {
+			task.parent.incomplete = true
 		}
 	}
-	return p.ctx.Err()
 }
 
 func (p *plan) finishDir(task *item) error {
 	if p.dest == nil || task.existing != nil && !p.options.Resume {
 		return nil
 	}
-	_, srcLocal := task.place.(*local.FS)
+	_, srcLocal := task.place().(*local.FS)
 	_, dstLocal := p.dest.(*local.FS)
 	if srcLocal && dstLocal {
-		return local.CopyDirMetadata(task.source.Path, task.target, task.entry)
+		return local.CopyDirMetadata(task.source().Path, task.target(), task.entry)
 	}
 	attrs := files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified}
-	err := p.dest.SetAttributes(p.ctx, task.target, attrs)
+	err := p.dest.SetAttributes(p.ctx, task.target(), attrs)
 	if files.CodeOf(err) == files.Unsupported {
 		return nil
 	}
@@ -274,8 +355,11 @@ func (p *plan) undo() Undo {
 		return Undo{}
 	}
 	result := Undo{Kind: string(p.spec.Kind)}
-	for i := 0; i < len(p.items); i++ {
-		task := p.items[i]
+	for _, task := range p.items {
+		if task.parent != nil && task.parent.covered {
+			task.covered = true
+			continue
+		}
 		if task.replace && p.spec.Kind == api.Copy {
 			return Undo{}
 		}
@@ -285,14 +369,14 @@ func (p *plan) undo() Undo {
 		if task.entry.Kind == files.Dir && task.existing != nil {
 			if p.spec.Kind == api.Move {
 				mode := task.entry.Mode
-				result.Steps = append(result.Steps, Step{Location: task.source, DirectoryMode: &mode})
+				result.Steps = append(result.Steps, Step{Location: task.source(), DirectoryMode: &mode})
 			}
 			continue
 		}
-		step := Step{Original: task.source, Location: task.source, TrashID: task.trashID}
+		step := Step{Original: task.source(), Location: task.source(), TrashID: task.location().trashID}
 		if p.dest != nil {
 			step.Location = *p.spec.Dest
-			step.Location.Path = path.Clean(task.target)
+			step.Location.Path = path.Clean(task.target())
 			info, err := p.dest.Stat(p.ctx, step.Location.Path)
 			if err != nil {
 				continue
@@ -300,7 +384,7 @@ func (p *plan) undo() Undo {
 			step.Identity = info.Identity()
 		}
 		result.Steps = append(result.Steps, step)
-		i = task.end - 1
+		task.covered = true
 	}
 	return result
 }
@@ -314,12 +398,12 @@ func (p *plan) writeContext(task *item) context.Context {
 
 func (p *plan) checkTarget(task *item) error {
 	if task.replace || task.resumed {
-		info, err := p.dest.Stat(p.ctx, task.target)
+		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
 			return err
 		}
 		if info.Identity() != task.existing.Identity() {
-			return changed(task.target)
+			return changed(task.target())
 		}
 	}
 	return nil
