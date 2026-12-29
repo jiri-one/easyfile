@@ -553,6 +553,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobFiles => 'Files';
 
   @override
+  String get jobFlushing => 'Writing to the disk';
+
+  @override
   String get jobForget => 'Dismiss';
 
   @override

@@ -41,6 +41,11 @@ String _title(AppLocalizations t, Job job) => switch (job.undo) {
 bool _needsAttention(Job job) =>
     job.state == JobState.failed || job.errorCount > 0;
 
+// A stopped deletion could take files that were added since it was confirmed.
+bool _canGoOn(Job job) => job.state == JobState.done
+    ? job.errorCount > 0
+    : job.kind != JobKind.delete;
+
 mixin _LiveJobs<T extends StatefulWidget> on State<T> {
   late final backend = Services.of(context).backend;
   Timer? _timer;
@@ -234,6 +239,7 @@ class _JobView extends StatelessWidget {
     ].where((fs) => fs != job.machine && fs != local).firstOrNull;
     final status = switch (state) {
       JobState.scanning => t.jobScanning,
+      JobState.running when job.flushing => t.jobFlushing,
       JobState.running => t.jobRunning,
       JobState.asking => t.jobAsking,
       JobState.paused => t.jobPaused,
@@ -336,7 +342,7 @@ class _JobView extends StatelessWidget {
                   t.cmdPermanent,
                   () => offerPermanent(context, job.sources),
                 ),
-              if (_needsAttention(job) || state == JobState.cancelled)
+              if (_canGoOn(job))
                 FileButton(
                   state == JobState.done ? t.dialogRetry : t.jobResume,
                   () => _act(context, () => client.retry(id)),

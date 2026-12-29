@@ -1139,6 +1139,12 @@ abstract class AppLocalizations {
   /// **'Files'**
   String get jobFiles;
 
+  /// No description provided for @jobFlushing.
+  ///
+  /// In en, this message translates to:
+  /// **'Writing to the disk'**
+  String get jobFlushing;
+
   /// No description provided for @jobForget.
   ///
   /// In en, this message translates to:

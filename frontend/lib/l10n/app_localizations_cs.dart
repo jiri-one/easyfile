@@ -551,6 +551,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobFiles => 'Soubory';
 
   @override
+  String get jobFlushing => 'Dopisuje se na disk';
+
+  @override
   String get jobForget => 'Skrýt';
 
   @override

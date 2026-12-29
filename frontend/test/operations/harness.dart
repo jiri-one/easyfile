@@ -163,6 +163,7 @@ Job job(
   String? name,
   String? undo,
   String from = 'nas',
+  bool flushing = false,
 }) => Job.fromJson({
   'id': id,
   'kind': kind.name,
@@ -170,6 +171,7 @@ Job job(
   'state': state.name,
   'machine': local,
   'speed': 10,
+  if (flushing) 'flushing': true,
   'current': name ?? 'test.txt',
   'started': 1,
   'finished': finished,

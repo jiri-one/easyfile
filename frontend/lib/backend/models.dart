@@ -317,6 +317,7 @@ class Job {
       files = _progress(json['files']),
       bytes = _progress(json['bytes']),
       speed = json['speed'] as int,
+      flushing = json['flushing'] as bool? ?? false,
       current = json['current'] as String,
       started = json['started'] as int,
       finished = json['finished'] as int,
@@ -335,6 +336,7 @@ class Job {
   final Progress files;
   final Progress bytes;
   final int speed;
+  final bool flushing;
   final String current;
   final int started;
   final int finished;

@@ -443,6 +443,31 @@ void main() {
     expect(find.textContaining('%'), findsNothing);
   });
 
+  testWidgets('a job says when only the disk is still busy', (tester) async {
+    backend.jobs = [job(JobState.running, done: 100, flushing: true)];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('· Writing to the disk'), findsOneWidget);
+    expect(find.textContaining('· Running'), findsNothing);
+  });
+
+  testWidgets('a stopped deletion does not go on', (tester) async {
+    backend.jobs = [
+      for (final (i, state) in [
+        JobState.cancelled,
+        JobState.failed,
+        JobState.done,
+      ].indexed)
+        job(state, id: '$i', kind: JobKind.delete, error: 'denied'),
+    ];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsNothing);
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
   testWidgets('a job that reverses another one names it', (tester) async {
     backend.jobs = [
       job(JobState.done, kind: JobKind.trash, undo: 'copy'),
