@@ -211,7 +211,7 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 			err = syncDir(meta)
 		}
 		if err == nil {
-			err = rename(p, b.dir+"/files/"+name, false)
+			err = rename(p, b.dir+"/files/"+name, "")
 		}
 		if err == nil {
 			return b.id(name, token, stamp), nil
@@ -399,7 +399,7 @@ func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error 
 			target := Decode(item.Path)
 			err = os.MkdirAll(filepath.Dir(target), 0700)
 			if err == nil {
-				err = rename(p, target, false)
+				err = rename(p, target, "")
 			}
 		} else {
 			err = os.RemoveAll(p)

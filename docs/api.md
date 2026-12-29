@@ -85,7 +85,7 @@ An **entry**:
 | request | |
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
-| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
+| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "etag"?, "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
 | `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
 | `GET /v1/size?fs=&path=` | `{"files", "dirs", "bytes"}` of a whole folder. Closing the request stops the counting. |
@@ -95,8 +95,8 @@ An **entry**:
 | `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. |
 | `POST /v1/mkdir` | `{"fs", "path"}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
-| `POST /v1/symlink` | `{"fs", "path", "target"}`. Backends may send `"replace": true` to replace an existing entry atomically on the receiving machine. |
-| `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. |
+| `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. |
+| `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. Use the target’s `etag` from stat for `replace` to replace that exact version (otherwise `exists`), `"*"` or `true` for any, and `false` or omit it to keep existing files. |
 | `POST /v1/attributes` | `{"fs", "path", "mode", "modified"}`. Missing fields stay as they are. |
 | `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |
 | `POST /v1/localpath` | `{"fs", "path"}` → `{"path"}`. A path that programs on this machine can open. Socket only. |
@@ -104,7 +104,7 @@ An **entry**:
 `PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name.
 
 - `modified`, `mode`: attributes of the new file, both optional.
-- `replace=1`: replaces an existing file; otherwise an existing target is an error.
+- `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
 - `size`: the expected size of the whole file. A shorter body is an interruption, not the end.
 - `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes once before removing originals or after replacements.
 - `part`: a name for the unfinished file, chosen by the sender. With it, an interrupted upload keeps what has arrived, and the next `PUT` continues from `offset`, which must equal the size that `GET /v1/partial` returns.

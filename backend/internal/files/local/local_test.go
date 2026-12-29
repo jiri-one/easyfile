@@ -206,3 +206,41 @@ func TestStatOwnerAndGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyOneReplacementOfApprovedTarget(t *testing.T) {
+	dir := t.TempDir()
+	target := dir + "/out"
+	disk := &FS{}
+	must(t, os.WriteFile(target, []byte("old"), 0600))
+	info, err := disk.Stat(t.Context(), target)
+	must(t, err)
+	ctx := files.WithReplacement(t.Context(), info.ETag)
+	results := make(chan error, 2)
+	for _, name := range []string{"a", "b"} {
+		src := dir + "/" + name
+		must(t, os.WriteFile(src, []byte(name), 0600))
+		go func() { results <- disk.Rename(ctx, src, target, true) }()
+	}
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || files.CodeOf(second) != files.Exists {
+		t.Fatal(first, second)
+	}
+	err = disk.Put(ctx, target, strings.NewReader("stale"), files.PutOptions{Size: 5, Replace: true})
+	if files.CodeOf(err) != files.Exists {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, name := range []string{"a", "b", "out"} {
+		data, err := os.ReadFile(dir + "/" + name)
+		if !os.IsNotExist(err) {
+			must(t, err)
+			found[string(data)] = true
+		}
+	}
+	if !found["a"] || !found["b"] {
+		t.Fatal(found)
+	}
+}

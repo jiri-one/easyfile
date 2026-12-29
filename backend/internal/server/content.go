@@ -17,7 +17,8 @@ import (
 func putOptions(r *http.Request) (files.PutOptions, error) {
 	q := r.URL.Query()
 	o := files.PutOptions{
-		Part: q.Get("part"), Size: -1, Replace: q.Get("replace") == "1", Sync: q.Get("sync") == "1",
+		Part: q.Get("part"), Size: -1,
+		Replace: q.Get("replace") != "" && q.Get("replace") != "0", Sync: q.Get("sync") == "1",
 	}
 	if q.Has("offset") {
 		v, err := strconv.ParseInt(q.Get("offset"), 10, 64)

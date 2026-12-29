@@ -196,7 +196,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		if err := sameOutput(out, tmp); err != nil {
 			return files.Wrap(path, err)
 		}
-		if err := rename(tmp, target, options.Replace); err != nil {
+		if err := rename(tmp, target, files.Replacement(ctx, options.Replace)); err != nil {
 			return files.Wrap(path, err)
 		}
 		tmp = ""

@@ -109,7 +109,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 		q.Set("sync", "1")
 	}
 	if o.Replace {
-		q.Set("replace", "1")
+		q.Set("replace", files.Replacement(ctx, true))
 	}
 	if o.Mode != nil {
 		q.Set("mode", number(int64(*o.Mode)))
@@ -154,12 +154,13 @@ func (c *Client) Symlink(ctx context.Context, target, path string) error {
 }
 
 func (c *Client) ReplaceSymlink(ctx context.Context, target, path string) error {
-	body := map[string]any{"path": path, "target": target, "replace": true}
+	body := map[string]any{"path": path, "target": target, "replace": files.Replacement(ctx, true)}
 	return c.JSON(ctx, "POST", "symlink", nil, body, nil)
 }
 
 func (c *Client) Rename(ctx context.Context, from, to string, replace bool) error {
-	return c.JSON(ctx, "POST", "rename", nil, map[string]any{"from": from, "to": to, "replace": replace}, nil)
+	body := map[string]any{"from": from, "to": to, "replace": files.Replacement(ctx, replace)}
+	return c.JSON(ctx, "POST", "rename", nil, body, nil)
 }
 
 func (c *Client) Remove(ctx context.Context, path string) error {

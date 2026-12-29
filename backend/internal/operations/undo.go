@@ -32,6 +32,15 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				}
 				return local.MetadataError(err)
 			}
+			if undo.Kind != "trash" {
+				info, err := place.Stat(ctx, step.Location.Path)
+				if err != nil {
+					return err
+				}
+				if info.Identity() != step.Identity {
+					return changed(step.Location.Path)
+				}
+			}
 			switch undo.Kind {
 			case "copy", "trash":
 				bin, ok := place.(TrashFS)
@@ -44,13 +53,6 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				_, err := bin.Trash(ctx, step.Location.Path)
 				return err
 			case "mkdir":
-				info, err := place.Stat(ctx, step.Location.Path)
-				if err != nil {
-					return err
-				}
-				if info.Entry.Kind != files.Dir || info.Inode != step.Inode {
-					return changed(step.Location.Path)
-				}
 				return place.Remove(ctx, step.Location.Path)
 			case "move", "rename":
 				if sameFS(step.Location, step.Original) {

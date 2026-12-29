@@ -128,7 +128,7 @@ func detail(dir *os.Root, rel, name string) (files.Details, error) {
 	default:
 		e.Kind = files.Other
 	}
-	return files.Details{Entry: e, Inode: st.Ino,
+	return files.Details{Entry: e, Inode: st.Ino, ETag: local.Identity(info),
 		Owner: strconv.FormatUint(uint64(st.Uid), 10), Group: strconv.FormatUint(uint64(st.Gid), 10)}, nil
 }
 

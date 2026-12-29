@@ -40,7 +40,7 @@ func WriteLink(ctx context.Context, dest files.FS, target, name string, replace 
 }
 
 func (p *plan) writeLink(task *item) error {
-	if err := WriteLink(p.ctx, p.dest, task.entry.Target, task.target, task.replace); err != nil {
+	if err := WriteLink(p.writeContext(task), p.dest, task.entry.Target, task.target, task.replace); err != nil {
 		return err
 	}
 	if _, ok := p.dest.(*local.FS); ok {
@@ -103,7 +103,7 @@ func (p *plan) copyFile(task *item) error {
 	}
 	var err error
 	if localDest && localSource {
-		err = disk.Copy(p.ctx, task.source.Path, task.target, task.entry, options, advance)
+		err = disk.Copy(p.writeContext(task), task.source.Path, task.target, task.entry, options, advance)
 	} else {
 		err = p.stream(task, options, advance)
 	}
@@ -134,7 +134,7 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 	}
 	defer in.Close()
 	reader.source = in
-	return p.dest.Put(p.ctx, task.target, reader, options)
+	return p.dest.Put(p.writeContext(task), task.target, reader, options)
 }
 
 type checkedReader struct {

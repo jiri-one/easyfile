@@ -83,7 +83,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		done <- err
 	}()
 	opts := files.PutOptions{Size: -1, Replace: target.replace, Sync: perFileSync(dest, target.replace)}
-	err = dest.Put(ctx, target.target, reader, opts)
+	err = dest.Put(output.writeContext(target), target.target, reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
 	if err != nil {

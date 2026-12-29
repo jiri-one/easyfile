@@ -77,7 +77,7 @@ func TestResumeUpload(t *testing.T) {
 			body, err := io.ReadAll(r.Body)
 			if err != nil || string(body) != "def" || q.Get("part") != "p" ||
 				q.Get("offset") != "3" || q.Get("size") != "6" || q.Get("mode") != "420" ||
-				q.Get("replace") != "1" || q.Get("sync") != "1" {
+				q.Get("replace") != "*" || q.Get("sync") != "1" {
 				t.Error("bad resume")
 			}
 			w.WriteHeader(204)

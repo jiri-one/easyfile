@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -35,11 +36,25 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("POST /v1/search", s.search)
 }
 
+type replacement string
+
+func (v *replacement) UnmarshalJSON(data []byte) error {
+	switch string(data) {
+	case "true":
+		*v = "*"
+	case "false":
+		*v = ""
+	default:
+		return json.Unmarshal(data, (*string)(v))
+	}
+	return nil
+}
+
 type fileRequest struct {
 	api.Location
 	files.Attributes
 	From, To, Target string
-	Replace          bool
+	Replace          replacement
 	place            files.FS
 	request          *http.Request
 }
@@ -57,6 +72,7 @@ func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
 		query := r.URL.Query()
 		req.FS = query.Get("fs")
 		req.Path = query.Get("path")
+		req.Replace = replacement(query.Get("replace"))
 	}
 	if !local.ValidPath(req.Path) {
 		writeError(w, invalid)
@@ -75,7 +91,8 @@ func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
 func (s *Server) file(handler func(context.Context, *fileRequest) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if request := s.location(w, r); request != nil {
-			result, err := handler(r.Context(), request)
+			ctx := files.WithReplacement(r.Context(), string(request.Replace))
+			result, err := handler(ctx, request)
 			respond(w, result, err)
 		}
 	}
@@ -207,7 +224,7 @@ func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
 	err := req.place.Mkdir(ctx, req.Path)
 	if err == nil && Machine(ctx) == "" {
 		if info, e := req.place.Stat(ctx, req.Path); e == nil {
-			step := operations.Step{Location: req.Location, Inode: info.Inode}
+			step := operations.Step{Location: req.Location, Identity: info.Identity()}
 			s.Jobs.Remember(operations.Undo{Kind: "mkdir", Steps: []operations.Step{step}})
 		}
 	}
@@ -216,12 +233,12 @@ func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
 
 func symlink(ctx context.Context, req *fileRequest) (any, error) {
 	// A write ticket cannot rename or delete even a temporary link.
-	if grant, ok := req.place.(*ticketFS); ok && req.Replace {
+	if grant, ok := req.place.(*ticketFS); ok && req.Replace != "" {
 		return nil, grant.write(req.Path, false, func(at string) error {
 			return operations.WriteLink(ctx, grant.disk, req.Target, at, true)
 		})
 	}
-	return nil, operations.WriteLink(ctx, req.place, req.Target, req.Path, req.Replace)
+	return nil, operations.WriteLink(ctx, req.place, req.Target, req.Path, req.Replace != "")
 }
 
 func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {
@@ -230,10 +247,12 @@ func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {
 	}
 	target := req.Location
 	target.Path = path.Clean(req.To)
-	err := req.place.Rename(ctx, req.Path, target.Path, req.Replace)
-	if err == nil && Machine(ctx) == "" && !req.Replace {
-		step := operations.Step{Location: target, Original: req.Location}
-		s.Jobs.Remember(operations.Undo{Kind: "rename", Steps: []operations.Step{step}})
+	err := req.place.Rename(ctx, req.Path, target.Path, req.Replace != "")
+	if err == nil && Machine(ctx) == "" && req.Replace == "" {
+		if info, e := req.place.Stat(ctx, target.Path); e == nil {
+			step := operations.Step{Location: target, Original: req.Location, Identity: info.Identity()}
+			s.Jobs.Remember(operations.Undo{Kind: "rename", Steps: []operations.Step{step}})
+		}
 	}
 	return nil, err
 }

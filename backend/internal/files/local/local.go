@@ -3,6 +3,8 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
+	"hash/maphash"
 	"io"
 	"io/fs"
 	"os"
@@ -141,6 +143,7 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	d.Entry, err = entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)
 	d.Inode = stat.Ino
+	d.ETag = Identity(i)
 	d.Owner = accountName(account{id: stat.Uid})
 	d.Group = accountName(account{id: stat.Gid, group: true})
 	return d, files.Wrap(path, err)
@@ -205,8 +208,29 @@ func (f *FS) Symlink(ctx context.Context, target, path string) error {
 	return files.Wrap(path, os.Symlink(Decode(target), Decode(path)))
 }
 
-func rename(from, to string, replace bool) error {
-	if replace {
+func Identity(info os.FileInfo) string {
+	st := info.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", st.Dev, st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())
+}
+
+// A ticket and a local job can reach the same target through different directory descriptors.
+var replacementLocks [256]sync.Mutex
+var replacementSeed = maphash.MakeSeed()
+
+func rename(from, to, replace string) error {
+	if replace != "" {
+		lock := &replacementLocks[byte(maphash.String(replacementSeed, filepath.Base(to)))]
+		lock.Lock()
+		defer lock.Unlock()
+		if replace != "*" {
+			info, err := os.Lstat(to)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err != nil || Identity(info) != replace {
+				return unix.EEXIST
+			}
+		}
 		return unix.Rename(from, to)
 	}
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
@@ -233,7 +257,7 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 			return err
 		}
 	}
-	return files.Wrap(to, rename(Decode(from), Decode(to), replace))
+	return files.Wrap(to, rename(Decode(from), Decode(to), files.Replacement(ctx, replace)))
 }
 
 func (f *FS) Remove(ctx context.Context, path string) error {

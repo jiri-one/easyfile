@@ -130,7 +130,7 @@ func (p *plan) rename(task *item) (bool, error) {
 	if p.spec.Kind != api.Move || !sameFS(task.source, *p.spec.Dest) {
 		return false, nil
 	}
-	err := task.place.Rename(p.ctx, task.source.Path, task.target, task.replace)
+	err := task.place.Rename(p.writeContext(task), task.source.Path, task.target, task.replace)
 	if errors.Is(err, syscall.EXDEV) || files.CodeOf(err) == files.Unsupported {
 		return false, nil
 	}
@@ -293,11 +293,23 @@ func (p *plan) undo() Undo {
 		if p.dest != nil {
 			step.Location = *p.spec.Dest
 			step.Location.Path = path.Clean(task.target)
+			info, err := p.dest.Stat(p.ctx, step.Location.Path)
+			if err != nil {
+				continue
+			}
+			step.Identity = info.Identity()
 		}
 		result.Steps = append(result.Steps, step)
 		i = task.end - 1
 	}
 	return result
+}
+
+func (p *plan) writeContext(task *item) context.Context {
+	if task.replace {
+		return files.WithReplacement(p.ctx, task.existing.ETag)
+	}
+	return p.ctx
 }
 
 func (p *plan) checkTarget(task *item) error {
@@ -306,7 +318,7 @@ func (p *plan) checkTarget(task *item) error {
 		if err != nil {
 			return err
 		}
-		if info.Inode != task.existing.Inode || !sameEntry(info.Entry, task.existing.Entry) {
+		if info.Identity() != task.existing.Identity() {
 			return changed(task.target)
 		}
 	}

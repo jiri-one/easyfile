@@ -276,3 +276,26 @@ func TestRestartLeavesBrokenRecordsAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoPreservesReplacedOutput(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Move, api.Copy} {
+		dir, out := t.TempDir(), t.TempDir()
+		m := manager(t, dir)
+		check(t, os.WriteFile(dir+"/in", []byte("one"), 0600))
+		job, err := m.Start("", api.JobSpec{
+			Kind: kind, Sources: []api.Location{{Path: dir + "/in"}}, Dest: &api.Location{Path: out},
+		})
+		check(t, err)
+		wait(t, m, job.ID, api.Done)
+		check(t, os.Rename(out+"/in", out+"/previous"))
+		check(t, os.WriteFile(out+"/in", []byte("two"), 0600))
+		reverse, err := m.Undo()
+		check(t, err)
+		done := wait(t, m, reverse.ID, api.Done)
+		data, err := os.ReadFile(out + "/in")
+		check(t, err)
+		if done.ErrorCount != 1 || string(data) != "two" {
+			t.Fatal(done)
+		}
+	}
+}

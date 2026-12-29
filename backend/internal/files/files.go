@@ -4,6 +4,7 @@ package files
 
 import (
 	"context"
+	"fmt"
 	"io"
 )
 
@@ -30,8 +31,36 @@ type Details struct {
 	Entry   Entry  `json:"entry"`
 	Owner   string `json:"owner"`
 	Group   string `json:"group"`
+	ETag    string `json:"etag,omitempty"`
 	Inode   uint64 `json:"inode"`
 	Mounted string `json:"mounted,omitempty"`
+}
+
+func (d Details) Identity() string {
+	if d.ETag != "" {
+		return d.ETag
+	}
+	e := d.Entry
+	return fmt.Sprintf("%s-%x-%x-%x-%s", e.Kind, d.Inode, e.Size, e.Modified, e.Target)
+}
+
+type replacementKey struct{}
+
+func WithReplacement(ctx context.Context, tag string) context.Context {
+	if tag == "" || tag == "1" || tag == "*" {
+		return ctx
+	}
+	return context.WithValue(ctx, replacementKey{}, tag)
+}
+
+func Replacement(ctx context.Context, replace bool) string {
+	if !replace {
+		return ""
+	}
+	if tag, ok := ctx.Value(replacementKey{}).(string); ok {
+		return tag
+	}
+	return "*"
 }
 
 type Space struct {

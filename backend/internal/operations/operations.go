@@ -38,7 +38,7 @@ type Undo struct {
 
 type Step struct {
 	DirectoryMode *uint32 `json:",omitempty"`
-	Inode         uint64
+	Identity      string
 	Location      api.Location
 	Original      api.Location
 	TrashID       string

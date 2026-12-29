@@ -221,7 +221,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 			Size:       entry.Size, Replace: file.replace, Sync: perFileSync(x.dest, file.replace),
 		}
 		reader := &memberReader{input: in, control: x.control, name: task.target}
-		if err := x.dest.Put(x.ctx, file.target, reader, options); err != nil {
+		if err := x.dest.Put(x.writeContext(file), file.target, reader, options); err != nil {
 			return err
 		}
 		return x.specialMode(file)
