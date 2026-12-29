@@ -1,0 +1,481 @@
+import 'package:flutter/foundation.dart';
+
+typedef Json = Map<String, dynamic>;
+
+List<T> _list<T>(Object? values, T Function(Json) read) => [
+  for (final value in values as List? ?? const []) read(value as Json),
+];
+
+const local = 'local';
+
+@immutable
+class Location {
+  const Location(this.path, {this.fs = local});
+
+  Location.fromJson(Json json)
+    : path = json['path'] as String,
+      fs = json['fs'] as String? ?? local;
+
+  final String fs;
+  final String path;
+
+  bool get isLocal => fs == local;
+  bool get isRoot => path == '/';
+  String get name => isRoot ? path : path.substring(path.lastIndexOf('/') + 1);
+
+  Location get parent {
+    final slash = path.lastIndexOf('/');
+    return Location(slash <= 0 ? '/' : path.substring(0, slash), fs: fs);
+  }
+
+  Location child(String name) =>
+      Location(isRoot ? '/$name' : '$path/$name', fs: fs);
+
+  Json toJson() => {'fs': fs, 'path': path};
+
+  @override
+  bool operator ==(Object other) =>
+      other is Location && other.fs == fs && other.path == path;
+
+  @override
+  int get hashCode => Object.hash(fs, path);
+
+  @override
+  String toString() => '$fs:$path';
+}
+
+/// A file as a panel shows it.
+typedef FileRef = ({Location location, Entry entry});
+
+enum EntryKind { file, dir, link, other }
+
+class Entry {
+  const Entry({
+    required this.name,
+    required this.kind,
+    this.size = 0,
+    this.modified = 0,
+    this.mode = 0,
+    this.target,
+    this.targetKind,
+  });
+
+  Entry.fromJson(Json json)
+    : name = json['name'] as String,
+      kind = EntryKind.values.byName(json['kind'] as String),
+      size = json['size'] as int,
+      modified = json['modified'] as int,
+      mode = json['mode'] as int,
+      target = json['target'] as String?,
+      targetKind = switch (json['targetKind']) {
+        final String kind => EntryKind.values.byName(kind),
+        _ => null,
+      };
+
+  final String name;
+  final EntryKind kind;
+  final int size;
+  final int modified;
+  final int mode;
+  final String? target;
+
+  /// What a link points at, null when it is broken.
+  final EntryKind? targetKind;
+
+  bool get isFolder => (targetKind ?? kind) == EntryKind.dir;
+  bool get isHidden => name.startsWith('.');
+  DateTime get modifiedTime =>
+      DateTime.fromMicrosecondsSinceEpoch(modified ~/ 1000);
+}
+
+class Space {
+  const Space({
+    required this.mount,
+    required this.type,
+    required this.free,
+    required this.total,
+  });
+
+  Space.fromJson(Json json)
+    : mount = json['mount'] as String,
+      type = json['type'] as String,
+      free = json['free'] as int,
+      total = json['total'] as int;
+
+  final String mount;
+  final String type;
+  final int free;
+  final int total;
+}
+
+class Listing {
+  const Listing({required this.path, required this.entries, this.space});
+
+  Listing.fromJson(Json json)
+    : path = json['path'] as String,
+      entries = _list(json['entries'], Entry.fromJson),
+      space = switch (json['space']) {
+        final Json space => Space.fromJson(space),
+        _ => null,
+      };
+
+  final String path;
+  final List<Entry> entries;
+  final Space? space;
+}
+
+class Details {
+  Details.fromJson(Json json)
+    : entry = Entry.fromJson(json['entry'] as Json),
+      owner = json['owner'] as String,
+      group = json['group'] as String;
+
+  final Entry entry;
+  final String owner;
+  final String group;
+}
+
+class TreeSize {
+  TreeSize.fromJson(Json json)
+    : files = json['files'] as int,
+      dirs = json['dirs'] as int,
+      bytes = json['bytes'] as int;
+
+  final int files;
+  final int dirs;
+  final int bytes;
+}
+
+enum PlaceKind { home, root, disk, removable, network, storage }
+
+class Place {
+  Place.fromJson(Json json)
+    : path = json['path'] as String,
+      kind = PlaceKind.values.byName(json['kind'] as String);
+
+  final String path;
+  final PlaceKind kind;
+}
+
+class Info {
+  Info.fromJson(Json json)
+    : name = json['name'] as String,
+      version = json['version'] as String,
+      api = json['api'] as int,
+      os = json['os'] as String,
+      home = json['home'] as String,
+      listening = json['listening'] as bool;
+
+  final String name;
+  final String version;
+  final int api;
+  final String os;
+  final String home;
+  final bool listening;
+}
+
+class BackendSettings {
+  const BackendSettings({required this.name, required this.listen});
+
+  BackendSettings.fromJson(Json json)
+    : name = json['name'] as String,
+      listen = json['listen'] as bool;
+
+  final String name;
+  final bool listen;
+
+  Json toJson() => {'name': name, 'listen': listen};
+}
+
+enum ErrorCode {
+  invalid,
+  unauthorized,
+  denied,
+  notFound('not_found'),
+  exists,
+  notEmpty('not_empty'),
+  noTrash('no_trash'),
+  unsupported,
+  noSpace('no_space'),
+  offline,
+  needsCode('needs_code'),
+  wrongCode('wrong_code'),
+  needsPassword('needs_password'),
+  unknownHost('unknown_host'),
+  hostKeyChanged('host_key_changed'),
+  updateNeeded('update_needed'),
+  internal;
+
+  const ErrorCode([this._wire]);
+
+  factory ErrorCode.parse(String wire) => values.firstWhere(
+    (code) => (code._wire ?? code.name) == wire,
+    orElse: () => internal,
+  );
+
+  final String? _wire;
+}
+
+class BackendError implements Exception {
+  const BackendError(this.code, this.message, [this.path]);
+
+  BackendError.fromJson(Json json)
+    : code = ErrorCode.parse(json['code'] as String),
+      message = json['message'] as String,
+      path = json['path'] as String?;
+
+  final ErrorCode code;
+  final String message;
+  final String? path;
+
+  @override
+  String toString() => path == null ? message : '$path: $message';
+}
+
+enum JobKind { copy, move, trash, delete, pack, unpack }
+
+enum JobState {
+  scanning,
+  asking,
+  running,
+  waiting,
+  paused,
+  done,
+  failed,
+  cancelled;
+
+  bool get isFinished => index >= done.index;
+}
+
+enum Resolution { ask, overwrite, newer, skip, rename }
+
+class JobSpec {
+  const JobSpec({
+    required this.kind,
+    required this.sources,
+    this.dest,
+    this.name,
+    this.conflicts = Resolution.ask,
+  });
+
+  final JobKind kind;
+  final List<Location> sources;
+  final Location? dest;
+  final String? name;
+  final Resolution conflicts;
+
+  Json toJson() => {
+    'kind': kind.name,
+    'sources': [for (final source in sources) source.toJson()],
+    'dest': ?dest?.toJson(),
+    'name': ?name,
+    'conflicts': conflicts.name,
+  };
+}
+
+class Conflict {
+  Conflict.fromJson(Json json)
+    : path = json['path'] as String,
+      source = Entry.fromJson(json['source'] as Json),
+      dest = Entry.fromJson(json['dest'] as Json);
+
+  final String path;
+  final Entry source;
+  final Entry dest;
+}
+
+typedef Progress = ({int done, int total});
+
+Progress _progress(Object? json) => switch (json) {
+  {'done': final int done, 'total': final int total} => (
+    done: done,
+    total: total,
+  ),
+  _ => (done: 0, total: 0),
+};
+
+class Job {
+  Job.fromJson(Json json)
+    : id = json['id'] as String,
+      kind = JobKind.values.byName(json['kind'] as String),
+      state = JobState.values.byName(json['state'] as String),
+      machine = json['machine'] as String,
+      sources = _list(json['sources'], Location.fromJson),
+      dest = switch (json['dest']) {
+        final Json dest => Location.fromJson(dest),
+        _ => null,
+      },
+      files = _progress(json['files']),
+      bytes = _progress(json['bytes']),
+      speed = json['speed'] as int,
+      current = json['current'] as String,
+      started = json['started'] as int,
+      finished = json['finished'] as int,
+      conflicts = _list(json['conflicts'], Conflict.fromJson),
+      errors = _list(json['errors'], BackendError.fromJson),
+      errorCount = json['errorCount'] as int;
+
+  final String id;
+  final JobKind kind;
+  final JobState state;
+  final String machine;
+  final List<Location> sources;
+  final Location? dest;
+  final Progress files;
+  final Progress bytes;
+  final int speed;
+  final String current;
+  final int started;
+  final int finished;
+  final List<Conflict> conflicts;
+  final List<BackendError> errors;
+  final int errorCount;
+}
+
+enum ConnectionKind { easyfile, sftp, ftp }
+
+enum ConnectionState { offline, connecting, online }
+
+class Connection {
+  const Connection({
+    this.id = '',
+    required this.name,
+    required this.kind,
+    required this.address,
+    this.user = '',
+    this.path = '',
+    this.keyFile = '',
+    this.state = ConnectionState.offline,
+    this.error,
+  });
+
+  Connection.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      kind = ConnectionKind.values.byName(json['kind'] as String),
+      address = json['address'] as String,
+      user = json['user'] as String,
+      path = json['path'] as String,
+      keyFile = json['keyFile'] as String,
+      state = ConnectionState.values.byName(json['state'] as String),
+      error = switch (json['error']) {
+        final Json error => BackendError.fromJson(error),
+        _ => null,
+      };
+
+  final String id;
+  final String name;
+  final ConnectionKind kind;
+  final String address;
+  final String user;
+  final String path;
+  final String keyFile;
+  final ConnectionState state;
+  final BackendError? error;
+
+  Json toJson() => {
+    'id': id,
+    'name': name,
+    'kind': kind.name,
+    'address': address,
+    'user': user,
+    'path': path,
+    'keyFile': keyFile,
+  };
+}
+
+typedef SshHost = ({String alias, String address, String user, String keyFile});
+
+class Pairing {
+  Pairing.fromJson(Json json)
+    : code = json['code'] as String,
+      expires = json['expires'] as int,
+      addresses = (json['addresses'] as List).cast<String>();
+
+  final String code;
+  final int expires;
+  final List<String> addresses;
+}
+
+class Device {
+  Device.fromJson(Json json)
+    : key = json['key'] as String,
+      name = json['name'] as String,
+      paired = json['paired'] as int,
+      seen = json['seen'] as int;
+
+  final String key;
+  final String name;
+  final int paired;
+  final int seen;
+}
+
+class Trashed {
+  Trashed.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      path = json['path'] as String,
+      deleted = json['deleted'] as int,
+      size = json['size'] as int,
+      kind = EntryKind.values.byName(json['kind'] as String);
+
+  final String id;
+  final String name;
+  final String path;
+  final int deleted;
+  final int size;
+  final EntryKind kind;
+}
+
+typedef Undo = ({String kind, int count});
+
+typedef Found = ({String path, Entry entry});
+
+sealed class BackendEvent {
+  static BackendEvent? fromJson(Json json) => switch (json) {
+    {'type': 'job', 'job': final Json job} => JobEvent(Job.fromJson(job)),
+    {'type': 'job_removed', 'id': final String id} => JobRemoved(id),
+    {'type': 'connection', 'connection': final Json connection} =>
+      ConnectionEvent(Connection.fromJson(connection)),
+    {'type': 'connection_removed', 'id': final String id} => ConnectionRemoved(
+      id,
+    ),
+    {'type': 'changed', 'location': final Json location} => FolderChanged(
+      Location.fromJson(location),
+    ),
+    {'type': 'paired', 'device': final Json device} => DevicePaired(
+      Device.fromJson(device),
+    ),
+    _ => null,
+  };
+}
+
+class JobEvent extends BackendEvent {
+  JobEvent(this.job);
+  final Job job;
+}
+
+class JobRemoved extends BackendEvent {
+  JobRemoved(this.id);
+  final String id;
+}
+
+class ConnectionEvent extends BackendEvent {
+  ConnectionEvent(this.connection);
+  final Connection connection;
+}
+
+class ConnectionRemoved extends BackendEvent {
+  ConnectionRemoved(this.id);
+  final String id;
+}
+
+class FolderChanged extends BackendEvent {
+  FolderChanged(this.location);
+  final Location location;
+}
+
+class DevicePaired extends BackendEvent {
+  DevicePaired(this.device);
+  final Device device;
+}
