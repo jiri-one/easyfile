@@ -3,6 +3,7 @@ package local
 import (
 	"errors"
 	"os"
+	"syscall"
 	"testing"
 
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -17,6 +18,35 @@ func TestVolatileFileNumbers(t *testing.T) {
 	}
 	if !stableInodes(unix.EXT4_SUPER_MAGIC) {
 		t.Fatal("ignored stable inode")
+	}
+}
+
+func TestIdentityWithoutStableFileNumbers(t *testing.T) {
+	name := t.TempDir() + "/entry"
+	must(t, os.WriteFile(name, []byte("example"), 0600))
+	info, err := os.Lstat(name)
+	must(t, err)
+	var d files.Details
+	Identify(&d, info, nil, name)
+	must(t, os.Remove(name))
+	Identify(&d, info, nil, name)
+	if d.Inode != 0 {
+		t.Error("reused the previous file system for an unknown mount")
+	}
+	before := d.ETag
+	st := info.Sys().(*syscall.Stat_t)
+	st.Ctim.Sec++
+	Identify(&d, info, nil, name)
+	if d.ETag != before {
+		t.Errorf("change time altered identity from %s to %s", before, d.ETag)
+	}
+	must(t, os.WriteFile(name, []byte("larger entry"), 0600))
+	info, err = os.Lstat(name)
+	must(t, err)
+	must(t, os.Remove(name))
+	Identify(&d, info, nil, name)
+	if d.ETag == before {
+		t.Error("missed size change")
 	}
 }
 

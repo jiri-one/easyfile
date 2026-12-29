@@ -151,7 +151,7 @@ func (f *FS) trashFor(p string) bin {
 func (b bin) id(name, token string, info os.FileInfo) string {
 	st := info.Sys().(*syscall.Stat_t)
 	ino := st.Ino
-	if !stable(uint64(st.Dev), nil, filepath.Join(b.dir, "info", name+".trashinfo")) {
+	if !stable(nil, filepath.Join(b.dir, "info", name+".trashinfo")) {
 		ino = 0
 	}
 	id := fmt.Sprintf("%s\x00%s\x00%x-%x-%s", b.dir, name, ino, info.ModTime().UnixNano(), token)
