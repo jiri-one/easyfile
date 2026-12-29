@@ -131,12 +131,14 @@ class NativeHost implements Host {
   @override
   Future<void> open(
     BackendClient client,
-    List<Location> files, [
+    List<Location> files, {
     Program? program,
-  ]) async {
+    bool edit = false,
+  }) async {
     if (files.isEmpty) return;
     await _channel.invokeMethod('open', {
       'id': ?program?.id,
+      if (edit) 'edit': true,
       ...await _files(client, files),
     });
   }

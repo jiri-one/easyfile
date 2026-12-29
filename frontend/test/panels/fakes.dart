@@ -125,9 +125,10 @@ class TestHost extends Fake implements Host {
   @override
   Future<void> open(
     BackendClient client,
-    List<Location> files, [
+    List<Location> files, {
     Program? program,
-  ]) async {
+    bool edit = false,
+  }) async {
     opened = files;
   }
 

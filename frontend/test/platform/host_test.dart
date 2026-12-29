@@ -112,7 +112,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final host = NativeHost('/config');
     const files = [remote, localFile];
-    await host.open(client, files, (id: 'edit.desktop', name: 'Edit'));
+    await host.open(client, files, program: (id: 'edit.desktop', name: 'Edit'));
     await host.copyFiles(client, (files: files, cut: true));
     expect(calls.map((call) => call.method), ['open', 'copy']);
     for (final call in calls) {
@@ -162,6 +162,9 @@ void main() {
     final args = calls.last.arguments as Map;
     expect(args['files'], [remote.toJson(), localFile.toJson()]);
     expect(args.containsKey('paths'), isFalse);
+    expect(args.containsKey('edit'), isFalse);
+    await host.open(client, [localFile], edit: true);
+    expect(calls.last.arguments['edit'], isTrue);
     expect(await host.requestedFolders.isEmpty, isTrue);
   });
 
