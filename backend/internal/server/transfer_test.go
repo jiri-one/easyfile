@@ -703,3 +703,51 @@ func TestDirectRetryAfterLostReply(t *testing.T) {
 		})
 	}
 }
+
+func TestFollowChecksJobBeforePublishing(t *testing.T) {
+	pc, runner := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	ordinary := runner.Mux
+	runner.Mux = http.NewServeMux()
+	runner.Mux.Handle("/", ordinary)
+	replies := make(chan api.Job, 1)
+	runner.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, <-replies)
+	})
+	id := connectPeer(t, pc, runner, "nas", true)
+	run := func(t *testing.T, reply api.Job) api.Job {
+		t.Helper()
+		replies <- reply
+		job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: id, Path: "/file"}},
+			Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return waitJob(t, pc, job.ID, api.Failed)
+	}
+	for name, change := range map[string]func(*api.Job){
+		"state": func(j *api.Job) { j.State = "unknown" },
+		"kind":  func(j *api.Job) { j.Kind = "unknown" },
+		"count": func(j *api.Job) { j.Bytes.Total = -1 },
+		"code":  func(j *api.Job) { j.Errors = []api.Error{{Code: "unknown"}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			reply := api.Job{ID: "remote", Kind: api.Copy, State: api.Done, Finished: 1}
+			change(&reply)
+			got := run(t, reply)
+			if len(got.Errors) != 1 || got.Errors[0].Code != files.Invalid {
+				t.Fatal(got)
+			}
+		})
+	}
+	long := strings.Repeat("€", 2000)
+	got := run(t, api.Job{ID: "remote", Kind: api.Copy, State: api.Failed, Finished: 1,
+		Errors: []api.Error{{Code: files.Denied, Message: long, Path: long}}, ErrorCount: 1})
+	if len(got.Errors) != 1 || got.Errors[0].Message != long[:1023] || got.Errors[0].Path != long[:4095] {
+		t.Fatal("error text cut inside a character or left unbounded")
+	}
+	if got.Conflicts == nil || got.Sources == nil {
+		t.Fatal("null lists")
+	}
+}

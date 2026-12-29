@@ -119,6 +119,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	if json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&e) != nil || e.Error.Code == "" {
 		return nil, &files.Error{Code: files.Internal, Err: errors.New(resp.Status)}
 	}
+	if !checkError(&e.Error) {
+		return nil, &files.Error{Code: files.Invalid}
+	}
 	return nil, &files.Error{Code: e.Error.Code, Path: e.Error.Path, Err: errors.New(e.Error.Message)}
 }
 
@@ -216,7 +219,13 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 		err = decodeReply(resp, out, replySize(out))
 	}
 	if err != nil {
+		if _, ok := errors.AsType[*jsonv2.SemanticError](err); ok && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return &files.Error{Code: files.Invalid}
+		}
 		return offline(ctx, err)
+	}
+	if job, ok := out.(*api.Job); ok && !checkJob(job) {
+		return &files.Error{Code: files.Invalid}
 	}
 	return nil
 }

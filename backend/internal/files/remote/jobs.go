@@ -2,7 +2,9 @@ package remote
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -66,4 +68,75 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 		return "", &files.Error{Code: files.NotFound, Path: p}
 	}
 	return last.ID, nil
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return strings.Clone(s[:n])
+}
+
+func checkError(e *api.Error) bool {
+	switch e.Code {
+	case files.Invalid, files.Unauthorized, files.Denied, files.NotFound, files.Exists, files.NotEmpty, files.Mounted,
+		files.NoTrash, files.Unsupported, files.NoSpace, files.Offline, files.NeedsCode, files.WrongCode,
+		files.NeedsPassword, files.UnknownHost, files.HostKeyChanged, files.UpdateNeeded, files.Internal:
+		e.Message, e.Path = clip(e.Message, 1<<10), clip(e.Path, 4<<10)
+		return true
+	}
+	return false
+}
+
+func checkJob(job *api.Job) bool {
+	switch job.Kind {
+	case api.Copy, api.Move, api.Delete, api.Trash, api.Pack, api.Unpack:
+	default:
+		return false
+	}
+	switch job.State {
+	case api.Scanning, api.Running, api.Asking, api.Waiting, api.Paused:
+		if job.Finished != 0 {
+			return false
+		}
+	case api.Done, api.Failed, api.Cancelled:
+		if job.Finished <= 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	if job.ID == "" || len(job.ID) > 255 || strings.ContainsAny(job.ID, "/\\.") ||
+		min(job.Bytes.Done, job.Bytes.Total, job.Files.Done, job.Files.Total, job.Speed, job.ErrorCount, job.ConflictCount) < 0 {
+		return false
+	}
+	for i := range job.Errors {
+		if !checkError(&job.Errors[i]) {
+			return false
+		}
+	}
+	known := func(k files.Kind) bool {
+		return k == files.Dir || k == files.File || k == files.Link || k == files.Other
+	}
+	for _, c := range job.Conflicts {
+		for _, e := range []files.Entry{c.Source, c.Dest} {
+			if !known(e.Kind) || e.TargetKind != "" && !known(e.TargetKind) || e.Size < 0 {
+				return false
+			}
+		}
+	}
+	if job.Errors == nil {
+		job.Errors = []api.Error{}
+	}
+	if job.Conflicts == nil {
+		job.Conflicts = []api.Conflict{}
+	}
+	if job.Sources == nil {
+		job.Sources = []api.Location{}
+	}
+	job.Current = clip(job.Current, 4<<10)
+	return true
 }

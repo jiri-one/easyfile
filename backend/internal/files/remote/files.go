@@ -77,7 +77,7 @@ func (c *Client) Stats(ctx context.Context, paths []string) ([]files.StatResult,
 	}
 	out := make([]files.StatResult, len(paths))
 	for i, item := range reply {
-		if e := item.Error; e != nil && e.Code != "" && item.Details == nil {
+		if e := item.Error; e != nil && item.Details == nil && checkError(e) {
 			out[i].Err = &files.Error{Code: e.Code, Path: e.Path, Err: errors.New(e.Message)}
 		} else if item.Details != nil && item.Error == nil && validStat(paths[i], item.Details.Entry.Name) {
 			out[i].Details = *item.Details

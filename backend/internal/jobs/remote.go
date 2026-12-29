@@ -302,9 +302,6 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 	if err != nil {
 		return job, err
 	}
-	if job.ID == "" || strings.ContainsAny(job.ID, "/\\.") {
-		return job, invalid
-	}
 	d.ID = job.ID
 	return job, t.rememberRemote(ctx, *d)
 }
@@ -317,6 +314,9 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		wake := t.wake
 		m.mu.Unlock()
 		job, err := t.poll(ctx, &d, request, input)
+		if err == nil && (job.Kind != input.Kind || job.ID != d.ID) {
+			err = invalid
+		}
 		if ctx.Err() != nil {
 			return
 		}
