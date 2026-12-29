@@ -35,6 +35,7 @@ type Server struct {
 	SetListen     func(bool) error
 	Busy          func() bool
 	InitialEvents func() []api.Event
+	Notify        func()
 	settingsMu    sync.RWMutex
 	changeMu      sync.Mutex
 	settings      api.Settings
@@ -160,6 +161,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		s.settingsMu.Lock()
 		s.settings = next
 		s.settingsMu.Unlock()
+		if old != next {
+			s.notify()
+		}
 	}
 	writeJSON(w, s.Settings())
 }
@@ -209,4 +213,10 @@ func writeError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	writeJSON(w, map[string]api.Error{"error": e})
+}
+
+func (s *Server) notify() {
+	if s.Notify != nil {
+		go s.Notify()
+	}
 }

@@ -34,12 +34,15 @@ func (c *client) enqueue(e api.Event) {
 
 func (s *Server) Publish(e api.Event) {
 	s.events.Lock()
-	defer s.events.Unlock()
 	for c := range s.events.clients {
 		if c.remote && (e.Connection != nil || e.Device != nil || e.Type == api.ConnectionRemoved) {
 			continue
 		}
 		c.enqueue(e)
+	}
+	s.events.Unlock()
+	if e.Type == api.JobEvent || e.Type == api.JobRemoved {
+		s.notify()
 	}
 }
 
