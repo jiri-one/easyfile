@@ -212,6 +212,8 @@ void main() {
     backend.notifyListeners();
     expect(restored.panel.offline, isTrue);
     expect(client.connected, ['nas']);
+    restored.panel.go(remote);
+    expect(client.connected, ['nas', 'nas']);
   });
 
   test('a place announced after the start connects too', () async {

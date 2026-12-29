@@ -410,6 +410,23 @@ void main() {
         const Location('/home'),
         const Location('/home/Shared'),
       });
+
+      s.backend.peers['nas'] = const Connection(
+        id: 'nas',
+        name: 'My server',
+        kind: ConnectionKind.easyfile,
+        address: '192.0.2.5',
+        path: '/data',
+        state: ConnectionState.online,
+      );
+      await press(tester, LogicalKeyboardKey.f2, alt: true);
+      await tester.tap(find.text('Connections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('My server').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Connections'), findsNothing);
+      expect(find.text('Choose a place'), findsNothing);
+      expect(s.backend.folders, contains(const Location('/data', fs: 'nas')));
     },
   );
 

@@ -4,7 +4,9 @@ import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/choose.dart';
+import '../operations/common.dart';
 import '../services.dart';
+import '../ui/ui.dart';
 import 'connections.dart';
 
 Future<Location?> chooseStart(BuildContext context) async {
@@ -48,6 +50,10 @@ Future<Location?> chooseStart(BuildContext context) async {
       null when settings.pinned.contains(item) => Icons.push_pin_outlined,
       null => Icons.bookmark_outline,
     },
+    action: (context) => FileButton(t.cmdConnections, () async {
+      final place = await showConnections(context);
+      if (place != null && context.mounted) finishSheet(context, place);
+    }),
   );
   final connection = connections[chosen];
   return connection == null || !context.mounted

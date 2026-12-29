@@ -176,7 +176,7 @@ class PanelController extends ChangeNotifier {
     if (editing != null || loading) {
       _dirty = true;
     } else {
-      reload();
+      reload(connectAgain: false);
     }
   }
 
@@ -195,7 +195,7 @@ class PanelController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reload({String? focus}) async {
+  Future<void> reload({String? focus, bool connectAgain = true}) async {
     if (_disposed) return;
     if (results) {
       _showResults();
@@ -206,7 +206,7 @@ class PanelController extends ChangeNotifier {
     if (offline) {
       _reset();
       notifyListeners();
-      backend.connectOnce(folder.fs);
+      backend.connect(folder.fs, again: connectAgain);
       return;
     }
     final request = _request = Completer<void>();

@@ -14,11 +14,13 @@ Future<T?> choose<T>(
   String Function(T)? detail,
   String Function(T)? trailing,
   bool Function(T)? checked,
+  Widget Function(BuildContext)? action,
 }) => showSheet<T>(context, (context) {
   final t = AppLocalizations.of(context);
   return FileDialog(
     title: title,
     scrollable: false,
+    actions: [?action?.call(context)],
     child: items.isEmpty
         ? Text(t.panelNoPlaces)
         : CallbackShortcuts(

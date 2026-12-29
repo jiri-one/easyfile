@@ -31,11 +31,10 @@ class Backend extends ChangeNotifier {
   List<Connection> get connections => _connections.values.toList();
   Connection? connection(String id) => _connections[id];
 
-  /// Only once, so that a place the user disconnects stays disconnected.
-  void connectOnce(String id) {
-    if (connection(id)?.state == ConnectionState.offline && _tried.add(id)) {
-      client.connect(id).ignore();
-    }
+  /// Without [again] a place that failed or was disconnected is left alone.
+  void connect(String id, {bool again = true}) {
+    if (connection(id)?.state != ConnectionState.offline) return;
+    if (_tried.add(id) || again) client.connect(id).ignore();
   }
 
   Stream<Location> get changes => _changes.stream;
