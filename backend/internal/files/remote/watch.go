@@ -47,6 +47,11 @@ func (c *Client) watch(ctx context.Context, p string, changed func()) {
 		}
 		if event.Type == api.Changed && event.Location != nil && event.Location.Path == p {
 			changed()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
 	}
 }
