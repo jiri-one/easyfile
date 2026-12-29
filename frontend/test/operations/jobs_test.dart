@@ -107,6 +107,41 @@ void main() {
     expect(client.specs.single.sources, hasLength(2));
   });
 
+  testWidgets('Enter confirms reversible trash only', (tester) async {
+    final context = await mount(tester, backend);
+    deleteFiles(context, [ref('/test.txt')], permanently: false);
+    await tester.pumpAndSettle();
+    expect(client.specs, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.specs.single.kind, JobKind.trash);
+  });
+
+  testWidgets('pack selection follows the typed extension and button choices', (
+    tester,
+  ) async {
+    final context = await mount(tester, backend);
+    packFiles(context, [ref('/test')], const Location('/target'));
+    await tester.pumpAndSettle();
+    Finder selected(String extension) => find.ancestor(
+      of: find.text(extension),
+      matching: find.byType(FilledButton),
+    );
+    expect(selected('.zip'), findsOneWidget);
+    final field = find.byType(TextField).last;
+    await tester.enterText(field, 'custom.tar.gz');
+    await tester.pumpAndSettle();
+    expect(selected('.zip'), findsNothing);
+    expect(selected('.tar.gz'), findsOneWidget);
+    await tester.tap(find.text('.tar.zst'));
+    await tester.pumpAndSettle();
+    expect(selected('.tar.zst'), findsOneWidget);
+    expect(find.text('custom.tar.zst'), findsOneWidget);
+    await tester.enterText(field, 'custom.unknown');
+    await tester.pumpAndSettle();
+    expect(selected('.tar.zst'), findsNothing);
+  });
+
   testWidgets(
     'Enter cancels permanent deletion even with trash confirmation off',
     (tester) async {

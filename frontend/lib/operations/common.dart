@@ -69,8 +69,9 @@ Future<bool> confirmAction(
   BuildContext context,
   String title,
   String prompt,
-  String action,
-) async =>
+  String action, {
+  bool confirmOnEnter = false,
+}) async =>
     await showSheet<bool>(
       context,
       (context) => FileDialog(
@@ -79,10 +80,15 @@ Future<bool> confirmAction(
           FileButton(
             AppLocalizations.of(context).dialogCancel,
             () => Navigator.pop(context, false),
-            autofocus: true,
-            primary: true,
+            autofocus: !confirmOnEnter,
+            primary: !confirmOnEnter,
           ),
-          FileButton(action, () => Navigator.pop(context, true)),
+          FileButton(
+            action,
+            () => Navigator.pop(context, true),
+            autofocus: confirmOnEnter,
+            primary: confirmOnEnter,
+          ),
         ],
         child: Text(prompt),
       ),
@@ -95,6 +101,12 @@ Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder) =>
       (context) =>
           FocusScope(autofocus: true, child: Builder(builder: builder)),
     );
+
+Icon checkIcon(bool checked) => Icon(
+  checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+  size: 18,
+  applyTextScaling: true,
+);
 
 class CheckRow extends StatelessWidget {
   const CheckRow(this.label, this.checked, this.toggle, {super.key});
@@ -109,9 +121,7 @@ class CheckRow extends StatelessWidget {
       onPressed: toggle,
       child: Row(
         children: [
-          Icon(
-            checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
-          ),
+          checkIcon(checked),
           const SizedBox(width: 8),
           Expanded(child: Text(label)),
         ],

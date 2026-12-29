@@ -133,11 +133,7 @@ class _TrashState extends State<_Trash> {
                             }),
                       child: Row(
                         children: [
-                          Icon(
-                            selected
-                                ? Icons.check_box_outlined
-                                : Icons.check_box_outline_blank,
-                          ),
+                          checkIcon(selected),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(

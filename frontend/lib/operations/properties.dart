@@ -287,10 +287,10 @@ class _PropertiesState extends State<_Properties> {
     final checked = _mode & bit != 0;
     return Semantics(
       checked: checked,
-      child: ToolButton(
-        checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
-        label,
-        _saving ? null : () => setState(() => _mode ^= bit),
+      child: IconButton(
+        icon: checkIcon(checked),
+        tooltip: label,
+        onPressed: _saving ? null : () => setState(() => _mode ^= bit),
       ),
     );
   }

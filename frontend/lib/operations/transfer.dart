@@ -162,6 +162,7 @@ Future<void> deleteFiles(
       label,
       '${selection(context, files)}\n\n$prompt',
       label,
+      confirmOnEnter: !permanently,
     )) {
       return;
     }
@@ -185,6 +186,7 @@ class _Target extends StatefulWidget {
 }
 
 class _TargetState extends State<_Target> {
+  static const _formats = ['.zip', '.tar.gz', '.tar.zst'];
   late final _backend = Services.of(context).backend;
   late final _path = TextEditingController(
     text: displayPath(_backend, widget.target),
@@ -195,6 +197,7 @@ class _TargetState extends State<_Target> {
   String? _error;
 
   bool get _pack => widget.kind == JobKind.pack;
+  String? get _format => _formats.where(_name.text.endsWith).firstOrNull;
   bool get _rename =>
       _pack || widget.files.length == 1 && widget.kind != JobKind.unpack;
 
@@ -214,8 +217,7 @@ class _TargetState extends State<_Target> {
       );
       return;
     }
-    if (_pack &&
-        !const ['.zip', '.tar.gz', '.tar.zst'].any(_name.text.endsWith)) {
+    if (_pack && _format == null) {
       setState(() => _error = t.opArchiveFormat);
       return;
     }
@@ -231,6 +233,12 @@ class _TargetState extends State<_Target> {
             : null,
       ),
     );
+  }
+
+  void _selectFormat(String extension) {
+    final end = _name.text.length - (_format?.length ?? 0);
+    _name.text = _name.text.substring(0, end) + extension;
+    setState(() => _error = null);
   }
 
   Future<void> _choose() async {
@@ -308,6 +316,7 @@ class _TargetState extends State<_Target> {
             FileField(
               _pack ? t.opArchive : t.opName,
               controller: _name,
+              onChanged: (_) => setState(() => _error = null),
               onSubmitted: (_) => _start(),
             ),
           if (_pack)
@@ -315,15 +324,11 @@ class _TargetState extends State<_Target> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final ext in ['.zip', '.tar.gz', '.tar.zst'])
+                for (final ext in _formats)
                   FileButton(
                     ext,
-                    () => _name.text =
-                        _name.text.replaceFirst(
-                          RegExp(r'\.(zip|tar\.(gz|zst))$'),
-                          '',
-                        ) +
-                        ext,
+                    () => _selectFormat(ext),
+                    primary: _format == ext,
                   ),
               ],
             ),

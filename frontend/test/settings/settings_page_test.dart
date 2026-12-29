@@ -7,6 +7,24 @@ import 'package:material_ui/material_ui.dart';
 import '../operations/harness.dart';
 
 void main() {
+  testWidgets('check marks grow with the text', (tester) async {
+    final backend = Live(FakeClient());
+    Future<double> height(double scale) async {
+      final context = await mount(tester, backend, scale: scale);
+      showSettings(context);
+      await tester.pumpAndSettle();
+      final height = tester
+          .getSize(find.byIcon(Icons.check_box_outlined).first)
+          .height;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      return height;
+    }
+
+    final initial = await height(1);
+    expect(await height(1.8), closeTo(initial * 1.8, 1));
+  });
+
   testWidgets(
     'Escape discards the dialog and saving commits the selected settings',
     (tester) async {
