@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../backend/client.dart';
 import '../backend/models.dart';
 export 'native_host.dart' show createHost;
@@ -11,12 +13,16 @@ typedef ClipboardFiles = ({List<Location> files, bool cut});
 
 typedef WindowState = ({bool maximized, bool fullScreen});
 
+typedef DesktopFont = ({String family, double size});
+
 /// What only the system under the app can do.
 abstract interface class Host {
   /// Starts the backend of this machine unless it runs. Returns its socket.
   Future<String> startBackend();
 
   String get configFolder;
+
+  ValueListenable<DesktopFont?> get font;
 
   /// Folders that the app was asked to open, at the start and later.
   Stream<String> get requestedFolders;

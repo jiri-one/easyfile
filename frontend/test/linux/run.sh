@@ -12,7 +12,8 @@ trap cleanup EXIT
 (cd backend && go build -o "$dir/backend" ./cmd/easyfile-backend)
 (cd frontend && flutter build linux --debug -t test/linux/host_app.dart)
 app=(frontend/build/linux/*/debug/bundle/easyfile)
-mkdir -p "$dir"/{first,second,third,data/applications,config/easyfile,run}
+mkdir -p "$dir"/{first,second,third,data/applications,config/easyfile,config/gtk-3.0,run}
+printf '[Settings]\ngtk-font-name=Liberation Sans 18\n' > "$dir/config/gtk-3.0/settings.ini"
 chmod 700 "$dir/run"
 printf '850 620' > "$dir/config/easyfile/window"
 cat >"$dir/launcher" <<'SH'

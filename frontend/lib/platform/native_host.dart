@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../backend/client.dart';
@@ -23,13 +24,24 @@ Future<Host> createHost() async {
   final folder = config != null && config.startsWith('/')
       ? config
       : '${env['HOME']}/.config';
-  return NativeHost('$folder/easyfile');
+  final host = NativeHost('$folder/easyfile');
+  host.font.value = _desktopFont(await _channel.invokeMapMethod('font'));
+  return host;
 }
+
+DesktopFont? _desktopFont(Map? data) => data == null
+    ? null
+    : (
+        family: (data['family'] as String).split(',').first.trim(),
+        size: data['size'] as double,
+      );
 
 class NativeHost implements Host {
   NativeHost(this.configFolder, {this.androidTypes}) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
+        case 'font':
+          font.value = _desktopFont(call.arguments as Map?);
         case 'openFolder':
           _folders.add(call.arguments as String);
         case 'windowState':
@@ -40,6 +52,9 @@ class NativeHost implements Host {
 
   @override
   final String configFolder;
+
+  @override
+  final ValueNotifier<DesktopFont?> font = ValueNotifier(null);
 
   final Map<String, String>? androidTypes;
   bool get _android => androidTypes != null;

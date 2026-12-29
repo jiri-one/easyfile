@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:easyfile/backend/backend.dart';
 import 'package:easyfile/backend/client.dart';
@@ -112,6 +113,9 @@ class TestClient extends Fake implements BackendClient {
 }
 
 class TestHost extends Fake implements Host {
+  @override
+  final font = ValueNotifier<DesktopFont?>(null);
+
   List<Location>? opened;
   ClipboardFiles? clipboard;
   String? command;

@@ -117,7 +117,12 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: widget.host.font,
+    builder: (context, font, _) => _app(context, font),
+  );
+
+  Widget _app(BuildContext context, DesktopFont? font) {
     final settings = _settings;
     final home = _home;
     final backend = _backend;
@@ -132,16 +137,20 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
           locale?.languageCode == 'cs'
           ? const Locale('cs')
           : const Locale('en'),
-      theme: fileTheme(phone: Platform.isAndroid || isPhone(context)),
+      theme: fileTheme(
+        phone: Platform.isAndroid || isPhone(context),
+        fontFamily: font?.family,
+      ),
       themeAnimationDuration: Duration.zero,
       builder: (context, child) {
         final media = MediaQuery.of(context);
+        final scale = (font?.size ?? 14) / 14 * zoom;
         return MediaQuery(
           data: media.copyWith(
             disableAnimations: true,
-            textScaler: TextScaler.linear(
-              media.textScaler.scale(14) / 14 * zoom,
-            ),
+            textScaler: scale == 1
+                ? media.textScaler
+                : TextScaler.linear(media.textScaler.scale(14) / 14 * scale),
           ),
           child: child!,
         );

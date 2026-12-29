@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:easyfile/app.dart';
 import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/platform/host.dart';
@@ -7,6 +8,7 @@ import 'package:easyfile/platform/native_host.dart' show NativeHost;
 import 'package:easyfile/platform/terminal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _Client extends BackendClient {
   _Client() : super('unused');
@@ -24,10 +26,57 @@ void main() {
   const remote = Location('/path/one.txt', fs: 'nas');
   const localFile = Location('/two.txt');
 
+  testWidgets(
+    'the first frame and later font changes include system scaling once',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      messenger.setMockMethodCallHandler(channel, (call) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final host = NativeHost('/config', androidTypes: const {});
+      host.font.value = (family: 'Liberation Sans', size: 24);
+      await tester.pumpWidget(EasyFile(host));
+      void check(String family, double size) {
+        final context = tester.element(find.byType(Scaffold));
+        expect(Theme.of(context).textTheme.bodyMedium!.fontFamily, family);
+        expect(
+          MediaQuery.textScalerOf(context).scale(14),
+          closeTo(size, 0.001),
+        );
+      }
+
+      check('Liberation Sans', 30);
+      host.font.value = (family: 'Noto Sans', size: 16);
+      await tester.pump();
+      check('Noto Sans', 20);
+    },
+  );
+
+  test('the GTK font is ready at startup and updates in place', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'font');
+      return {'family': 'Liberation Sans', 'size': 24.0};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final host = await createHost();
+    expect(host.font.value, (family: 'Liberation Sans', size: 24.0));
+    var changed = false;
+    host.font.addListener(() => changed = true);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        const MethodCall('font', {'family': 'Noto Sans', 'size': 16.0}),
+      ),
+      null,
+    );
+    expect(changed, isTrue);
+    expect(host.font.value, (family: 'Noto Sans', size: 16.0));
+  }, skip: !Platform.isLinux);
+
   test(
     'GIO recognises folders, text and compound file extensions by name',
     () async {
-      final host = await createHost();
+      final host = NativeHost('/config');
       expect(
         host.typeOf(const Entry(name: 'dir.txt', kind: EntryKind.dir)).mime,
         'inode/directory',
@@ -61,7 +110,7 @@ void main() {
             };
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final host = await createHost();
+    final host = NativeHost('/config');
     const files = [remote, localFile];
     await host.open(client, files, (id: 'edit.desktop', name: 'Edit'));
     await host.copyFiles(client, (files: files, cut: true));

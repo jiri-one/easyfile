@@ -29,6 +29,10 @@ Future<void> exercise() async {
     'Private test session required',
   );
   final host = await createHost();
+  check(
+    host.font.value == (family: 'Liberation Sans', size: 24.0),
+    'Wrong desktop font: ${host.font.value}',
+  );
   final folders = host.requestedFolders.take(3).toList();
   final socket = await host.startBackend();
   final client = BackendClient(socket);

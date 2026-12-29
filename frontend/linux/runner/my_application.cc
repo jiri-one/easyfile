@@ -16,13 +16,37 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static FlValue* desktop_font(GtkSettings* settings) {
+  g_autofree char* name = nullptr;
+  g_object_get(settings, "gtk-font-name", &name, nullptr);
+  if (!name) return fl_value_new_null();
+  g_autoptr(PangoFontDescription) font =
+      pango_font_description_from_string(name);
+  const char* family = pango_font_description_get_family(font);
+  double size = pango_font_description_get_size(font) / double(PANGO_SCALE);
+  if (!family || size <= 0) return fl_value_new_null();
+  if (!pango_font_description_get_size_is_absolute(font)) size *= 96.0 / 72;
+  FlValue* result = fl_value_new_map();
+  fl_value_set_string_take(result, "family", fl_value_new_string(family));
+  fl_value_set_string_take(result, "size", fl_value_new_float(size));
+  return result;
+}
+
+static void font_changed(GtkSettings* settings, GParamSpec*, gpointer channel) {
+  g_autoptr(FlValue) font = desktop_font(settings);
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(channel), "font", font,
+                                  nullptr, nullptr, nullptr);
+}
+
 static void handle_call(FlMethodChannel*, FlMethodCall* call,
                         gpointer user_data) {
   auto* self = MY_APPLICATION(user_data);
   const char* name = fl_method_call_get_name(call);
   GtkWindow* window = self->window;
   g_autoptr(FlValue) result = nullptr;
-  if (g_str_equal(name, "folders")) {
+  if (g_str_equal(name, "font")) {
+    result = desktop_font(gtk_widget_get_settings(GTK_WIDGET(window)));
+  } else if (g_str_equal(name, "folders")) {
     self->ready = true;
     result = g_steal_pointer(&self->initial);
   } else if (g_str_equal(name, "programs") || g_str_equal(name, "setDefault") ||
@@ -174,6 +198,9 @@ static void activate(GApplication* app) {
       fl_method_channel_new(messenger, "easyfile/host", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(self->host, handle_call, self,
                                             nullptr);
+  g_signal_connect_object(gtk_widget_get_settings(GTK_WIDGET(window)),
+                          "notify::gtk-font-name", G_CALLBACK(font_changed),
+                          self->host, G_CONNECT_DEFAULT);
   g_signal_connect(window, "window-state-event", G_CALLBACK(state_changed),
                    self);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));

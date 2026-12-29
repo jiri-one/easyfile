@@ -43,6 +43,9 @@ class Live extends Backend {
 }
 
 class FakeHost implements Host {
+  @override
+  final font = ValueNotifier<DesktopFont?>(null);
+
   List<Location>? opened;
   Program? program;
 
