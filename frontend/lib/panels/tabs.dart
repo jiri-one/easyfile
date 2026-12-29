@@ -42,6 +42,7 @@ class PanelTabs extends ChangeNotifier {
     _changes = backend.changes.listen((location) {
       if (location == panel.folder) panel.changed();
     });
+    _jobs = backend.finishedJobs.listen(_completed);
     _connections = backend.connections;
     backend.addListener(_connectionChanged);
     _activate();
@@ -50,6 +51,7 @@ class PanelTabs extends ChangeNotifier {
   final Backend backend;
   final _tabs = <PanelController>[];
   late final StreamSubscription<Location> _changes;
+  late final StreamSubscription<Job> _jobs;
   bool hidden;
   int active = 0;
   List<double>? widths;
@@ -72,6 +74,25 @@ class PanelTabs extends ChangeNotifier {
       });
     }
     return {'index': index, 'tabs': saved, 'widths': ?widths};
+  }
+
+  void _completed(Job job) {
+    if (panel.offline || panel.results) return;
+    final mount = panel.space?.mount;
+    bool affected(Location folder) =>
+        folder == panel.folder ||
+        folder.fs == panel.folder.fs &&
+            mount != null &&
+            (mount == '/' ||
+                folder.path == mount ||
+                folder.path.startsWith('$mount/'));
+
+    final dest = job.dest;
+    if (dest != null &&
+            affected(job.kind == JobKind.pack ? dest.parent : dest) ||
+        job.sources.any((source) => affected(source.parent))) {
+      panel.changed();
+    }
   }
 
   void _connectionChanged() {
@@ -147,6 +168,7 @@ class PanelTabs extends ChangeNotifier {
   @override
   void dispose() {
     _changes.cancel();
+    _jobs.cancel();
     backend.removeListener(_connectionChanged);
     for (final tab in _tabs) {
       tab.dispose();

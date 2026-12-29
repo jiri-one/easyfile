@@ -62,12 +62,13 @@ class PanelController extends ChangeNotifier {
   }
 
   void renamed(FileItem row, String value) {
-    endEdit();
     if (results) {
       _results!.renamed(row, value);
     } else {
-      reload(focus: value);
+      _focusAfterRename = value;
+      _dirty = false;
     }
+    endEdit();
   }
 
   Rows _rows = Rows(const [], 0);
@@ -88,6 +89,7 @@ class PanelController extends ChangeNotifier {
   bool get noMatch =>
       search.isNotEmpty && current?.searchKey.contains(fold(search)) != true;
   String? editing;
+  String? _focusAfterRename;
   bool editingPath = false;
 
   bool get canBack => _position > 0;
@@ -135,6 +137,7 @@ class PanelController extends ChangeNotifier {
     if (results) _results!.focus = current?.id;
     _stop();
     sizes.clear();
+    _focusAfterRename = null;
     _listing = null;
     _rows = Rows(const [], 0);
     selected.clear();
@@ -206,7 +209,8 @@ class PanelController extends ChangeNotifier {
       if (request != _request) return;
       _listing = listing;
       if (!cached) sizes.clear();
-      _install(rows, focus ?? current?.id);
+      _install(rows, focus ?? _focusAfterRename ?? current?.id);
+      _focusAfterRename = null;
     } catch (e) {
       if (request == _request) error = e;
     } finally {

@@ -29,6 +29,10 @@ class Backend extends ChangeNotifier {
   List<Connection> get connections => _connections.values.toList();
   Connection? connection(String id) => _connections[id];
   Stream<Location> get changes => _changes.stream;
+  void refresh(Location folder) {
+    if (!_closed) _changes.add(folder);
+  }
+
   Stream<Job> get finishedJobs => _finished.stream;
   Stream<Device> get pairedDevices => _paired.stream;
 
@@ -53,7 +57,6 @@ class Backend extends ChangeNotifier {
       _connections.clear();
       _watch();
       if (_reconnect) _watched.forEach(_changes.add);
-      _reconnect = true;
       notifyListeners();
       await for (final message in socket) {
         if (_closed) return;
@@ -65,6 +68,7 @@ class Backend extends ChangeNotifier {
       _socket = null;
       _connections.clear();
       if (!_closed) {
+        _reconnect = true;
         _retry = Timer(Duration(seconds: _delay), start);
         _delay = (_delay * 2).clamp(1, 30);
         notifyListeners();
@@ -79,11 +83,6 @@ class Backend extends ChangeNotifier {
         _jobs[job.id] = job;
         if (job.state.isFinished && previous?.state.isFinished != true) {
           _finished.add(job);
-          final affected = {for (final source in job.sources) source.parent};
-          if (job.dest case final dest?) {
-            affected.add(job.kind == JobKind.pack ? dest.parent : dest);
-          }
-          affected.intersection(_watched).forEach(_changes.add);
         }
       case JobRemoved(:final id):
         _jobs.remove(id);

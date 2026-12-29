@@ -17,12 +17,9 @@ class TestBackend extends Backend {
   final completed = StreamController<Job>.broadcast();
   @override
   Stream<Job> get finishedJobs => completed.stream;
-  final updates = StreamController<Location>.broadcast();
   final peers = <String, Connection>{};
   Set<Location> folders = {};
 
-  @override
-  Stream<Location> get changes => updates.stream;
   @override
   Connection? connection(String id) => peers[id];
   @override
@@ -32,7 +29,6 @@ class TestBackend extends Backend {
   @override
   void dispose() {
     completed.close();
-    updates.close();
     super.dispose();
   }
 }

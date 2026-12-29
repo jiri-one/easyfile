@@ -168,7 +168,7 @@ void main() {
       expect(client.requests, [home]);
       final saved = tabs.toJson();
       tabs.close();
-      backend.updates.add(home);
+      backend.refresh(home);
       await Future<void>.delayed(Duration.zero);
       expect(client.requests.length, 3);
       final restored = PanelTabs(backend, home, hidden: false, saved: saved);

@@ -111,8 +111,8 @@ class _InlineEditState extends State<InlineEdit> {
           location,
           location.parent.child(value).path,
         );
-        if (!mounted || panel.folder != _folder) return;
-        panel.renamed(_row, value);
+        if (mounted && panel.folder == _folder) panel.renamed(_row, value);
+        panel.backend.refresh(location.parent);
       }
     } catch (e) {
       if (mounted) await showProblem(context, e);
