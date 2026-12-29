@@ -92,6 +92,11 @@ func (p *plan) restoreCheckpoint() error {
 	return nil
 }
 
+func (p *plan) interruptsResume(err error) bool {
+	return p.ctx.Err() != nil || files.CodeOf(err) == files.Offline ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
 func (p *plan) restoreParts(saved map[string]int64) (map[string]int64, error) {
 	byPath := make(map[string]string)
 	for part := range saved {
@@ -135,7 +140,10 @@ func (p *plan) restoreParts(saved map[string]int64) (map[string]int64, error) {
 	valid := make(map[string]int64)
 	for _, c := range pending {
 		if c.err != nil {
-			return nil, c.err
+			if p.interruptsResume(c.err) {
+				return nil, c.err
+			}
+			continue
 		}
 		if c.keep {
 			valid[c.part] = saved[c.part]

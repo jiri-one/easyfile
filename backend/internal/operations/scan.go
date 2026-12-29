@@ -461,7 +461,12 @@ func (p *plan) checkSpace(parts []int64) error {
 				return err
 			})
 			if err != nil {
-				once.Do(func() { failure = err })
+				if p.interruptsResume(err) {
+					once.Do(func() { failure = err })
+				} else {
+					// The copy will report this file's error. It must not block other files.
+					parts[i] = t.size()
+				}
 			}
 		})
 		if failure != nil {

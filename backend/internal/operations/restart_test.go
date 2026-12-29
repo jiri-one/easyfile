@@ -189,3 +189,53 @@ func TestResumeApprovalAfterDeviceRenumbering(t *testing.T) {
 		t.Fatal(run.errors, string(body))
 	}
 }
+
+type changingFile struct {
+	*local.FS
+	name string
+}
+
+func (d changingFile) Stat(ctx context.Context, name string) (files.Details, error) {
+	info, err := d.FS.Stat(ctx, name)
+	if name == d.name {
+		info.Entry.Size++
+	}
+	return info, err
+}
+
+func (d changingFile) Space(context.Context, string) (files.Space, error) {
+	return files.Space{Free: 1 << 20, Total: 2 << 20}, nil
+}
+
+func TestResumeContinuesPastChangingOriginal(t *testing.T) {
+	src := t.TempDir() + "/in"
+	must(t, os.Mkdir(src, 0700))
+	for _, name := range []string{src + "/a", src + "/b"} {
+		must(t, os.WriteFile(name, nil, 0600))
+		must(t, os.Truncate(name, 1<<20))
+	}
+	for _, mode := range []string{"saved part", "tight disk"} {
+		t.Run(mode, func(t *testing.T) {
+			dst := t.TempDir()
+			disk := &local.FS{}
+			run := &testRun{disk: disk, other: changingFile{disk, src + "/b"}}
+			spec := job(api.Copy, dst, src)
+			spec.Sources[0].FS = "other"
+			opts := Options{JobID: "one", Resume: true}
+			if mode == "saved part" {
+				b := &item{paths: &paths{source: api.Location{FS: "other", Path: src + "/b"}, relative: "in/b"}}
+				p := plan{options: opts}
+				opts.Confirmed.Parts = map[string]int64{p.partPrefix(b) + "00000000": 4096}
+			} else {
+				spec.Dest.FS = "other"
+			}
+			_, err := Run(t.Context(), run, spec, run, opts)
+			must(t, err)
+			info, err := os.Stat(dst + "/in/a")
+			must(t, err)
+			if info.Size() != 1<<20 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Invalid {
+				t.Fatal(info.Size(), run.errors)
+			}
+		})
+	}
+}
