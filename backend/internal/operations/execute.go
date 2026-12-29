@@ -280,6 +280,10 @@ func (p *plan) undo() Undo {
 			continue
 		}
 		if task.entry.Kind == files.Dir && task.existing != nil {
+			if p.spec.Kind == api.Move {
+				mode := task.entry.Mode
+				result.Steps = append(result.Steps, Step{Location: task.source, DirectoryMode: &mode})
+			}
 			continue
 		}
 		step := Step{Original: task.source, Location: task.source, TrashID: task.trashID}

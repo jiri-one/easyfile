@@ -8,6 +8,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
 func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control) error {
@@ -19,6 +20,17 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 			place, err := resolver.Resolve(ctx, step.Location)
 			if err != nil {
 				return err
+			}
+			if step.DirectoryMode != nil {
+				if err := place.Mkdir(ctx, step.Location.Path); err != nil {
+					return err
+				}
+				attrs := files.Attributes{Mode: step.DirectoryMode}
+				err := place.SetAttributes(ctx, step.Location.Path, attrs)
+				if files.CodeOf(err) == files.Unsupported {
+					return nil
+				}
+				return local.MetadataError(err)
 			}
 			switch undo.Kind {
 			case "copy", "trash":
@@ -58,6 +70,9 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 			}
 		})
 		if err != nil {
+			if step.DirectoryMode != nil {
+				return err
+			}
 			control.Problem(step.Location, err)
 		} else {
 			control.Advance(step.Location.Path, 1, 0)

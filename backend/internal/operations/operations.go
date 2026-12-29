@@ -37,10 +37,11 @@ type Undo struct {
 }
 
 type Step struct {
-	Inode    uint64
-	Location api.Location
-	Original api.Location
-	TrashID  string
+	DirectoryMode *uint32 `json:",omitempty"`
+	Inode         uint64
+	Location      api.Location
+	Original      api.Location
+	TrashID       string
 }
 
 type TrashFS interface {

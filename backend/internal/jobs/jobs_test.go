@@ -176,6 +176,24 @@ func TestRestartMidDirectory(t *testing.T) {
 			if kind == api.Move && !os.IsNotExist(err) || kind == api.Copy && err != nil {
 				t.Fatalf("source after %s: %v", kind, err)
 			}
+			undo, err := m.Undo()
+			check(t, err)
+			reversed := wait(t, m, undo.ID, api.Done)
+			if reversed.ErrorCount != 0 {
+				t.Fatal(reversed)
+			}
+			info, err := os.Stat(src)
+			check(t, err)
+			if info.Mode().Perm() != 0700 {
+				t.Fatal(info.Mode())
+			}
+			for _, name := range []string{"first", "last"} {
+				body, err := os.ReadFile(src + "/" + name)
+				check(t, err)
+				if string(body) != name {
+					t.Fatal(name, string(body))
+				}
+			}
 		})
 	}
 }
