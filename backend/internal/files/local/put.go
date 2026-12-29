@@ -206,7 +206,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		if err != nil {
 			return files.Wrap(path, err)
 		}
-		*options.StoredETag = Identity(info)
+		*options.StoredETag = tag(info, target)
 	}
 	if err := out.Close(); err != nil {
 		return files.Wrap(path, err)

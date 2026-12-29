@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -239,7 +240,7 @@ func (p *plan) unchanged(task *item) error {
 	}
 	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
 		v := task.stamps()
-		if v.source != "" && v.source != info.Identity() {
+		if v.source != "" && v.source != info.Identity() && !(strings.HasSuffix(v.source, "-") && strings.HasPrefix(info.ETag, v.source)) {
 			return changed(task.source().Path)
 		}
 		v.source = info.Identity()

@@ -3,7 +3,6 @@ package local
 import (
 	"context"
 	"errors"
-	"fmt"
 	"hash/maphash"
 	"io"
 	"io/fs"
@@ -162,8 +161,7 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	}
 	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)
-	d.Inode = stat.Ino
-	d.ETag = Identity(i)
+	Identify(&d, i, nil, p)
 	d.Owner = accountName(account{id: stat.Uid})
 	d.Group = accountName(account{id: stat.Gid, group: true})
 	return d, files.Wrap(path, err)
@@ -228,11 +226,6 @@ func (f *FS) Symlink(ctx context.Context, target, path string) error {
 	return files.Wrap(path, os.Symlink(Decode(target), Decode(path)))
 }
 
-func Identity(info os.FileInfo) string {
-	st := info.Sys().(*syscall.Stat_t)
-	return fmt.Sprintf("%x-%x-%x-%x-%x", st.Dev, st.Ino, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())
-}
-
 // A ticket and a local job can reach the same target through different directory descriptors.
 var replacementLocks [256]sync.Mutex
 var replacementSeed = maphash.MakeSeed()
@@ -247,7 +240,7 @@ func rename(from, to, replace string) error {
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			if err != nil || Identity(info) != replace {
+			if err != nil || tag(info, to) != replace {
 				return unix.EEXIST
 			}
 		}

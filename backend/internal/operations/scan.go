@@ -90,11 +90,11 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 			return nil
 		}
 		tree, read = scope.tree, scope.tree || scope.below
-		if scope.identity != "" {
+		if scope.identity != "" && p.spec.Kind == api.Delete {
 			next.stamps().source = scope.identity
 		}
 	}
-	if next.entry.Kind == files.Other {
+	if next.entry.Kind == files.Other && p.spec.Kind != api.Delete && p.spec.Kind != api.Trash {
 		next.incomplete = true
 		p.problem(next, unsupported(next.source().Path), false)
 		return nil

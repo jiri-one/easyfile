@@ -32,6 +32,7 @@ type Details struct {
 	Owner   string `json:"owner"`
 	Group   string `json:"group"`
 	ETag    string `json:"etag,omitempty"`
+	Device  uint64 `json:"device,omitempty"`
 	Inode   uint64 `json:"inode"`
 	Mounted string `json:"mounted,omitempty"`
 }
@@ -41,6 +42,9 @@ func (d Details) Identity() string {
 		return d.ETag
 	}
 	e := d.Entry
+	if e.Kind == Dir {
+		return fmt.Sprintf("dir-%x-%x", d.Device, d.Inode)
+	}
 	return fmt.Sprintf("%s-%x-%x-%x-%s", e.Kind, d.Inode, e.Size, e.Modified, e.Target)
 }
 
