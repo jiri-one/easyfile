@@ -23,6 +23,7 @@ import (
 
 type mirror struct {
 	Machine, ID string
+	UndoID      string `json:",omitempty"`
 	Issuer      string
 	Ticket      api.Ticket
 	Push        bool
@@ -232,9 +233,15 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 	if _, err := runner.Info(ctx); err != nil {
 		return job, err
 	}
-	spec, err := d.spec(ctx, m, input)
-	if err != nil {
-		return job, err
+	endpoint := "jobs"
+	var body any
+	if d.UndoID != "" {
+		endpoint += "/" + d.UndoID + "/undo"
+	} else {
+		body, err = d.spec(ctx, m, input)
+		if err != nil {
+			return job, err
+		}
 	}
 	d.Sent = true
 	if err = t.rememberRemote(ctx, *d); err != nil {
@@ -243,13 +250,13 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		}
 		return job, err
 	}
-	err = runner.JSON(ctx, "POST", "jobs", url.Values{"request": {request}, "follow": {"1"}}, spec, &job)
+	err = runner.JSON(ctx, "POST", endpoint, url.Values{"request": {request}, "follow": {"1"}}, body, &job)
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
 		if err := d.revoke(ctx, m); err != nil {
 			return job, err
 		}
-		if d.Push || spec.Kind == api.Unpack {
+		if d.Push || input.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
 		}
@@ -306,6 +313,13 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.Job = job
 		}
 		if done {
+			if t.Job.State == api.Done && d.UndoID == "" {
+				switch input.Kind {
+				case api.Copy, api.Move, api.Trash:
+					m.remember(undoEntry{Undo: operations.Undo{Kind: string(input.Kind)}, Machine: d.Machine,
+						JobID: d.ID, Count: len(input.Sources)})
+				}
+			}
 			pending := m.retire(&d)
 			t.Remote = &d
 			t.cancel()

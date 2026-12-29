@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
 	"testing"
@@ -83,5 +84,113 @@ func TestUndoBelongsToTheDevice(t *testing.T) {
 	if b, err := os.ReadFile(name); err != nil || string(b) != "original" {
 		t.Fatal("missing restored file", err)
 	}
+	undoHistory(t, nas, "")
+}
+
+func postJob(t *testing.T, s *Server, endpoint string, spec *api.JobSpec) api.Job {
+	t.Helper()
+	var data []byte
+	if spec != nil {
+		var err error
+		data, err = json.Marshal(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := call(t, s, "POST", endpoint, string(data), 200)
+	var job api.Job
+	if err := json.Unmarshal(w.Body.Bytes(), &job); err != nil || job.ID == "" {
+		t.Fatal(err, w.Body)
+	}
+	return job
+}
+
+func cleanJob(t *testing.T, s *Server, endpoint string, spec *api.JobSpec) api.Job {
+	t.Helper()
+	job := postJob(t, s, endpoint, spec)
+	done := waitJob(t, s, job.ID, api.Done)
+	if done.ErrorCount != 0 {
+		t.Fatal(done)
+	}
+	return done
+}
+
+func restartUndoServer(t *testing.T, s *Server) *Server {
+	t.Helper()
+	s.Jobs.Close()
+	s.closeNetwork()
+	restarted, err := New(s.Dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restarted.closeNetwork)
+	t.Cleanup(restarted.Jobs.Close)
+	restarted.Jobs.Restart()
+	return restarted
+}
+
+func TestUndoLocalAndRemoteHistory(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	for _, s := range []*Server{pc, nas} {
+		t.Cleanup(s.closeNetwork)
+		t.Cleanup(s.Jobs.Close)
+	}
+	addr := startPeer(t, nas)
+	c, err := pc.net.connections.Store("", api.Connection{Kind: api.EasyFile, Name: "nas", Address: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pc.net.connections.Connect(t.Context(), c.ID, api.Connect{Code: nas.Identity.Begin(nil).Code}); err != nil {
+		t.Fatal(err)
+	}
+	root := nas.Dirs.Home
+	if err := os.Mkdir(root+"/out", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []api.JobKind{api.Copy, api.Move, api.Trash} {
+		if kind == api.Move {
+			call(t, pc, "POST", "mkdir", fmt.Sprintf(`{"path":%q}`, pc.Dirs.Home+"/local"), 204)
+		}
+		name := root + "/" + string(kind)
+		if err := os.WriteFile(name, []byte(kind), 0600); err != nil {
+			t.Fatal(err)
+		}
+		spec := api.JobSpec{Kind: kind, Sources: []api.Location{{FS: c.ID, Path: name}}}
+		if kind != api.Trash {
+			spec.Dest = &api.Location{FS: c.ID, Path: root + "/out"}
+		}
+		job := cleanJob(t, pc, "jobs", &spec)
+		call(t, pc, "DELETE", "jobs/"+job.ID, "", 204)
+		undoHistory(t, nas, "")
+	}
+	if len(nas.Jobs.List("")) != 0 {
+		t.Fatal("remote history still has the finished jobs")
+	}
+	nas = restartUndoServer(t, nas)
+	nas.ListenOn(addr)
+	if err := nas.setListen(true); err != nil {
+		t.Fatal(err)
+	}
+	pc = restartUndoServer(t, pc)
+	for _, kind := range []string{"trash", "move", "mkdir", "copy"} {
+		undoHistory(t, pc, kind)
+		job := cleanJob(t, pc, "undo", nil)
+		if kind == "mkdir" {
+			if _, err := os.Stat(pc.Dirs.Home + "/local"); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if job.Machine != c.ID {
+			t.Fatalf("undo ran on %q", job.Machine)
+		}
+		if b, err := os.ReadFile(root + "/" + kind); err != nil || string(b) != kind {
+			t.Fatal("wrong original", kind, err)
+		}
+		if _, err := os.Stat(root + "/out/" + kind); !os.IsNotExist(err) {
+			t.Fatal("target still present", kind, err)
+		}
+	}
+	undoHistory(t, pc, "")
 	undoHistory(t, nas, "")
 }

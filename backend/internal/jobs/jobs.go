@@ -110,7 +110,8 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	now := time.Now()
 	job := api.Job{
 		ID: now.Format("20060102-") + rand.Text()[:12], Started: now.UnixNano(),
-		Kind: spec.Kind, Machine: api.Local, State: api.Scanning, Conflicts: []api.Conflict{}, Errors: []api.Error{},
+		Kind: spec.Kind, Machine: api.Local, State: api.Scanning, Sources: make([]api.Location, 0, len(spec.Sources)),
+		Conflicts: []api.Conflict{}, Errors: []api.Error{},
 	}
 	for _, source := range spec.Sources {
 		job.Sources = append(job.Sources, publicLocation(source))

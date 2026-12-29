@@ -172,8 +172,10 @@ func (m *Manager) prune() {
 
 type undoEntry struct {
 	operations.Undo
-	Owner string `json:",omitempty"`
-	JobID string `json:",omitempty"`
+	Owner   string `json:",omitempty"`
+	JobID   string `json:",omitempty"`
+	Machine string `json:",omitempty"`
+	Count   int    `json:",omitempty"`
 }
 
 func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }
@@ -231,7 +233,7 @@ func (m *Manager) Undoable() *api.Undo {
 		return nil
 	}
 	last := m.undo[i]
-	return &api.Undo{Kind: last.Kind, Count: len(last.Steps)}
+	return &api.Undo{Kind: last.Kind, Count: cmp.Or(last.Count, len(last.Steps))}
 }
 
 func (m *Manager) Undo() (api.Job, error) {
@@ -270,7 +272,11 @@ func (m *Manager) UndoJob(owner, id, request string) (api.Job, error) {
 	for _, step := range last.Steps {
 		spec.Sources = append(spec.Sources, step.Location)
 	}
-	job, err := m.start(record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo})
+	rec := record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo}
+	if last.Machine != "" {
+		rec.Remote = &mirror{Machine: last.Machine, UndoID: last.JobID}
+	}
+	job, err := m.start(rec)
 	if err != nil {
 		return api.Job{}, err
 	}
