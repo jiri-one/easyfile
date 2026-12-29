@@ -130,7 +130,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. Losing or replacing a destination disk during a flush counts as an interruption. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -159,11 +159,13 @@ After a restart the job waits for the planned source and destination folders, co
 
 For copies, moves and archives, the backend opens each destination disk before writing. A paired backend holds up to 32 handles per owner and 128 in total. Handles belong to the issuing device or ticket and expire after five minutes of inactivity or when access ends. A missing or replaced disk handle returns `not_found` and the job resumes from its last checkpoint. A disk write error fails the job. The backend waits for the final flush before reporting success or deleting copied originals. A job reports `"flushing": true` while it waits for this flush.
 
-A checkpoint saves the first unfinished item and the contiguous bytes written to each active part, after flushing all destination disks. The interval grows from one second to 16 seconds. A resumed transfer can also checkpoint its first new file. Folder entries are ordered by name and archive members follow archive order. Before the checkpoint, a matching size and modification time identify a finished copy. When the saved item disappears, the job discards the position. A fully flushed move keeps its confirmation while it removes originals.
+A checkpoint saves the first unfinished item and the contiguous bytes written to each active part, after flushing all destination disks. The interval grows from one second to 16 seconds. Pausing requests an immediate checkpoint. A resumed transfer can also checkpoint its first new file. Folder entries are ordered by name and archive members follow archive order. Before the checkpoint, a matching size and modification time identify a finished copy. When both files have reliable change times, the backend copies the file again if the source changed after the target. This comparison depends on the clocks of the two machines. When the saved item disappears, the job discards the position. A fully flushed move keeps its confirmation while it removes originals.
+
+An unfinished file resumes only when the source path, size and modification time match, along with the inode and change time where reliable.
 
 After the checkpoint, the backend trims unfinished files to the saved length and rewrites matching outputs using their exact replacement tags. It can also repair shorter files containing only the corresponding source bytes or zeros. When there is too little space for two copies, it compares the files first and can reclaim a damaged copy by replacing it with an empty file. Write tickets allow metadata checks alone, so a short nonempty file can remain a conflict and a replacement can require extra free space.
 
-FTP and SFTP cannot confirm a whole disk. They resume from the length acknowledged by the server, use per-file sync when supported and accept modification times rounded to whole seconds. A successful transfer there cannot guarantee recovery after the server loses power.
+FTP and SFTP cannot confirm a whole disk. For a matching source version they resume from the length acknowledged by the server, use per-file sync when supported and accept modification times rounded to whole seconds. A successful transfer there cannot guarantee recovery after the server loses power.
 
 Packing reports unreadable files and keeps the remaining members. Extraction skips unsupported members. Archive names and link targets are limited to 4,096 bytes. The combined folder paths stored during extraction are limited to 64 MiB.
 

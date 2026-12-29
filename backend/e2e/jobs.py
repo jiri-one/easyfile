@@ -45,6 +45,36 @@ def test_crash_on_a_synchronous_disk(c):
     crash(c, '-sync')
 
 
+def edit_preserving_date(source):
+    # Encrypted containers keep their date when their contents change.
+    dates = source.stat()
+    with source.open('r+b') as file:
+        file.write(b'changed')
+    os.utime(source, ns=(dates.st_atime_ns, dates.st_mtime_ns))
+
+
+def interrupted_edit(c, src='local', dst='local', kind='move', disk=None):
+    pc, disk = c.pc, disk or Disk(c, 32 << 20)
+    source = pc.home / 'container'
+    big_file(source, 48 << 20)
+    job = pc.start_job(kind, [(src, source)], (dst, '/' if dst == 'ftp' else disk.path))
+    disk.checkpoint()
+    if dst not in ('box', 'ftp'):
+        disk.confirmed(pc, job)
+    disk.interrupt(pc)
+    assert leftovers(disk.data)
+    edit_preserving_date(source)
+    expected = digest(source)
+    pc.start()
+    success(pc.wait(job))
+    assert digest(disk.data / 'container') == expected and not leftovers(disk.data)
+    assert source.exists() == (kind == 'copy')
+
+
+def test_source_edited_while_stopped(c):
+    interrupted_edit(c)
+
+
 def test_cancel_and_pause(c):
     pc, disk = c.pc, Disk(c, 8 << 20)
     big = pc.home / 'big'

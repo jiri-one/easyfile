@@ -14,6 +14,7 @@ import time
 from unittest import SkipTest
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
+from jobs import interrupted_edit
 from search import found
 from machine import Disk, Failure, fails, require, stop, success, wait_for
 
@@ -87,7 +88,8 @@ ForceCommand internal-sftp -d "{self.remote}"
 
 
 def setup(c, test):
-    if test in (test_ftp, test_ftp_with_tls, test_old_ftp):
+    if test in (test_ftp, test_ftp_with_tls, test_old_ftp,
+                test_resume_ftp_download, test_edited_source_on_ftp_upload):
         if not importlib.util.find_spec('pyftpdlib'):
             raise SkipTest('pyftpdlib is not installed')
         c.ftp = c.run / 'ftp'
@@ -142,6 +144,32 @@ def test_ssh_speed(c):
     scp = time.monotonic() - begin
     assert digest(remote / 'scp') == expected
     print(f'up {size / 1e6 / up:.0f} MB/s, down {size / 1e6 / down:.0f} MB/s, scp {size / 1e6 / scp:.0f} MB/s')
+
+
+def test_edited_source_on_sftp_upload(c):
+    interrupted_edit(c, dst='box')
+
+
+def resume_download(c, source, remote):
+    pc, disk = c.pc, Disk(c, 32 << 20, '-lose')
+    big_file(source, 48 << 20)
+    job = pc.start_job('copy', [remote], disk.path)
+    disk.checkpoint()
+    disk.confirmed(pc, job)
+    offset = next(iter(disk.saved['Parts'].values()))
+    disk.interrupt(pc, 1 << 20)
+    pc.start()
+    disk.checkpoint()
+    copied = pc.get(f"/v1/jobs/{job['id']}")['bytes']['done']
+    disk.release()
+    success(pc.wait(job))
+    assert copied >= offset > 1 << 20, (copied, offset)
+    assert digest(disk.data / source.name) == digest(source) and not leftovers(disk.data)
+
+
+def test_resume_sftp_download(c):
+    source = c.remote / 'container'
+    resume_download(c, source, ('box', source))
 
 
 def test_ssh_crash(c):
@@ -290,6 +318,23 @@ def ftp(c, name, port, encrypted=False):
     assert mode == 0o600, oct(mode)
     pc.clean('delete', [(id_, '/' + source.name)])
     assert not (top / source.name).exists()
+
+
+def connect_ftp(c):
+    c.pc.post('/v1/connections', name='ftp', kind='ftp', address=f"127.0.0.1:{ftp_server(c, 'plain')}", user='tester')
+    c.pc.post('/v1/connections/ftp/connect', password='test ž', save=True)
+
+
+def test_resume_ftp_download(c):
+    connect_ftp(c)
+    resume_download(c, c.ftp / 'container', ('ftp', '/container'))
+
+
+def test_edited_source_on_ftp_upload(c):
+    disk = Disk(c, 32 << 20)
+    c.ftp = disk.path
+    connect_ftp(c)
+    interrupted_edit(c, dst='ftp', disk=disk)
 
 
 def test_ftp(c):

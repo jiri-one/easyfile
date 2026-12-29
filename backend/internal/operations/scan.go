@@ -453,6 +453,9 @@ func (p *plan) checkSpace(parts []int64) error {
 				return
 			}
 			err := retry(p.control, func() error {
+				if err := p.unchanged(t); err != nil {
+					return err
+				}
 				var err error
 				parts[i], err = p.partial(t, p.partID(t))
 				return err

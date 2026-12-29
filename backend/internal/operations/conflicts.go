@@ -5,6 +5,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
 type Approval struct {
@@ -141,6 +142,11 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		task.resumed = true
 		task.skip = p.spec.Kind == api.Unpack
 		task.replace = choice == api.Overwrite
+		if task.entry.Kind == files.File && task.versions != nil && !task.damaged {
+			if copied := local.ChangeTime(info.ETag); copied > 0 && local.ChangeTime(task.versions.source) > copied {
+				task.rewrite()
+			}
+		}
 		return true, nil
 	}
 	if !renamed && (ResolutionValid(p.spec.Conflicts) || known && info.MatchesIdentity(approved.Identity)) {

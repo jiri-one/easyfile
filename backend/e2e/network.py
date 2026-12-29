@@ -12,6 +12,7 @@ import threading
 import time
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
+from jobs import edit_preserving_date, interrupted_edit
 from machine import Disk, Events, Machine, fails, mounts, require, success, wait_for
 from pairing import pair, raw, tickets, token
 from search import found
@@ -290,6 +291,33 @@ def cut(c, victim, kind):
     assert not leftovers(disk.data)
     if kind == 'move':
         assert not source.exists()
+
+
+def test_edited_source_on_upload(c):
+    interrupted_edit(c, dst='nas', kind='copy')
+
+
+def test_edited_source_on_download(c):
+    interrupted_edit(c, src='nas')
+
+
+def test_edited_source_after_completed_copy(c):
+    pc, disk = c.pc, Disk(c, 32 << 20)
+    first, folder = pc.home / 'first', pc.home / disk.path.name
+    first.write_bytes(b'initial')
+    folder.mkdir()
+    big_file(folder / 'large', 48 << 20)
+    job = pc.start_job('move', [first, folder], ('nas', disk.path.parent))
+    disk.checkpoint()
+    wait_for(lambda: (disk.path.parent / 'first').is_file(), 'first file')
+    disk.confirmed(pc, job)
+    assert disk.saved.get('Count', 0) >= 1, disk.saved
+    disk.interrupt(pc)
+    edit_preserving_date(first)
+    pc.start()
+    success(pc.wait(job))
+    assert (disk.path.parent / 'first').read_bytes() == b'changed'
+    assert not first.exists() and not folder.exists()
 
 
 def test_source_machine_crashes(c):

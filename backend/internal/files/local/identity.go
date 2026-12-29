@@ -3,6 +3,8 @@ package local
 import (
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -49,6 +51,18 @@ func Identify(d *files.Details, info os.FileInfo, root *os.Root, name string) {
 	} else {
 		d.ETag = fmt.Sprintf("%x-%x-%x-%x-%x", d.Device, d.Inode, info.Size(), info.ModTime().UnixNano(), st.Ctim.Nano())
 	}
+}
+
+func ChangeTime(tag string) int64 {
+	i := strings.LastIndexByte(tag, '-')
+	if i < 0 || strings.Count(tag[:i], "-") < 3 {
+		return 0
+	}
+	n, err := strconv.ParseInt(tag[i+1:], 16, 64)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func tag(info os.FileInfo, name string) string {

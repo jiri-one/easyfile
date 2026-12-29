@@ -28,16 +28,31 @@ type progress struct {
 	started chan struct{}
 	mu      sync.Mutex
 	active  map[string]*transfer
+	uploads map[string]int64
+}
+
+func (t *item) rewrite() {
+	t.repair = !t.replace
+	t.resumed, t.skip, t.replace = false, false, true
 }
 
 func (p *plan) restoreCheckpoint() error {
 	if !p.options.Resume {
 		return nil
 	}
+	point := p.options.Confirmed
+	if len(point.Parts) > 0 {
+		parts, err := p.restoreParts(point.Parts)
+		if err != nil {
+			return err
+		}
+		point.Parts = parts
+	}
 	if _, ok := p.dest.(files.Syncer); !ok {
+		p.options.Confirmed = point
+		p.conflicts.Confirmed = &point
 		return nil
 	}
-	point := p.options.Confirmed
 	end := 0
 	if point.Complete {
 		// Originals can disappear in any order after the last flush.
@@ -55,32 +70,8 @@ func (p *plan) restoreCheckpoint() error {
 			p.problem(t, &files.Error{Code: files.Exists, Path: t.target()}, false)
 			t.resumed, t.skip = false, true
 		} else if t.resumed && i >= end {
-			t.repair = !t.replace
-			t.resumed, t.skip, t.replace = false, false, true
+			t.rewrite()
 		}
-	}
-	if len(point.Parts) > 0 {
-		// A new part at the same name must not inherit the previous file's offset.
-		valid := make(map[string]int64)
-		for _, t := range p.items {
-			if t.skip || t.resumed || t.size() < 1<<20 {
-				continue
-			}
-			part := p.partID(t)
-			n := point.Parts[part]
-			if n <= 0 || n > t.size() {
-				continue
-			}
-			var size int64
-			err := retry(p.control, func() error { var err error; size, err = p.partial(t, part); return err })
-			if err != nil {
-				return err
-			}
-			if size >= n {
-				valid[part] = n
-			}
-		}
-		point.Parts = valid
 	}
 	// A new item before the marker can only match by both size and timestamp.
 	for i, t := range p.items[:end] {
@@ -97,18 +88,64 @@ func (p *plan) restoreCheckpoint() error {
 	return nil
 }
 
+func (p *plan) restoreParts(saved map[string]int64) (map[string]int64, error) {
+	byPath := make(map[string]string)
+	for part := range saved {
+		if len(part) == 32 && (files.PutOptions{Stage: part}).ValidStage() {
+			byPath[part[:24]] = part
+		}
+	}
+	type candidate struct {
+		t    *item
+		part string
+		keep bool
+		err  error
+	}
+	var pending []candidate
+	for _, t := range p.items {
+		if !t.skip && !t.resumed && t.entry.Kind == files.File {
+			if part := byPath[p.partPrefix(t)]; part != "" {
+				pending = append(pending, candidate{t: t, part: part})
+			}
+		}
+	}
+	_, durable := p.dest.(files.Syncer)
+	p.parallel(len(pending), func(i int) {
+		c := &pending[i]
+		c.err = retry(p.control, func() error {
+			if err := p.unchanged(c.t); err != nil {
+				return err
+			}
+			if c.part != p.partID(c.t) {
+				return p.dest.DropPartial(p.ctx, c.t.target(), c.part)
+			}
+			if !durable {
+				c.keep = true
+				return nil
+			}
+			size, err := p.partial(c.t, c.part)
+			c.keep = saved[c.part] > 0 && saved[c.part] <= size
+			return err
+		})
+	})
+	valid := make(map[string]int64)
+	for _, c := range pending {
+		if c.err != nil {
+			return nil, c.err
+		}
+		if c.keep {
+			valid[c.part] = saved[c.part]
+		}
+	}
+	return valid, nil
+}
+
 func (p *plan) startPart(t *item, part string) (int64, error) {
 	size, err := p.partial(t, part)
 	if err != nil {
 		return 0, err
 	}
-	if _, durable := p.dest.(files.Syncer); !durable {
-		if size > 0 && p.options.Save != nil {
-			err = p.options.Save(Checkpoint{Parts: map[string]int64{part: size}})
-		}
-		return size, err
-	}
-	if t.attempted {
+	if _, durable := p.dest.(files.Syncer); !durable || t.attempted {
 		return size, nil
 	}
 	keep := p.options.Confirmed.Parts[part]
@@ -130,21 +167,28 @@ func (p *plan) startPart(t *item, part string) (int64, error) {
 	return keep, nil
 }
 
-func (p *plan) track(t *item, part string, offset int64) *transfer {
-	if p.progress == nil {
-		return nil
+func (p *plan) track(t *item, part string, offset int64) (*transfer, error) {
+	g := p.progress
+	if g == nil {
+		return nil, nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.uploads != nil {
+		// FTP and SFTP have no disk checkpoint to remember which versions are in flight.
+		g.uploads[part] = offset
+		return nil, p.options.Save(Checkpoint{Parts: maps.Clone(g.uploads)})
 	}
 	f := &transfer{path: t.target()}
 	f.written.Store(offset)
-	p.progress.mu.Lock()
-	p.progress.active[part] = f
-	p.progress.mu.Unlock()
-	return f
+	g.active[part] = f
+	return f, nil
 }
 
 func (p *plan) untrack(part string) {
 	p.progress.mu.Lock()
 	delete(p.progress.active, part)
+	delete(p.progress.uploads, part)
 	p.progress.mu.Unlock()
 }
 
@@ -192,6 +236,10 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 
 func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	if len(p.opened) == 0 || p.options.Save == nil {
+		if _, durable := p.dest.(files.Syncer); !durable && p.options.Save != nil {
+			p.progress = &progress{uploads: make(map[string]int64)}
+			maps.Copy(p.progress.uploads, p.options.Confirmed.Parts)
+		}
 		return func() {}
 	}
 	p.progress = &progress{active: make(map[string]*transfer)}

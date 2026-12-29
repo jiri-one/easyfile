@@ -6,9 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -62,16 +62,21 @@ func jobMark(id string) string {
 	return hex.EncodeToString(hash[:8])
 }
 
-func (p *plan) partID(task *item) string {
+func (p *plan) partPrefix(task *item) string {
 	source := task.source()
 	id := orLocal(source.FS)
 	if id == api.PeerFS {
 		id = p.spec.Peer.Key
 	}
-	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d:%d",
-		p.options.JobID, id, source.Path, task.entry.Size, task.entry.Modified)
-	hash := sha256.Sum256([]byte(key))
-	return jobMark(p.options.JobID) + hex.EncodeToString(hash[:8])
+	sum := sha256.Sum256([]byte(id + "\x00" + source.Path + "\x00" + task.relative()))
+	return jobMark(p.options.JobID) + hex.EncodeToString(sum[:4])
+}
+
+func (p *plan) partID(task *item) string {
+	// A device number can change on reboot.
+	identity := task.versions.source
+	version := sha256.Sum256([]byte(identity[strings.IndexByte(identity, '-')+1:]))
+	return p.partPrefix(task) + hex.EncodeToString(version[:4])
 }
 
 func (p *plan) stage(target string) string {
@@ -99,6 +104,9 @@ func (p *plan) partial(task *item, part string) (int64, error) {
 }
 
 func (p *plan) dropPart(task *item) {
+	if task.versions == nil || task.versions.source == "" {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(p.ctx), 2*time.Second)
 	defer cancel()
 	p.dest.DropPartial(ctx, task.target(), p.partID(task))
@@ -130,15 +138,23 @@ func (p *plan) copyFile(task *item) error {
 	_, localSource := task.place().(*local.FS)
 	var inflight *transfer
 	if options.Size >= 1<<20 {
+		if p.spec.Kind != api.Move {
+			if err := p.unchanged(task); err != nil {
+				return err
+			}
+		}
 		options.Part = p.partID(task)
 		offset, err := p.startPart(task, options.Part)
 		if err != nil {
 			return err
 		}
 		options.Offset = offset
-		inflight = p.track(task, options.Part, offset)
-		if inflight != nil {
+		inflight, err = p.track(task, options.Part, offset)
+		if p.progress != nil {
 			defer p.untrack(options.Part)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	sent := options.Offset
@@ -157,6 +173,9 @@ func (p *plan) copyFile(task *item) error {
 		if inflight != nil {
 			inflight.written.Store(sent)
 		}
+		if localSource && localDest && options.Offset > 0 && sent == options.Size {
+			return p.unchanged(task)
+		}
 		return nil
 	}
 	var err error
@@ -167,9 +186,6 @@ func (p *plan) copyFile(task *item) error {
 	}
 	if err != nil {
 		p.control.Advance(task.entry.Name, 0, -sent)
-		if options.Part != "" && p.ctx.Err() == nil && files.CodeOf(err) != files.Offline {
-			p.dropPart(task)
-		}
 	}
 	return err
 }
@@ -181,8 +197,10 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 	if src, ok := task.place().(*remote.Client); ok && options.Offset == 0 && options.Size <= remote.SnapshotLimit {
 		in, err = src.OpenSnapshot(p.ctx, task.source().Path, task.entry)
 	} else {
-		if err := p.unchanged(task); err != nil {
-			return err
+		if options.Part == "" && p.spec.Kind != api.Move {
+			if err := p.unchanged(task); err != nil {
+				return err
+			}
 		}
 		in, err = task.place().Open(p.ctx, task.source().Path, options.Offset)
 		reader.verify = func() error { return p.unchanged(task) }

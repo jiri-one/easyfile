@@ -165,6 +165,37 @@ func TestResumeCountsOnlyRemainingSpace(t *testing.T) {
 	}
 }
 
+func TestResumeDropsOlderPartBeforeCheckingSpace(t *testing.T) {
+	src, dst := t.TempDir()+"/data", t.TempDir()
+	body := bytes.Repeat([]byte("abcd"), 1<<18)
+	must(t, os.WriteFile(src, body, 0600))
+	run := &testRun{disk: &local.FS{}}
+	spec := job(api.Copy, dst, src)
+	opts := Options{JobID: "older-part", Resume: true}
+	p, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	part := p.partID(p.items[0])
+	put := files.PutOptions{Size: int64(len(body)), Part: part}
+	err = run.disk.Put(t.Context(), dst+"/data", bytes.NewReader(body[:1234]), put)
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatal(err)
+	}
+	stamp := time.Unix(0, p.items[0].entry.Modified)
+	must(t, os.Rename(src, src+".old"))
+	body[0] = 'z'
+	must(t, os.WriteFile(src, body, 0600))
+	must(t, os.Chtimes(src, stamp, stamp))
+	opts.Confirmed = Checkpoint{Next: "data", Parts: map[string]int64{part: 1234}}
+	p, err = scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	must(t, p.restoreCheckpoint())
+	n, err := run.disk.Partial(t.Context(), dst+"/data", part)
+	must(t, err)
+	if n != 0 || len(p.options.Confirmed.Parts) != 0 {
+		t.Fatal(n, p.options.Confirmed.Parts)
+	}
+}
+
 type lostReply struct{ files.FS }
 
 func (d lostReply) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {

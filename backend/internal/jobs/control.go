@@ -123,12 +123,6 @@ func (t *task) confirm(point operations.Checkpoint) error {
 		return err
 	}
 	prev := t.Confirmed
-	if point.Next == "" && !point.Complete && len(point.Parts) == 1 && len(prev.Parts) > 0 {
-		// FTP and SFTP report individual acknowledged offsets.
-		parts := maps.Clone(prev.Parts)
-		maps.Copy(parts, point.Parts)
-		point.Parts = parts
-	}
 	if prev.Next == point.Next && prev.Complete == point.Complete && prev.Count == point.Count && maps.Equal(prev.Parts, point.Parts) {
 		return nil
 	}
