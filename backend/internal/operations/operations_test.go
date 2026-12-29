@@ -410,3 +410,52 @@ func TestRemoteTreePathLimit(t *testing.T) {
 		t.Fatal("started copying an unscannable tree")
 	}
 }
+
+type sharedView struct {
+	files.FS
+	probes int
+	fail   bool
+}
+
+func (v *sharedView) Stat(ctx context.Context, name string) (files.Details, error) {
+	if strings.Contains(path.Base(name), "easyfile-probe-") {
+		v.probes++
+		if v.fail {
+			return files.Details{}, os.ErrPermission
+		}
+	}
+	d, err := v.FS.Stat(ctx, name)
+	d.ETag, d.Inode = "", 0
+	return d, err
+}
+
+func TestMoveChecksSharedFolderOnce(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		dir := t.TempDir()
+		must(t, os.Mkdir(dir+"/storage", 0700))
+		must(t, os.Symlink("storage", dir+"/alias"))
+		disk := &local.FS{}
+		view := &sharedView{FS: disk, fail: fail}
+		run := &testRun{disk: disk, other: view, answer: api.Answer{Conflicts: api.Overwrite}}
+		spec := job(api.Move, dir+"/alias")
+		for _, name := range []string{"a", "b"} {
+			src := dir + "/storage/" + name
+			must(t, os.WriteFile(src, []byte("only copy"), 0600))
+			spec.Sources = append(spec.Sources, api.Location{FS: "other", Path: src})
+		}
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		entries, err := os.ReadDir(dir + "/storage")
+		must(t, err)
+		if len(entries) != 2 || len(run.errors) != 2 || view.probes != 1 {
+			t.Fatal(entries, run.errors, view.probes)
+		}
+		for _, name := range []string{"a", "b"} {
+			b, err := os.ReadFile(dir + "/storage/" + name)
+			must(t, err)
+			if string(b) != "only copy" {
+				t.Fatal(name)
+			}
+		}
+	}
+}

@@ -68,6 +68,11 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		return err
 	}
 	task.existing = &info
+	if p.spec.Kind == api.Move && task.entry.Kind == info.Entry.Kind {
+		if err := p.distinct(task); err != nil {
+			return err
+		}
+	}
 	if task.entry.Kind == files.Dir && info.Entry.Kind == files.Dir {
 		return nil
 	}

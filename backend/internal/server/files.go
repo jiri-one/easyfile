@@ -192,6 +192,13 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 func stat(ctx context.Context, req *fileRequest) (any, error) {
+	if name := req.request.URL.Query().Get("probe"); name != "" {
+		f, ok := req.place.(*ticketFS)
+		if !ok || f.access.Rights == api.Read {
+			return nil, unauthorized
+		}
+		return f.probe(req.Path, name)
+	}
 	return req.place.Stat(ctx, req.Path)
 }
 

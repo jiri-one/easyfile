@@ -25,6 +25,7 @@ type plan struct {
 	conflicts Conflicts
 	workers   int
 	reserved  map[string]bool
+	checked   map[folderPair]error
 	compare   []byte
 }
 

@@ -383,3 +383,36 @@ func TestCancelWhenRunnerIsOff(t *testing.T) {
 		t.Fatal("sent a job while offline")
 	}
 }
+
+func TestMoveOntoSameFolderWithTicket(t *testing.T) {
+	for _, pull := range []bool{false, true} {
+		pc, a, b := testServer(t), testServer(t), testServer(t)
+		defer pc.closeNetwork()
+		defer pc.Jobs.Close()
+		from := connectPeer(t, pc, a, "phone", true)
+		to := connectPeer(t, pc, b, "nas", pull)
+		dir := t.TempDir()
+		if err := os.WriteFile(dir+"/item", []byte("only copy"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Lstat(dir + "/item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
+			Sources: []api.Location{{FS: from, Path: dir + "/item"}}, Dest: &api.Location{FS: to, Path: dir}}
+		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job = waitJob(t, pc, job.ID, api.Done)
+		after, err := os.Lstat(dir + "/item")
+		if err != nil || !os.SameFile(before, after) {
+			t.Fatalf("source replaced, pull=%t", pull)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "item" || job.ErrorCount != 1 || job.Errors[0].Code != files.Invalid {
+			t.Fatalf("pull=%t: %v %v %v", pull, entries, job.Errors, err)
+		}
+	}
+}

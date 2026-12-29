@@ -215,6 +215,8 @@ Only backends send `peer`. The app uses its connection ids and never receives th
 - `read` allows reading the selected paths and their contents. `move` also allows deleting them.
 - `write` allows writing under the selected paths. A push restricts this further, for example `{"paths": ["/srv/incoming"], "rights": "write", "names": ["a", "b"]}`. Only those immediate children, their numbered “keep both” variants and their descendants are writable. The runner may check the parent’s metadata and free space and sync it. It cannot list or modify the parent. For pack, `names` holds the archive name.
 
+Before moving onto an existing target through another connection, the runner checks once per folder pair whether both views show the same files. With a move or write ticket, `GET /v1/stat?path=…&probe=easyfile-probe-…` answers only `{"probe":true}` or `{"probe":false}` for a temporary marker with a random 26-character base32 suffix in the selected folder or beside the selected file. If the folders coincide or the check fails, the original stays.
+
 ### Undo
 
 `GET /v1/undo` → `{"kind": "move", "count": 3}` or `null`; `POST /v1/undo` takes the last finished rename, move, copy, new folder or trash back and returns a job. Socket only.
