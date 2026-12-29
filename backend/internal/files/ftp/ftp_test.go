@@ -354,3 +354,14 @@ func TestExplicitTLS(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 }
+
+func TestLocalReadError(t *testing.T) {
+	err := wrap("/file", &os.PathError{Op: "read", Path: "/file", Err: syscall.EIO})
+	if files.CodeOf(err) != files.Internal || !errors.Is(err, syscall.EIO) {
+		t.Fatal(err)
+	}
+	err = wrap("/file", &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET})
+	if files.CodeOf(err) != files.Offline {
+		t.Fatal(err)
+	}
+}

@@ -61,7 +61,7 @@ func wrap(p string, err error) error {
 			return files.Wrap(p, errors.ErrUnsupported)
 		}
 	}
-	var ne net.Error
+	var ne *net.OpError
 	if errors.As(err, &ne) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, net.ErrClosed) || errors.Is(err, sftp.ErrSSHFxConnectionLost) {
 		return &files.Error{Code: files.Offline, Path: p, Err: err}

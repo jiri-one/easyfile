@@ -332,7 +332,7 @@ func wrap(p string, err error) error {
 		}
 		return &files.Error{Code: code, Path: p}
 	}
-	var ne net.Error
+	var ne *net.OpError
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &ne) {
 		return &files.Error{Code: files.Offline, Path: p, Err: err}
 	}
