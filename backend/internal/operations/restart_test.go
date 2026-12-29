@@ -126,11 +126,51 @@ func TestServerUploadsShareOneTimedRecord(t *testing.T) {
 			_, err := p.track(p.items[1], strconv.Itoa(i), 0)
 			must(t, err)
 		}
-		time.Sleep(time.Second)
+		time.Sleep(1500 * time.Millisecond)
 		synctest.Wait()
 		if len(saved) != 1 || saved[0].Count != 1 || len(saved[0].Parts) != 100 {
 			t.Fatal(saved)
 		}
+	})
+}
+
+type partDisk struct{ flushDisk }
+
+func (*partDisk) Partial(context.Context, string, string) (int64, error) { return 90, nil }
+
+func TestClosedPartKeepsItsPlace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		paused := make(chan struct{}, 1)
+		d := &partDisk{flushDisk{flush: func() error { return nil }}}
+		film := &item{paths: &paths{relative: "film"}}
+		var saved Checkpoint
+		p := &plan{ctx: ctx, dest: d, opened: []files.Disk{d}, items: []*item{film}, options: Options{
+			Resume: true, Confirmed: Checkpoint{Next: "film", Parts: map[string]int64{"part": 50}},
+			Paused: paused, Save: func(c Checkpoint) error { saved = c; return nil },
+		}}
+		defer p.watch(cancel)()
+		confirmed := func(want int64) {
+			t.Helper()
+			paused <- struct{}{}
+			synctest.Wait()
+			if got := saved.Parts["part"]; got != want {
+				t.Fatal(got, want)
+			}
+		}
+		confirmed(50)
+		f, err := p.track(film, "part", 50)
+		must(t, err)
+		f.written.Store(80)
+		confirmed(80)
+		f.written.Store(85)
+		p.untrack("part", false)
+		confirmed(80)
+		_, err = p.track(film, "part", 85)
+		must(t, err)
+		p.untrack("part", true)
+		confirmed(0)
 	})
 }
 

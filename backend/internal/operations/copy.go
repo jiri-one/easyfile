@@ -144,7 +144,7 @@ func (p *plan) putOptions(task *item) files.PutOptions {
 	return options
 }
 
-func (p *plan) copyFile(task *item) error {
+func (p *plan) copyFile(task *item) (err error) {
 	if p.lowSpace && task.repair && task.existing.Entry.Size > 0 {
 		if err := p.reclaim(task); err != nil {
 			return err
@@ -161,14 +161,12 @@ func (p *plan) copyFile(task *item) error {
 			}
 		}
 		options.Part = p.partID(task)
-		offset, err := p.startPart(task, options.Part)
-		if err != nil {
+		if options.Offset, err = p.startPart(task, options.Part); err != nil {
 			return err
 		}
-		options.Offset = offset
-		inflight, err = p.track(task, options.Part, offset)
+		inflight, err = p.track(task, options.Part, options.Offset)
 		if inflight != nil {
-			defer p.untrack(options.Part)
+			defer func() { p.untrack(options.Part, err == nil) }()
 		}
 		if err != nil {
 			return err
@@ -195,7 +193,6 @@ func (p *plan) copyFile(task *item) error {
 		}
 		return nil
 	}
-	var err error
 	if localDest && localSource {
 		err = disk.Copy(p.writeContext(task), task.source().Path, task.target(), task.entry, options, advance)
 	} else {

@@ -103,6 +103,9 @@ func (t *task) Advance(name string, count, bytes int64) {
 	if t.waitForUser() != nil {
 		return
 	}
+	if t.stored == api.Waiting && t.Job.State == api.Running {
+		t.saveState()
+	}
 	t.Job.Current = path.Base(name)
 	t.Job.Files.Done += count
 	t.Job.Bytes.Done += bytes
@@ -195,6 +198,13 @@ func (t *task) addError(loc api.Location, err error) {
 	t.Job.Errors = append(t.Job.Errors, problem(loc, err))
 }
 
+// saveState lets a restart tell an interrupted job, which can be to blame, from a waiting one.
+func (t *task) saveState() {
+	if err := t.save(); err != nil {
+		slog.Warn("Could not save job state")
+	}
+}
+
 func (t *task) Wait(err error, delay time.Duration) error {
 	m := t.manager
 	m.mu.Lock()
@@ -207,8 +217,8 @@ func (t *task) Wait(err error, delay time.Duration) error {
 		reason := problem(api.Location{}, err)
 		t.waiting = &reason
 		t.Job.State = api.Waiting
-		if err := t.save(); err != nil {
-			slog.Warn("Could not save waiting job")
+		if t.stored != api.Waiting {
+			t.saveState()
 		}
 		t.Job.Speed = 0
 		t.emit()

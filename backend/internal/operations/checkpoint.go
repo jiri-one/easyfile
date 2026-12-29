@@ -3,7 +3,6 @@ package operations
 import (
 	"context"
 	"errors"
-	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,16 +21,18 @@ type Checkpoint struct {
 }
 
 type transfer struct {
-	path    string
-	offset  int64
-	written atomic.Int64
+	path      string
+	offset    int64
+	written   atomic.Int64
+	confirmed int64
+	open      bool
 }
 
 type progress struct {
 	first   *item
 	started chan struct{}
 	mu      sync.Mutex
-	active  map[string]*transfer
+	parts   map[string]*transfer
 }
 
 func (t *item) rewrite() {
@@ -183,10 +184,13 @@ func (p *plan) track(t *item, part string, offset int64) (*transfer, error) {
 	if p.progress == nil {
 		return nil, nil
 	}
-	f := &transfer{path: t.target(), offset: offset}
+	f := &transfer{path: t.target(), offset: offset, open: true}
 	f.written.Store(offset)
 	p.progress.mu.Lock()
-	p.progress.active[part] = f
+	if last := p.progress.parts[part]; last != nil {
+		f.confirmed = min(last.confirmed, offset)
+	}
+	p.progress.parts[part] = f
 	p.progress.mu.Unlock()
 	if len(p.opened) == 0 && offset > p.options.Confirmed.Parts[part] {
 		// Another interruption can come before the first timer fires.
@@ -195,10 +199,14 @@ func (p *plan) track(t *item, part string, offset int64) (*transfer, error) {
 	return f, nil
 }
 
-func (p *plan) untrack(part string) {
+func (p *plan) untrack(part string, done bool) {
 	p.progress.mu.Lock()
-	delete(p.progress.active, part)
-	p.progress.mu.Unlock()
+	defer p.progress.mu.Unlock()
+	if done {
+		delete(p.progress.parts, part)
+	} else {
+		p.progress.parts[part].open = false
+	}
 }
 
 func (p *plan) recordWrite(t *item, err error) {
@@ -216,7 +224,7 @@ func (p *plan) recordWrite(t *item, err error) {
 func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	g := p.progress
 	g.mu.Lock()
-	point := Checkpoint{Count: len(p.items), Complete: true}
+	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64)}
 	for i, t := range p.items {
 		if t.entry.Kind == files.Dir || t.written && !t.failed {
 			continue
@@ -231,27 +239,32 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 		point.Count, point.Next, point.Complete = i, t.relative(), false
 		break
 	}
-	pending := maps.Clone(g.active)
+	open := make(map[string]*transfer)
+	for part, f := range g.parts {
+		if f.open {
+			open[part] = f
+		} else if f.confirmed > 0 {
+			// A file that still waits for its turn or a connection keeps its place.
+			point.Parts[part] = f.confirmed
+		}
+	}
 	g.mu.Unlock()
-	if len(pending) > 0 {
-		point.Parts = make(map[string]int64)
-		for part, f := range pending {
-			if len(p.opened) == 0 {
-				// FTP and SFTP confirm only the length found at the start of an upload.
-				point.Parts[part] = f.offset
+	for part, f := range open {
+		if len(p.opened) == 0 {
+			// FTP and SFTP confirm only the length found at the start of an upload.
+			point.Parts[part] = f.offset
+			continue
+		}
+		n := f.written.Load()
+		size, err := p.dest.Partial(ctx, f.path, part)
+		if err != nil {
+			if files.CodeOf(err) == files.NotFound {
 				continue
 			}
-			n := f.written.Load()
-			size, err := p.dest.Partial(ctx, f.path, part)
-			if err != nil {
-				if files.CodeOf(err) == files.NotFound {
-					continue
-				}
-				return Checkpoint{}, err
-			}
-			if n = min(n, size); n > 0 {
-				point.Parts[part] = n
-			}
+			return Checkpoint{}, err
+		}
+		if n = min(n, size); n > 0 {
+			point.Parts[part] = n
 		}
 	}
 	return point, nil
@@ -267,7 +280,17 @@ func (p *plan) checkpoint(ctx context.Context) error {
 			return err
 		}
 	}
-	return p.options.Save(point)
+	if err := p.options.Save(point); err != nil {
+		return err
+	}
+	p.progress.mu.Lock()
+	defer p.progress.mu.Unlock()
+	for part, n := range point.Parts {
+		if f := p.progress.parts[part]; f != nil {
+			f.confirmed = n
+		}
+	}
+	return nil
 }
 
 func (p *plan) watch(cancel context.CancelCauseFunc) func() {
@@ -275,7 +298,10 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	if p.options.Save == nil || len(p.opened) == 0 && (durable || p.dest == nil) {
 		return func() {}
 	}
-	p.progress = &progress{active: make(map[string]*transfer)}
+	p.progress = &progress{parts: make(map[string]*transfer)}
+	for part, n := range p.options.Confirmed.Parts {
+		p.progress.parts[part] = &transfer{confirmed: n}
+	}
 	// A resumed job can be interrupted again before the first timer fires.
 	if p.options.Resume && len(p.items) > 1 {
 		for _, t := range p.items {
@@ -289,7 +315,8 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		delay := time.Second
+		// An upload that its target still holds from the last run starts again after a second.
+		delay := 1500 * time.Millisecond
 		started := p.progress.started
 		for {
 			select {

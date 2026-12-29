@@ -101,7 +101,12 @@ func (t *task) restart() error {
 		t.Stopped = false
 		return t.save()
 	}
-	if t.Remote != nil || t.Job.State == api.Waiting || t.Job.State == api.Paused {
+	if t.Remote != nil || t.Job.State == api.Paused {
+		return nil
+	}
+	if t.Job.State == api.Waiting {
+		t.Job.State = api.Scanning
+		t.saveState()
 		return nil
 	}
 	return t.interrupted()

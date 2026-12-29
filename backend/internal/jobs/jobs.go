@@ -67,6 +67,7 @@ type task struct {
 	lastBytes int64
 	waiters   int
 	waiting   *api.Error
+	stored    api.JobState
 }
 
 var (
@@ -520,5 +521,6 @@ func (t *task) write(r record) error {
 	if t.volatile {
 		return nil
 	}
+	t.stored = r.Job.State
 	return config.Save(t.manager.path(r.Job.ID), r)
 }

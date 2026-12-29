@@ -3,6 +3,7 @@ package jobs
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -746,6 +747,39 @@ func TestPausedJobIsNotToBlame(t *testing.T) {
 	if job, err := m.Get("", "job"); err != nil || job.State != api.Paused {
 		t.Fatal(job, err)
 	}
+}
+
+func TestOnlyWaitingIsStoredAsWaiting(t *testing.T) {
+	m := manager(t, t.TempDir())
+	ctx, cancel := context.WithCancel(m.ctx)
+	defer cancel()
+	job := &task{manager: m, ctx: ctx, record: record{Job: api.Job{ID: "job", State: api.Running}, Spec: api.JobSpec{Kind: api.Copy}}}
+	stored := func(want api.JobState) {
+		t.Helper()
+		var rec record
+		data, err := os.ReadFile(m.path("job"))
+		if err == nil {
+			check(t, json.Unmarshal(data, &rec))
+			check(t, os.Remove(m.path("job")))
+		}
+		if rec.Job.State != want {
+			t.Fatalf("stored %q, want %q", rec.Job.State, want)
+		}
+	}
+	pause := func() { check(t, job.Wait(&files.Error{Code: files.Offline}, 0)) }
+	pause()
+	stored(api.Waiting)
+	pause()
+	stored("")
+	job.Advance("a", 0, 1)
+	stored(api.Running)
+	job.Advance("a", 0, 1)
+	stored("")
+	pause()
+	stored(api.Waiting)
+	job.Job.State = api.Waiting
+	check(t, job.restart())
+	stored(api.Scanning)
 }
 
 func TestAnswerAfterStateDirectoryRecovers(t *testing.T) {

@@ -413,6 +413,28 @@ def test_crash_during_small_files(c):
     assert not leftovers(disk.data) and not source.exists()
 
 
+def test_crash_while_the_target_is_busy(c):
+    pc, disk = c.pc, Disk(c, 24 << 20)
+    film = pc.home / 'film'
+    big_file(film, 64 << 20)
+    job = pc.start_job('copy', [film], ('nas', disk.path))
+    disk.checkpoint()
+    disk.confirmed(pc, job)
+    place = disk.saved['Parts']
+    assert max(place.values()) > 16 << 20, place
+    # The paused disk still holds the first upload, so the next run only waits.
+    for _ in range(3):
+        pc.crash()
+        pc.start()
+        pc.wait(job, {'waiting'})
+        time.sleep(2)
+        record = pc.root / 'state/easyfile/jobs' / (job['id'] + '.json')
+        assert json.loads(record.read_text())['Confirmed']['Parts'] == place
+    disk.release()
+    success(pc.wait(job))
+    assert digest(disk.path / 'film') == digest(film) and not leftovers(disk.data)
+
+
 def power_cut(c, kind, stop):
     pc, nas = c.pc, c.nas
     disk = Disk(c, 8 << 20)
