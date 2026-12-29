@@ -121,11 +121,11 @@ func (d *mirror) revoke(ctx context.Context, m *Manager) error {
 	return err
 }
 
-func (t *task) rememberRemote(d mirror) error {
+func (t *task) rememberRemote(ctx context.Context, d mirror) error {
 	m := t.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := t.ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	next := t.record
@@ -148,12 +148,15 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, nil, nil, &job)
 		return job, err
 	}
+	if _, err := runner.Info(ctx); err != nil {
+		return job, err
+	}
 	spec, err := d.spec(ctx, m, input)
 	if err != nil {
 		return job, err
 	}
 	d.Sent = true
-	if err = t.rememberRemote(*d); err != nil {
+	if err = t.rememberRemote(ctx, *d); err != nil {
 		if m.ctx.Err() == nil {
 			d.revoke(m.ctx, m)
 		}
@@ -169,7 +172,10 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
 		}
-		d.Machine, d.Issuer, d.Push = d.Issuer, d.Machine, true
+		d.Machine, d.Issuer, d.Push, d.Sent = d.Issuer, d.Machine, true, false
+		if err := t.rememberRemote(ctx, *d); err != nil {
+			return job, err
+		}
 		return t.poll(ctx, d, request, input)
 	}
 	if err != nil {
@@ -179,7 +185,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		return job, invalid
 	}
 	d.ID = job.ID
-	return job, t.rememberRemote(*d)
+	return job, t.rememberRemote(ctx, *d)
 }
 
 func (t *task) follow(ctx context.Context, d mirror, request string, input api.JobSpec) {
@@ -275,17 +281,38 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 	if t.Job.Finished != 0 {
 		return m.apply(t, action, api.Answer{})
 	}
-	// After a POST the job can already be running even if the reply was lost.
-	if action != "cancel" || t.Remote.Sent {
+	if action != "cancel" || t.ctx.Err() != nil {
 		return invalid
 	}
+	d := *t.Remote
+	// A lost reply can hide a running job that has no ticket to revoke.
+	if d.Sent && d.Ticket.ID == "" {
+		return &files.Error{Code: files.Offline, Err: errors.New("waiting for the machine to confirm the job")}
+	}
+	t.cancel()
+	if d.Ticket.ID != "" {
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
+		err := d.revoke(ctx, m)
+		cancel()
+		m.mu.Lock()
+		if m.jobs[t.Job.ID] != t || m.ctx.Err() != nil {
+			return notFound
+		}
+		if err != nil {
+			t.launch(true)
+			return err
+		}
+	}
 	next := t.record
+	next.Remote = &d
+	next.Restarts = 0
 	next.Job.State = api.Cancelled
 	next.Job.Finished = time.Now().UnixNano()
 	if err := t.persist(next); err != nil {
+		t.launch(true)
 		return err
 	}
-	t.cancel()
 	t.waiting = nil
 	t.emit()
 	m.prune()

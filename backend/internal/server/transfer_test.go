@@ -302,3 +302,84 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 		t.Fatalf("%d connections for %d files, errors %v", count, job.Files.Done, job.Errors)
 	}
 }
+
+func TestCancelAfterLostReply(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		t.Run(fmt.Sprint("ticket=", direct), func(t *testing.T) {
+			pc, target := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			ordinary := target.Mux
+			target.Mux = http.NewServeMux()
+			target.Mux.Handle("/", ordinary)
+			target.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, _ *http.Request) {
+				writeError(w, &files.Error{Code: files.Offline})
+			})
+			to := connectPeer(t, pc, target, "nas", true)
+			from, source := to, target
+			if direct {
+				source = testServer(t)
+				from = connectPeer(t, pc, source, "phone", true)
+			}
+			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}},
+				Dest: &api.Location{FS: to, Path: target.Dirs.Home + "/out"}}
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitJob(t, pc, job.ID, api.Waiting)
+			err = pc.Jobs.Action("", job.ID, "cancel", api.Answer{})
+			if !direct {
+				if files.CodeOf(err) != files.Offline {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitJob(t, pc, job.ID, api.Cancelled)
+			data, err := os.ReadFile(source.Dirs.State + "/identity.json")
+			var stored struct{ Tickets []json.RawMessage }
+			if err != nil || json.Unmarshal(data, &stored) != nil || len(stored.Tickets) != 0 {
+				t.Fatal("ticket remained after cancellation")
+			}
+		})
+	}
+}
+
+func TestCancelWhenRunnerIsOff(t *testing.T) {
+	pc, target := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	var off atomic.Bool
+	var sent atomic.Int32
+	ordinary := target.Mux
+	target.Mux = http.NewServeMux()
+	target.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/jobs" {
+			sent.Add(1)
+		}
+		if off.Load() {
+			writeError(w, &files.Error{Code: files.Offline})
+			return
+		}
+		ordinary.ServeHTTP(w, r)
+	})
+	id := connectPeer(t, pc, target, "nas", true)
+	off.Store(true)
+	job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Delete,
+		Sources: []api.Location{{FS: id, Path: target.Dirs.Home + "/file"}}}, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, pc, job.ID, api.Waiting)
+	if err := pc.Jobs.Action("", job.ID, "cancel", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	off.Store(false)
+	waitJob(t, pc, job.ID, api.Cancelled)
+	if sent.Load() != 0 {
+		t.Fatal("sent a job while offline")
+	}
+}
