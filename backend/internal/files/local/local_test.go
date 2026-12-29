@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -141,5 +142,42 @@ func TestBrowseLinkAndAvoidAutomount(t *testing.T) {
 	}
 	if _, err := ListTree(t.Context(), disk, root+"/link"); err == nil {
 		t.Fatal("traversed a link")
+	}
+}
+
+func TestResumeEmptyPartButNeverWriteThroughAnotherName(t *testing.T) {
+	disk := FS{}
+	dir := t.TempDir()
+	target := dir + "/new"
+	part := dir + "/.new.id.part"
+	must(t, os.WriteFile(part, nil, 0600))
+	opts := files.PutOptions{Part: "id", Size: 2}
+	must(t, disk.Put(t.Context(), target, strings.NewReader("ok"), opts))
+	must(t, os.Link(target, part))
+	opts.Offset = 2
+	opts.Size = 4
+	if err := disk.Put(t.Context(), target, strings.NewReader("no"), opts); err == nil {
+		t.Fatal("appended to a hard link")
+	}
+	must(t, disk.DropPartial(t.Context(), target, "id"))
+	data, err := os.ReadFile(target)
+	must(t, err)
+	if string(data) != "ok" {
+		t.Fatal(data)
+	}
+	must(t, os.Symlink(target, part))
+	if err := disk.DropPartial(t.Context(), target, "id"); err == nil {
+		t.Fatal("accepted a symlink")
+	}
+}
+
+func TestOptionalMetadataDoesNotHideIOErrors(t *testing.T) {
+	for _, err := range []error{syscall.EPERM, syscall.ENOTSUP, syscall.EINVAL, syscall.ENOSYS} {
+		if MetadataError(&os.PathError{Err: err}) != nil {
+			t.Fatal(err)
+		}
+	}
+	if !errors.Is(MetadataError(syscall.EIO), syscall.EIO) {
+		t.Fatal("lost IO error")
 	}
 }

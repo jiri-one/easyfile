@@ -81,7 +81,14 @@ func (b bin) ready(create bool) bool {
 		if err != nil || !info.IsDir() {
 			return false
 		}
-		if !b.android && (int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() || info.Mode().Perm()&0077 != 0) {
+		if b.android {
+			continue
+		}
+		if int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
+			if checkOwner(p, info) != nil {
+				return false
+			}
+		} else if info.Mode().Perm()&0077 != 0 {
 			return false
 		}
 	}

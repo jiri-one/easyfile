@@ -34,9 +34,29 @@ func partName(path, part string) (string, error) {
 	return dir + name, nil
 }
 
-func partInfo(i fs.FileInfo) bool {
-	st := i.Sys().(*syscall.Stat_t)
-	return i.Mode().IsRegular() && st.Nlink == 1 && int(st.Uid) == os.Geteuid()
+// A mount can map every new file to a different uid.
+func checkOwner(dir string, info fs.FileInfo) error {
+	probe, err := os.CreateTemp(dir, ".owner-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(probe.Name())
+	defer probe.Close()
+	sample, err := probe.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Sys().(*syscall.Stat_t).Uid != sample.Sys().(*syscall.Stat_t).Uid {
+		return unix.EPERM
+	}
+	return nil
+}
+
+func checkPart(tmp string, info fs.FileInfo) error {
+	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return unix.EINVAL
+	}
+	return checkOwner(filepath.Dir(tmp), info)
 }
 
 func (f *FS) Partial(ctx context.Context, path, part string) (int64, error) {
@@ -51,8 +71,8 @@ func (f *FS) Partial(ctx context.Context, path, part string) (int64, error) {
 	if err != nil {
 		return 0, files.Wrap(path, err)
 	}
-	if !partInfo(i) {
-		return 0, files.Wrap(path, unix.EINVAL)
+	if err := checkPart(p, i); err != nil {
+		return 0, files.Wrap(path, err)
 	}
 	return i.Size(), nil
 }
@@ -69,7 +89,7 @@ func (f *FS) DropPartial(ctx context.Context, path, part string) error {
 	if err != nil {
 		return files.Wrap(path, err)
 	}
-	if !partInfo(i) {
+	if !i.Mode().IsRegular() {
 		return files.Wrap(path, unix.EINVAL)
 	}
 	return files.Wrap(path, unix.Unlink(p))
@@ -98,55 +118,54 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, durab
 	if err != nil {
 		return err
 	}
-	flags := os.O_WRONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK
-	if options.Offset == 0 {
-		flags |= os.O_CREATE | os.O_EXCL
-	}
-	mode := fs.FileMode(0666)
-	if options.Mode != nil {
-		mode = 0600
-	}
-	out, err := os.OpenFile(tmp, flags, mode)
+	out, created, err := openPart(tmp, options)
 	if err != nil {
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
-	if options.Part == "" {
-		defer os.Remove(tmp)
-	}
-	if options.Part != "" {
-		if err := unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-			return files.Wrap(path, err)
-		}
-		info, err := out.Stat()
-		if err != nil {
-			return files.Wrap(path, err)
-		}
-		if !partInfo(info) || info.Size() != options.Offset {
-			return files.Wrap(path, unix.EINVAL)
-		}
-		if _, err := out.Seek(options.Offset, io.SeekStart); err != nil {
-			return files.Wrap(path, err)
-		}
-	}
-	if err := write(out); err != nil {
-		if options.Part != "" && options.Offset == 0 {
-			if i, e := out.Stat(); e == nil && i.Size() == 0 {
+	published := false
+	defer func() {
+		if !published && created {
+			if options.Part == "" {
+				os.Remove(tmp)
+			} else if info, err := out.Stat(); err == nil && info.Size() == 0 {
 				os.Remove(tmp)
 			}
 		}
+	}()
+	if options.Part != "" {
+		if err := lockPart(out); err != nil {
+			return files.Wrap(path, err)
+		}
+		if !created {
+			info, err := out.Stat()
+			if err != nil {
+				return files.Wrap(path, err)
+			}
+			if err := checkPart(tmp, info); err != nil {
+				return files.Wrap(path, err)
+			}
+			if info.Size() != options.Offset {
+				return files.Wrap(path, unix.EINVAL)
+			}
+			if _, err := out.Seek(options.Offset, io.SeekStart); err != nil {
+				return files.Wrap(path, err)
+			}
+		}
+	}
+	if err := write(out); err != nil {
 		return files.Wrap(path, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if options.Mode != nil {
-		if err := out.Chmod(fs.FileMode(*options.Mode)); err != nil {
+		if err := MetadataError(out.Chmod(fs.FileMode(*options.Mode))); err != nil {
 			return files.Wrap(path, err)
 		}
 	}
 	if options.Modified != nil {
-		if err := setTime(tmp, *options.Modified); err != nil {
+		if err := MetadataError(setTime(tmp, *options.Modified)); err != nil {
 			return files.Wrap(path, err)
 		}
 	}
@@ -162,6 +181,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, durab
 	if err := rename(tmp, p, options.Replace); err != nil {
 		return files.Wrap(path, err)
 	}
+	published = true
 	if durable {
 		return files.Wrap(path, syncDir(p))
 	}
@@ -183,7 +203,13 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.Pu
 			if options.Size >= 0 && options.Size-written < int64(len(b)) {
 				b = b[:options.Size-written+1]
 			}
-			n, err := io.ReadFull(r, b)
+			var n int
+			var err error
+			for n < len(b) && err == nil {
+				var read int
+				read, err = r.Read(b[n:])
+				n += read
+			}
 			written += int64(n)
 			if options.Size >= 0 && written > options.Size {
 				return unix.EINVAL
@@ -193,7 +219,7 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.Pu
 					return e
 				}
 			}
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
+			if err == io.EOF {
 				if options.Size >= 0 && written != options.Size {
 					return io.ErrUnexpectedEOF
 				}
@@ -204,4 +230,28 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.Pu
 			}
 		}
 	})
+}
+
+func openPart(tmp string, options files.PutOptions) (*os.File, bool, error) {
+	flags := os.O_WRONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	if options.Offset == 0 {
+		mode := fs.FileMode(0666)
+		if options.Mode != nil || options.Part != "" {
+			mode = 0600
+		}
+		out, err := os.OpenFile(tmp, flags|os.O_CREATE|os.O_EXCL, mode)
+		if options.Part == "" || !errors.Is(err, os.ErrExist) {
+			return out, true, err
+		}
+	}
+	out, err := os.OpenFile(tmp, flags, 0)
+	return out, false, err
+}
+
+func lockPart(out *os.File) error {
+	err := unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOTSUP) {
+		return nil
+	}
+	return err
 }

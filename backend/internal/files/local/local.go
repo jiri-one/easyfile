@@ -177,7 +177,16 @@ func rename(from, to string, replace bool) error {
 	if replace {
 		return unix.Rename(from, to)
 	}
-	return unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+	if err != unix.EINVAL && err != unix.ENOSYS && err != unix.ENOTSUP {
+		return err
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return unix.EEXIST
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return unix.Rename(from, to)
 }
 
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {

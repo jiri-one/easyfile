@@ -110,19 +110,23 @@ func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64
 func metadata(in, out *os.File, i os.FileInfo) error {
 	st := i.Sys().(*syscall.Stat_t)
 	if os.Geteuid() == 0 {
-		if err := out.Chown(int(st.Uid), int(st.Gid)); err != nil {
+		if err := MetadataError(out.Chown(int(st.Uid), int(st.Gid))); err != nil {
 			return err
 		}
 	}
-	if err := copyXattrs(int(in.Fd()), int(out.Fd())); err != nil {
+	if err := MetadataError(copyXattrs(int(in.Fd()), int(out.Fd()))); err != nil {
 		return err
 	}
-	if err := out.Chmod(i.Mode()); err != nil {
+	if err := MetadataError(out.Chmod(i.Mode())); err != nil {
 		return err
 	}
-	return unix.UtimesNanoAt(int(out.Fd()), "", []unix.Timespec{
+	err := unix.UtimesNanoAt(int(out.Fd()), "", []unix.Timespec{
 		unix.NsecToTimespec(st.Atim.Nano()), unix.NsecToTimespec(i.ModTime().UnixNano()),
 	}, unix.AT_EMPTY_PATH)
+	if err == unix.EINVAL || err == unix.ENOSYS {
+		err = setTime(out.Name(), i.ModTime().UnixNano())
+	}
+	return MetadataError(err)
 }
 
 func copyXattrs(src, dst int) error {
@@ -176,7 +180,7 @@ func CopyDirMetadata(src, dst string, e files.Entry, durable bool) error {
 	if err := metadata(in, out, info); err != nil {
 		return files.Wrap(dst, err)
 	}
-	if err := setTime(out.Name(), e.Modified); err != nil {
+	if err := MetadataError(setTime(out.Name(), e.Modified)); err != nil {
 		return files.Wrap(dst, err)
 	}
 	if durable {
@@ -190,4 +194,13 @@ func CopyDirMetadata(src, dst string, e files.Entry, durable bool) error {
 
 func SyncParent(name string) error {
 	return files.Wrap(name, syncDir(Decode(name)))
+}
+
+// FAT, CIFS and some FUSE mounts cannot represent all Unix metadata.
+func MetadataError(err error) error {
+	if err == nil || errors.Is(err, unix.EPERM) || errors.Is(err, unix.ENOTSUP) ||
+		errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
+		return nil
+	}
+	return err
 }
