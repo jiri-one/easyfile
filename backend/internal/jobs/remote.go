@@ -169,8 +169,8 @@ func (m *Manager) ResumeRevocations() error {
 	return nil
 }
 
-func (m *Manager) revokeNow(p *revocation) bool {
-	ctx, cancel := context.WithTimeout(m.ctx, time.Second)
+func (m *Manager) revokeNow(p *revocation, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(m.ctx, timeout)
 	defer cancel()
 	d := mirror{Issuer: p.Issuer, Ticket: api.Ticket{ID: p.ID}}
 	if time.Now().Before(p.Until) && d.revoke(ctx, m) != nil {
@@ -181,7 +181,7 @@ func (m *Manager) revokeNow(p *revocation) bool {
 }
 
 func (m *Manager) revokeLater(p *revocation) {
-	for delay := time.Second; m.ctx.Err() == nil && !m.revokeNow(p); delay = min(2*delay, time.Minute) {
+	for delay := time.Second; m.ctx.Err() == nil && !m.revokeNow(p, 10*time.Second); delay = min(2*delay, time.Minute) {
 		select {
 		case <-m.ctx.Done():
 			return
@@ -298,40 +298,29 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		case err != nil:
 			t.waiting = nil
 			t.Job.State = api.Failed
-			t.Job.Finished = time.Now().UnixNano()
 			t.addError(api.Location{}, err)
 		default:
 			t.waiting = nil
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
 			job.Started = t.Job.Started
-			if job.Finished != 0 {
-				job.Finished = time.Now().UnixNano()
-			}
 			t.Job = job
 		}
-		var pending *revocation
 		if done {
-			pending = m.retire(&d)
-			t.Restarts = 0
+			pending := m.retire(&d)
 			t.Remote = &d
-			if e := t.save(); e != nil {
-				t.addError(api.Location{}, e)
-			}
 			t.cancel()
-		} else if err == nil && d.ID != "" {
-			t.clearRestarts()
-		}
-		t.emit()
-		if done {
-			m.prune()
-		}
-		m.mu.Unlock()
-		if done {
+			t.finish()
+			m.mu.Unlock()
 			if pending != nil {
 				m.revokeLater(pending)
 			}
 			return
 		}
+		if err == nil && d.ID != "" {
+			t.clearRestarts()
+		}
+		t.emit()
+		m.mu.Unlock()
 		interval := time.Second / 4
 		switch job.State {
 		case api.Scanning:
@@ -371,14 +360,10 @@ func (m *Manager) cancelDirect(t *task) (mirror, *revocation, error) {
 	t.cancel()
 	p := m.retire(&d)
 	t.Remote = &d
-	t.Restarts = 0
 	t.Job.State = api.Cancelled
-	t.Job.Finished = time.Now().UnixNano()
 	t.waiting = nil
-	err := t.save()
-	t.emit()
-	m.prune()
-	return d, p, err
+	t.finish()
+	return d, p, nil
 }
 
 func (m *Manager) stopRunner(t *task, d mirror) {
@@ -410,7 +395,6 @@ func (m *Manager) stopRunner(t *task, d mirror) {
 	defer m.mu.Unlock()
 	if m.jobs[t.Job.ID] == t && t.Job.State == api.Cancelled && t.Remote.ID == d.ID {
 		t.Job.Files, t.Job.Bytes = job.Files, job.Bytes
-		t.Job.Current, t.Job.Speed = job.Current, 0
 		if err := t.save(); err != nil {
 			t.addError(api.Location{}, err)
 		}
@@ -435,7 +419,7 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		if d.ID != "" {
 			m.stopRunner(t, d)
 		}
-		if p != nil && !m.revokeNow(p) {
+		if p != nil && !m.revokeNow(p, time.Second) {
 			go m.revokeLater(p)
 		}
 		return err

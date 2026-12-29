@@ -501,7 +501,7 @@ func TestDirectCancellationAfterDispatch(t *testing.T) {
 					writeError(w, &files.Error{Code: files.Offline})
 					return
 				}
-				job := api.Job{ID: "running", Kind: api.Copy, State: api.Running}
+				job := api.Job{ID: "running", Kind: api.Copy, State: api.Running, Current: "pending", Speed: 15}
 				if stopped.Load() {
 					job.Finished = 1
 					job.State = api.Cancelled
@@ -539,7 +539,8 @@ func TestDirectCancellationAfterDispatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := waitJob(t, pc, job.ID, api.Cancelled)
-			if ticketCount(t, source) != 0 || !offline && (!stopped.Load() || done.Bytes.Done != 35) {
+			if ticketCount(t, source) != 0 || done.Speed != 0 || done.Current != "" ||
+				!offline && (!stopped.Load() || done.Bytes.Done != 35) {
 				t.Fatal("incomplete cancellation", done)
 			}
 			call(t, pc, "DELETE", "connections/"+from, "", 204)
