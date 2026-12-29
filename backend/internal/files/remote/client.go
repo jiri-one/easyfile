@@ -1,0 +1,122 @@
+package remote
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/peer"
+)
+
+type Client struct {
+	target    api.Peer
+	transport *http.Transport
+}
+
+func New(id *peer.Identity, target api.Peer) *Client {
+	return &Client{target: target, transport: &http.Transport{
+		DialContext:     (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		TLSClientConfig: id.ClientTLS(target.Key), TLSHandshakeTimeout: 5 * time.Second,
+		IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 12, ResponseHeaderTimeout: 45 * time.Second,
+		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
+	}}
+}
+
+func (c *Client) Close() error {
+	c.transport.CloseIdleConnections()
+	return nil
+}
+
+func offline(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if coded, ok := errors.AsType[*files.Error](err); ok {
+		return coded
+	}
+	return &files.Error{Code: files.Offline, Err: err}
+}
+
+func (c *Client) request(ctx context.Context, method, endpoint string, q url.Values, body io.Reader, offset int64) (*http.Response, error) {
+	u := url.URL{Scheme: "https", Host: c.target.Address, Path: "/v1/" + endpoint, RawQuery: q.Encode()}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, &files.Error{Code: files.Invalid}
+	}
+	if c.target.Ticket != "" {
+		req.Header.Set("Authorization", "Ticket "+c.target.Ticket)
+	}
+	if body != nil && endpoint != "content" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if offset > 0 {
+		req.Header.Set("Range", "bytes="+number(offset)+"-")
+	}
+	resp, err := c.transport.RoundTrip(req)
+	if err != nil {
+		return nil, offline(ctx, err)
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 416 && offset > 0 && resp.Header.Get("Content-Range") == "bytes */"+number(offset) {
+		resp.Body = http.NoBody
+		return resp, nil
+	}
+	var e struct {
+		Error api.Error `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&e) != nil || e.Error.Code == "" {
+		return nil, &files.Error{Code: files.Internal, Err: errors.New(resp.Status)}
+	}
+	return nil, &files.Error{Code: e.Error.Code, Path: e.Error.Path, Err: errors.New(e.Error.Message)}
+}
+
+func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	resp, err := c.request(ctx, method, endpoint, q, body, 0)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil {
+		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
+	} else {
+		err = json.NewDecoder(resp.Body).Decode(out)
+	}
+	if err != nil {
+		return offline(ctx, err)
+	}
+	return nil
+}
+
+func (c *Client) Info(ctx context.Context) (api.Info, error) {
+	var info api.Info
+	err := c.JSON(ctx, "GET", "info", nil, nil, &info)
+	if err == nil && info.API != api.Version {
+		err = &files.Error{Code: files.UpdateNeeded}
+	}
+	return info, err
+}
+
+func (c *Client) Places(ctx context.Context) ([]api.Place, error) {
+	var places []api.Place
+	err := c.JSON(ctx, "GET", "places", nil, nil, &places)
+	return places, err
+}

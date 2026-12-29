@@ -1,0 +1,147 @@
+package remote
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+var _ files.FS = (*Client)(nil)
+
+func query(path string) url.Values { return url.Values{"path": {path}} }
+func number(n int64) string        { return strconv.FormatInt(n, 10) }
+
+func (c *Client) Listing(ctx context.Context, path string) (api.Listing, error) {
+	var l api.Listing
+	err := c.JSON(ctx, "GET", "list", query(path), nil, &l)
+	return l, err
+}
+
+func (c *Client) List(ctx context.Context, path string) ([]files.Entry, error) {
+	l, err := c.Listing(ctx, path)
+	return l.Entries, err
+}
+
+func (c *Client) Space(ctx context.Context, path string) (files.Space, error) {
+	l, err := c.Listing(ctx, path)
+	if err != nil {
+		return files.Space{}, err
+	}
+	if l.Space == nil {
+		return files.Space{}, files.Wrap(path, errors.ErrUnsupported)
+	}
+	return *l.Space, nil
+}
+
+func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
+	var d files.Details
+	err := c.JSON(ctx, "GET", "stat", query(path), nil, &d)
+	return d, err
+}
+
+type stream struct {
+	io.ReadCloser
+	ctx context.Context
+}
+
+func (r *stream) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		return n, offline(r.ctx, err)
+	}
+	return n, err
+}
+
+func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
+	if offset < 0 {
+		return nil, &files.Error{Code: files.Invalid, Path: path}
+	}
+	resp, err := c.request(ctx, "GET", "content", query(path), nil, offset)
+	if err != nil {
+		return nil, err
+	}
+	if offset > 0 && resp.StatusCode != 416 && (resp.StatusCode != http.StatusPartialContent || !strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+number(offset)+"-")) {
+		resp.Body.Close()
+		return nil, &files.Error{Code: files.Invalid, Path: path, Err: errors.New("source range changed")}
+	}
+	return &stream{resp.Body, ctx}, nil
+}
+
+func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutOptions) error {
+	if o.Offset < 0 || (o.Size >= 0 && o.Offset > o.Size) || (o.Offset > 0 && o.Part == "") {
+		return &files.Error{Code: files.Invalid, Path: path}
+	}
+	q := query(path)
+	if o.Size >= 0 {
+		q.Set("size", number(o.Size))
+	}
+	if o.Part != "" {
+		q.Set("part", o.Part)
+		q.Set("offset", number(o.Offset))
+	}
+	if o.Replace {
+		q.Set("replace", "1")
+	}
+	if o.Mode != nil {
+		q.Set("mode", number(int64(*o.Mode)))
+	}
+	if o.Modified != nil {
+		q.Set("modified", number(*o.Modified))
+	}
+	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(r), 0)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
+	if err != nil {
+		return offline(ctx, err)
+	}
+	return nil
+}
+
+func (c *Client) Partial(ctx context.Context, path, part string) (int64, error) {
+	var p struct {
+		Size int64 `json:"size"`
+	}
+	q := query(path)
+	q.Set("part", part)
+	err := c.JSON(ctx, "GET", "partial", q, nil, &p)
+	return p.Size, err
+}
+
+func (c *Client) DropPartial(ctx context.Context, path, part string) error {
+	q := query(path)
+	q.Set("part", part)
+	return c.JSON(ctx, "DELETE", "partial", q, nil, nil)
+}
+
+func (c *Client) Mkdir(ctx context.Context, path string) error {
+	return c.JSON(ctx, "POST", "mkdir", nil, api.Location{Path: path}, nil)
+}
+
+func (c *Client) Symlink(ctx context.Context, target, path string) error {
+	return c.JSON(ctx, "POST", "symlink", nil, map[string]string{"path": path, "target": target}, nil)
+}
+
+func (c *Client) Rename(ctx context.Context, from, to string, replace bool) error {
+	return c.JSON(ctx, "POST", "rename", nil, map[string]any{"from": from, "to": to, "replace": replace}, nil)
+}
+
+func (c *Client) Remove(ctx context.Context, path string) error {
+	return c.JSON(ctx, "DELETE", "entry", query(path), nil, nil)
+}
+
+func (c *Client) SetAttributes(ctx context.Context, path string, a files.Attributes) error {
+	return c.JSON(ctx, "POST", "attributes", nil, struct {
+		Path string `json:"path"`
+		files.Attributes
+	}{path, a}, nil)
+}
