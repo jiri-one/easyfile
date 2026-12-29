@@ -57,11 +57,15 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 }
 
 func compareContents(ctx context.Context, in, out *os.File, size int64) error {
-	buf := takeBlock(ctx)
+	dev, err := deviceOf(out)
+	if err != nil {
+		return err
+	}
+	buf := takeBlock(ctx, dev)
 	if buf == nil {
 		return ctx.Err()
 	}
-	defer func() { blocks <- buf }()
+	defer releaseBlock(dev, buf)
 	for pos := int64(0); pos < size; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -101,6 +105,14 @@ func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse boo
 		}
 		if ok {
 			return advance(size)
+		}
+	}
+	var dev uint64
+	if parallel {
+		var err error
+		dev, err = deviceOf(out)
+		if err != nil {
+			return err
 		}
 	}
 	if parallel && pos > 0 {
@@ -157,7 +169,7 @@ func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse boo
 		}
 		var err error
 		if parallel {
-			err = copySynchronous(ctx, in, out, pos, end-pos, advance)
+			err = copySynchronous(ctx, in, out, dev, pos, end-pos, advance)
 		} else {
 			err = copyExtent(in, out, end-pos, advance)
 		}

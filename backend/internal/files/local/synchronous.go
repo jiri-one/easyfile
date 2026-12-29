@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	blockSize   = 1 << 20
-	writers     = 8
-	writeWindow = writers * blockSize
+	blockSize       = 1 << 20
+	writers         = 8
+	writeWindow     = writers * blockSize
+	blocksPerDevice = 2 * writers
+	maxBlocks       = 4 * blocksPerDevice
 )
 
 func Synchronous(path string) bool {
@@ -36,20 +38,26 @@ func synchronous(magic uint32) (parallel, clone bool) {
 
 var noClone sync.Map
 
-func tryClone(in, out *os.File) (bool, error) {
+func deviceOf(out *os.File) (uint64, error) {
 	var st unix.Stat_t
-	if err := unix.Fstat(int(out.Fd()), &st); err != nil {
+	err := unix.Fstat(int(out.Fd()), &st)
+	return uint64(st.Dev), err
+}
+
+func tryClone(in, out *os.File) (bool, error) {
+	dev, err := deviceOf(out)
+	if err != nil {
 		return false, err
 	}
-	if _, refused := noClone.Load(st.Dev); refused {
+	if _, refused := noClone.Load(dev); refused {
 		return false, nil
 	}
-	err := unix.IoctlFileClone(int(out.Fd()), int(in.Fd()))
+	err = unix.IoctlFileClone(int(out.Fd()), int(in.Fd()))
 	switch err {
 	case nil:
 		return true, nil
 	case unix.EOPNOTSUPP, unix.ENOTTY, unix.ENOSYS:
-		noClone.Store(st.Dev, true)
+		noClone.Store(dev, true)
 	case unix.EXDEV, unix.EINVAL, unix.EPERM, unix.EACCES, unix.EINTR:
 		// Different disks or incompatible file attributes only affect this pair.
 	default:
@@ -58,33 +66,65 @@ func tryClone(in, out *os.File) (bool, error) {
 	return false, nil
 }
 
-// Eight files in flight would otherwise reserve 64 MiB.
-var blocks = func() chan *[blockSize]byte {
-	q := make(chan *[blockSize]byte, 16)
-	for range cap(q) {
-		q <- nil
-	}
-	return q
-}()
+type block [blockSize]byte
 
-func takeBlock(ctx context.Context) *[blockSize]byte {
-	select {
-	case <-ctx.Done():
-		return nil
-	case b := <-blocks:
-		if b == nil {
-			b = new([blockSize]byte)
+// A cancelled job can still have writes stuck in the kernel.
+var blocks = struct {
+	sync.Mutex
+	used   map[uint64]int
+	active int
+	free   []*block
+	wake   chan struct{}
+}{used: make(map[uint64]int)}
+
+func takeBlock(ctx context.Context, dev uint64) *block {
+	blocks.Lock()
+	for blocks.active == maxBlocks || blocks.used[dev] == blocksPerDevice {
+		if blocks.wake == nil {
+			blocks.wake = make(chan struct{})
 		}
+		wake := blocks.wake
+		blocks.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-wake:
+		}
+		blocks.Lock()
+	}
+	blocks.used[dev]++
+	blocks.active++
+	if n := len(blocks.free); n > 0 {
+		b := blocks.free[n-1]
+		blocks.free = blocks.free[:n-1]
+		blocks.Unlock()
 		return b
+	}
+	blocks.Unlock()
+	return new(block)
+}
+
+func releaseBlock(dev uint64, b *block) {
+	blocks.Lock()
+	defer blocks.Unlock()
+	blocks.free = append(blocks.free, b)
+	blocks.active--
+	blocks.used[dev]--
+	if blocks.used[dev] == 0 {
+		delete(blocks.used, dev)
+	}
+	if blocks.wake != nil {
+		close(blocks.wake)
+		blocks.wake = nil
 	}
 }
 
-func copyBlock(ctx context.Context, in io.ReaderAt, out io.WriterAt, start, size int64) error {
-	b := takeBlock(ctx)
+func copyBlock(ctx context.Context, in io.ReaderAt, out io.WriterAt, dev uint64, start, size int64) error {
+	b := takeBlock(ctx, dev)
 	if b == nil {
 		return ctx.Err()
 	}
-	defer func() { blocks <- b }()
+	defer releaseBlock(dev, b)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -98,9 +138,9 @@ func copyBlock(ctx context.Context, in io.ReaderAt, out io.WriterAt, start, size
 	return err
 }
 
-func copySynchronous(ctx context.Context, in io.ReaderAt, out io.WriterAt, start, size int64, advance func(int64) error) error {
+func copySynchronous(ctx context.Context, in io.ReaderAt, out io.WriterAt, dev uint64, start, size int64, advance func(int64) error) error {
 	if size <= blockSize {
-		if err := copyBlock(ctx, in, out, start, size); err != nil {
+		if err := copyBlock(ctx, in, out, dev, start, size); err != nil {
 			return err
 		}
 		return advance(size)
@@ -120,7 +160,7 @@ func copySynchronous(ctx context.Context, in io.ReaderAt, out io.WriterAt, start
 			for j := i; j < count; j += writers {
 				offset := j * blockSize
 				n := min(size-offset, blockSize)
-				if err := copyBlock(ctx, in, out, start+offset, n); err != nil {
+				if err := copyBlock(ctx, in, out, dev, start+offset, n); err != nil {
 					cancel(err)
 					return
 				}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -26,7 +27,7 @@ func TestSmallSynchronousWrite(t *testing.T) {
 			}
 			return len(b), nil
 		})
-		must(t, copySynchronous(t.Context(), bytes.NewReader(make([]byte, size)), out, 0, size, func(int64) error { return nil }))
+		must(t, copySynchronous(t.Context(), bytes.NewReader(make([]byte, size)), out, 0, 0, size, func(int64) error { return nil }))
 		if writes != 1 {
 			t.Error(size, writes)
 		}
@@ -48,7 +49,7 @@ func TestSynchronousWriteWindow(t *testing.T) {
 		var progress int64
 		done := make(chan error, 1)
 		go func() {
-			done <- copySynchronous(t.Context(), bytes.NewReader(make([]byte, size)), out, 0, size, func(n int64) error {
+			done <- copySynchronous(t.Context(), bytes.NewReader(make([]byte, size)), out, 0, 0, size, func(n int64) error {
 				progress += n
 				return nil
 			})
@@ -83,7 +84,7 @@ func TestStoppingWaitsForOutstandingWrite(t *testing.T) {
 		})
 		stopped, done := make(chan struct{}), make(chan error, 1)
 		go func() {
-			done <- copySynchronous(t.Context(), bytes.NewReader(make([]byte, 2<<20)), out, 0, 2<<20, func(int64) error {
+			done <- copySynchronous(t.Context(), bytes.NewReader(make([]byte, 2<<20)), out, 0, 0, 2<<20, func(int64) error {
 				close(stopped)
 				return context.Canceled
 			})
@@ -144,4 +145,39 @@ func TestWholeFileClone(t *testing.T) {
 	if string(got) != "contents" {
 		t.Fatal(string(got))
 	}
+}
+
+func TestHungDiskLeavesBlocksForOtherCopies(t *testing.T) {
+	in := bytes.NewReader(make([]byte, writeWindow))
+	started, release := make(chan struct{}, 2*writers), make(chan struct{})
+	hung := writeAt(func(b []byte, offset int64) (int, error) {
+		started <- struct{}{}
+		<-release
+		return len(b), nil
+	})
+	advance := func(int64) error { return nil }
+	stuck, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			done <- copySynchronous(stuck, in, hung, 1, 0, writeWindow, advance)
+		}()
+	}
+	for range 2 * writers {
+		<-started
+	}
+	cancel()
+	defer func() {
+		close(release)
+		<-done
+		<-done
+	}()
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	out, err := os.CreateTemp(t.TempDir(), "copy")
+	must(t, err)
+	defer out.Close()
+	must(t, copySynchronous(ctx, in, out, 2, 0, 1, advance))
+	must(t, compareContents(ctx, out, out, 1))
 }
