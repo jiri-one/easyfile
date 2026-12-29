@@ -111,6 +111,9 @@ func errno(err error) syscall.Errno {
 	if errors.Is(err, syscall.EBUSY) {
 		return syscall.EBUSY
 	}
+	if errors.Is(err, context.Canceled) {
+		return syscall.EINTR
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return syscall.ETIMEDOUT
 	}

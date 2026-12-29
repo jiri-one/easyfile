@@ -165,3 +165,38 @@ func TestMountedFailedCloseKeepsEdit(t *testing.T) {
 		}
 	}
 }
+
+type blockedOpen struct {
+	files.FS
+	entered chan struct{}
+}
+
+func (f blockedOpen) Open(ctx context.Context, _ string, _ int64) (io.ReadCloser, error) {
+	close(f.entered)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestCancelMountedOpen(t *testing.T) {
+	mountCtx, stop := context.WithCancel(t.Context())
+	defer stop()
+	request, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f := blockedOpen{entered: make(chan struct{})}
+	h := handle{node: &node{mount: &Mount{ctx: mountCtx}}, place: f, entry: files.Entry{Size: 1}}
+	result := make(chan syscall.Errno, 1)
+	go func() {
+		_, code := h.Read(request, make([]byte, 1), 0)
+		result <- code
+	}()
+	<-f.entered
+	cancel()
+	select {
+	case code := <-result:
+		if code != syscall.EINTR {
+			t.Fatal(code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("read still blocked after cancellation")
+	}
+}

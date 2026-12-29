@@ -23,6 +23,7 @@ type handle struct {
 	name           string
 	entry          files.Entry
 	stream         io.ReadCloser
+	cancel         context.CancelFunc
 	buffer         []byte
 	start          int64
 	temp           *os.File
@@ -113,42 +114,61 @@ func (h *handle) edit(ctx context.Context, truncate bool) error {
 }
 
 func (h *handle) stop() {
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
 	if h.stream != nil {
 		h.stream.Close()
 		h.stream = nil
 	}
 }
 
-func (h *handle) fill(off int64) error {
+func (h *handle) readStream(ctx context.Context, off int64, b []byte) error {
+	var streamCtx context.Context
+	if h.stream == nil {
+		streamCtx, h.cancel = context.WithCancel(h.node.mount.ctx)
+	}
+	// The stream can outlive a successful request, but must stop on interruption.
+	interrupt := context.AfterFunc(ctx, h.cancel)
+	var err error
+	if h.stream == nil {
+		h.stream, err = h.place.Open(streamCtx, h.name, off)
+	}
+	if err == nil {
+		_, err = io.ReadFull(h.stream, b)
+	}
+	if !interrupt() {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (h *handle) fill(ctx context.Context, off int64) error {
 	if off != h.start+int64(len(h.buffer)) {
 		h.stop()
-	}
-	if h.stream == nil {
-		var err error
-		h.stream, err = h.place.Open(h.node.mount.ctx, h.name, off)
-		if err != nil {
-			return err
-		}
 	}
 	if h.buffer == nil {
 		h.buffer = make([]byte, 0, 512<<10)
 	}
 	h.start = off
 	h.buffer = h.buffer[:min(int64(cap(h.buffer)), h.entry.Size-off)]
-	if _, err := io.ReadFull(h.stream, h.buffer); err != nil {
+	err := h.readStream(ctx, off, h.buffer)
+	if err != nil || off+int64(len(h.buffer)) == h.entry.Size {
 		h.stop()
+	}
+	if err != nil {
 		h.buffer = h.buffer[:0]
-		return err
 	}
-	if off+int64(len(h.buffer)) == h.entry.Size {
-		h.stop()
-	}
-	return nil
+	return err
 }
 
 func (h *handle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, errno(ctx.Err())
+	}
 	if h.temp != nil {
 		n, err := h.temp.ReadAt(dest, off)
 		if err != nil && err != io.EOF {
@@ -159,7 +179,7 @@ func (h *handle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadRes
 	n := 0
 	for n < len(dest) && off < h.entry.Size {
 		if off < h.start || off >= h.start+int64(len(h.buffer)) {
-			if err := h.fill(off); err != nil {
+			if err := h.fill(ctx, off); err != nil {
 				return nil, errno(err)
 			}
 		}
