@@ -20,6 +20,7 @@ type Checkpoint struct {
 
 type transfer struct {
 	path    string
+	offset  int64
 	written atomic.Int64
 }
 
@@ -28,7 +29,6 @@ type progress struct {
 	started chan struct{}
 	mu      sync.Mutex
 	active  map[string]*transfer
-	uploads map[string]int64
 }
 
 func (t *item) rewrite() {
@@ -168,27 +168,24 @@ func (p *plan) startPart(t *item, part string) (int64, error) {
 }
 
 func (p *plan) track(t *item, part string, offset int64) (*transfer, error) {
-	g := p.progress
-	if g == nil {
+	if p.progress == nil {
 		return nil, nil
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.uploads != nil {
-		// FTP and SFTP have no disk checkpoint to remember which versions are in flight.
-		g.uploads[part] = offset
-		return nil, p.options.Save(Checkpoint{Parts: maps.Clone(g.uploads)})
-	}
-	f := &transfer{path: t.target()}
+	f := &transfer{path: t.target(), offset: offset}
 	f.written.Store(offset)
-	g.active[part] = f
+	p.progress.mu.Lock()
+	p.progress.active[part] = f
+	p.progress.mu.Unlock()
+	if len(p.opened) == 0 && offset > p.options.Confirmed.Parts[part] {
+		// Another interruption can come before the first timer fires.
+		return f, p.checkpoint(p.ctx)
+	}
 	return f, nil
 }
 
 func (p *plan) untrack(part string) {
 	p.progress.mu.Lock()
 	delete(p.progress.active, part)
-	delete(p.progress.uploads, part)
 	p.progress.mu.Unlock()
 }
 
@@ -218,6 +215,11 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	if len(pending) > 0 {
 		point.Parts = make(map[string]int64)
 		for part, f := range pending {
+			if len(p.opened) == 0 {
+				// FTP and SFTP confirm only the length found at the start of an upload.
+				point.Parts[part] = f.offset
+				continue
+			}
 			n := f.written.Load()
 			size, err := p.dest.Partial(ctx, f.path, part)
 			if err != nil {
@@ -234,12 +236,22 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	return point, nil
 }
 
-func (p *plan) watch(cancel context.CancelCauseFunc) func() {
-	if len(p.opened) == 0 || p.options.Save == nil {
-		if _, durable := p.dest.(files.Syncer); !durable && p.options.Save != nil {
-			p.progress = &progress{uploads: make(map[string]int64)}
-			maps.Copy(p.progress.uploads, p.options.Confirmed.Parts)
+func (p *plan) checkpoint(ctx context.Context) error {
+	point, err := p.snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	for _, disk := range p.opened {
+		if err := disk.Flush(ctx); err != nil {
+			return err
 		}
+	}
+	return p.options.Save(point)
+}
+
+func (p *plan) watch(cancel context.CancelCauseFunc) func() {
+	_, durable := p.dest.(files.Syncer)
+	if p.options.Save == nil || len(p.opened) == 0 && (durable || p.dest == nil) {
 		return func() {}
 	}
 	p.progress = &progress{active: make(map[string]*transfer)}
@@ -268,17 +280,7 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 				delay = min(delay*2, 16*time.Second)
 			}
 			started = nil
-			point, err := p.snapshot(ctx)
-			if err == nil {
-				for _, disk := range p.opened {
-					if err = disk.Flush(ctx); err != nil {
-						break
-					}
-				}
-			}
-			if err == nil {
-				err = p.options.Save(point)
-			}
+			err := p.checkpoint(ctx)
 			if err != nil && !errors.Is(err, context.Canceled) && files.CodeOf(err) != files.Offline {
 				cancel(err)
 				return

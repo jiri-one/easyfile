@@ -59,8 +59,7 @@ def interrupted_edit(c, src='local', dst='local', kind='move', disk=None):
     big_file(source, 48 << 20)
     job = pc.start_job(kind, [(src, source)], (dst, '/' if dst == 'ftp' else disk.path))
     disk.checkpoint()
-    if dst not in ('box', 'ftp'):
-        disk.confirmed(pc, job)
+    disk.confirmed(pc, job)
     disk.interrupt(pc)
     assert leftovers(disk.data)
     edit_preserving_date(source)

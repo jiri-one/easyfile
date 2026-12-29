@@ -112,3 +112,24 @@ func TestPauseConfirmsProgressBeforeNextTimer(t *testing.T) {
 		}
 	})
 }
+
+func TestServerUploadsShareOneTimedRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		var saved []Checkpoint
+		p := &plan{ctx: ctx, dest: struct{ files.FS }{&local.FS{}}, items: []*item{
+			{written: true}, {paths: &paths{relative: "next"}},
+		}, options: Options{Save: func(c Checkpoint) error { saved = append(saved, c); return nil }}}
+		defer p.watch(cancel)()
+		for i := range 100 {
+			_, err := p.track(p.items[1], strconv.Itoa(i), 0)
+			must(t, err)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(saved) != 1 || saved[0].Count != 1 || len(saved[0].Parts) != 100 {
+			t.Fatal(saved)
+		}
+	})
+}

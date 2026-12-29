@@ -374,7 +374,7 @@ class Disk:
         def progressed():
             point = json.loads(record.read_text()).get('Confirmed', {})
             if point.get('Count', 0) > previous.get('Count', 0) or any(
-                    n > previous.get('Parts', {}).get(part, 0) for part, n in point.get('Parts', {}).items()):
+                    n > previous.get('Parts', {}).get(part, -1) for part, n in point.get('Parts', {}).items()):
                 return point
 
         self.saved = wait_for(progressed, 'new flushed data')

@@ -150,7 +150,7 @@ func (p *plan) copyFile(task *item) error {
 		}
 		options.Offset = offset
 		inflight, err = p.track(task, options.Part, offset)
-		if p.progress != nil {
+		if inflight != nil {
 			defer p.untrack(options.Part)
 		}
 		if err != nil {
