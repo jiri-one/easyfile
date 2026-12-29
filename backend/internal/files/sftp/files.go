@@ -23,6 +23,7 @@ import (
 
 type FS struct {
 	conn      *remote.Conn
+	packets   *packets
 	client    *sftp.Client
 	ssh       *ssh.Client
 	home      string
@@ -100,7 +101,7 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	}
 	defer f.conn.Active()()
 	dir := local.Decode(p)
-	names, err := f.client.ReadDirContext(ctx, dir)
+	names, err := f.readDir(ctx, dir, 1<<18, 32<<20)
 	if err != nil {
 		return nil, wrap(p, err)
 	}

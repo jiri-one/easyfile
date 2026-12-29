@@ -1,6 +1,7 @@
 package sftp
 
 import (
+	"bufio"
 	"context"
 	"crypto/ed25519"
 	"errors"
@@ -231,16 +232,41 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 		return nil, &files.Error{Code: files.Offline, Err: err}
 	}
 	sshClient := ssh.NewClient(cc, ch, req)
-	client, err := sftp.NewClient(sshClient,
+	f := &FS{ssh: sshClient, conn: bounded}
+	if err := f.start(); err != nil {
+		sshClient.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func (f *FS) start() error {
+	session, err := f.ssh.NewSession()
+	if err != nil {
+		return err
+	}
+	input, err := session.StdinPipe()
+	if err != nil {
+		return err
+	}
+	output, err := session.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := session.RequestSubsystem("sftp"); err != nil {
+		return err
+	}
+	go session.Wait()
+	f.packets = &packets{in: bufio.NewReader(output), slot: make(chan struct{}, 1)}
+	f.client, err = sftp.NewClientPipe(f.packets, input,
 		sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
 	if err != nil {
-		sshClient.Close()
-		return nil, err
+		return err
 	}
-	dir, err := client.Getwd()
+	dir, err := f.client.Getwd()
 	if err != nil {
-		sshClient.Close()
-		return nil, err
+		return err
 	}
-	return &FS{client: client, ssh: sshClient, home: local.Encode(dir), conn: bounded}, nil
+	f.home = local.Encode(dir)
+	return nil
 }

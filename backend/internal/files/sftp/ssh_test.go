@@ -140,6 +140,12 @@ func TestSSH(t *testing.T) {
 	if d, err := f.Stat(ctx, dir+"/link"); err != nil || d.Entry.TargetKind != files.File {
 		t.Fatal(d, err)
 	}
+	if _, err := f.readDir(ctx, dir, 1, 32<<20); files.CodeOf(err) != files.Invalid {
+		t.Error("SFTP listing count limit", err)
+	}
+	if _, err := f.readDir(ctx, dir, 100, 8); files.CodeOf(err) != files.Invalid {
+		t.Error("SFTP listing size limit", err)
+	}
 	if l, err := f.List(ctx, dir); err != nil || len(l) != 2 {
 		t.Fatal(l, err)
 	}
