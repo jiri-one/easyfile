@@ -98,17 +98,17 @@ An **entry**:
 | request | |
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
-| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?}`. Reports a link itself. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. |
+| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?, "mount"?, "fsType"?}`. Reports a link itself. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. When available, `mount` and `fsType` identify the containing mount point and file system type. |
 | `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Backends split requests for files and their parents into batches of up to 32 KiB of JSON, sending a longer path alone. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
-| `POST /v1/stats?parents=1` | For local sources, the same request returns only `{"device", "inode"}` per parent folder, or `null` for a missing folder. Read and move tickets allow only the exact paths originally selected. |
+| `POST /v1/stats?parents=1` | For local sources, the same request returns only `{"mount"?, "type"?, "inode"}` per parent folder, or `null` for a missing folder. Read and move tickets allow only the exact paths originally selected. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
-| `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
+| `POST /v1/sync` | `{"fs"?, "path", "open": true}` opens the destination disk and returns `{"id"}`. Send `{"id"}` to flush and `{"id", "close": true}` to release it. The original `{"fs"?, "path"}` form performs a single flush. |
 | `GET /v1/size?fs=&path=` | `{"files", "dirs", "bytes"}` of a whole folder. Closing the request stops the counting. |
 | `GET /v1/content?fs=&path=` | The bytes. Supports `Range` and `If-Range`; the `ETag` changes with the size or the time of the file. |
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |
 | `GET /v1/partial?fs=&path=&part=` | `{"size"}` of an unfinished file, 0 when there is none. |
 | `PUT /v1/partial?path=&part=easyfile-probe-…` | With a write ticket restricted to named targets, creates or reclaims an empty unfinished file for a folder check. Returns its base name as `{"name"}`. |
-| `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. |
+| `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. Add `keep=N` to truncate it to a positive length under the writer lock. A shorter part is an error. With a named write ticket use `mark` in place of `part` to remove parts of one job beside the selected file. |
 | `POST /v1/mkdir` | `{"fs", "path", "mode"?}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
 | `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. |
@@ -124,13 +124,13 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
 - `size`: the expected size of the whole file. A shorter body is an interruption, not the end.
-- `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes each destination disk before removing originals or after replacements.
+- `sync=1` flushes a single save before reporting success. This includes the parent folder. A job of up to 16 ordinary files smaller than 1 MiB each can use this in place of a disk handle.
 - `stage` optionally gives a non-resumable upload a job-specific temporary name of 32 lowercase hexadecimal digits. A repeated upload reclaims its own temporary file where one is needed. A ticket for an exact path alone grants no access to a temporary name beside it. Use `stage` without `part` or `offset`.
 - `part`: a name for the unfinished file, chosen by the sender. With it, an interrupted upload keeps what has arrived, and the next `PUT` continues from `offset`, which must equal the size that `GET /v1/partial` returns.
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. A partial file counts as progress only when the destination confirms a larger saved size at the next start. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -155,9 +155,15 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 
 Copy, move and pack number repeated source names in selection order, for example `cover.jpg` and `cover (2).jpg`. Compound extensions stay together, as in `backup (2).tar.gz`. The order survives a restart. A whole folder moved by rename counts as one item. If the file system refuses the rename, the totals grow to include the contents.
 
-After a restart the job waits for the source and destination folders identified at planning time, where their file systems supply stable identifiers. An absent move source counts as moved only if its target exists. Otherwise the job reports `not_found`. Merged folders keep their permissions.
+After a restart the job waits for the planned source and destination folders, comparing the mount point, file system type and stable inode when available. Device numbers can change across boots. Retry accepts a recreated folder on the same mount. Retrying a finished job plans its failed items afresh. An absent move source counts as moved only if its target exists. Otherwise the job reports `not_found`. Merged folders keep their permissions.
 
-On resuming a copy or move, a matching size and modification time count as a completed file. A pending overwrite of the original target still runs. When times differ, the backend compares bytes if it can read both files. A write ticket allows only the metadata check.
+For copies, moves and archives, the backend opens each destination disk before writing. A paired backend holds up to 32 handles per owner and 128 in total. Handles belong to the issuing device or ticket and expire after five minutes of inactivity or when access ends. A missing or replaced disk handle returns `not_found` and the job resumes from its last checkpoint. A disk write error fails the job. The backend waits for the final flush before reporting success or deleting copied originals. A job reports `"flushing": true` while it waits for this flush.
+
+A checkpoint saves the first unfinished item and the contiguous bytes written to each active part, after flushing all destination disks. The interval grows from one second to 16 seconds. A resumed transfer can also checkpoint its first new file. Folder entries are ordered by name and archive members follow archive order. Before the checkpoint, a matching size and modification time identify a finished copy. When the saved item disappears, the job discards the position. A fully flushed move keeps its confirmation while it removes originals.
+
+After the checkpoint, the backend trims unfinished files to the saved length and rewrites matching outputs using their exact replacement tags. It can also repair shorter files containing only the corresponding source bytes or zeros. When there is too little space for two copies, it compares the files first and can reclaim a damaged copy by replacing it with an empty file. Write tickets allow metadata checks alone, so a short nonempty file can remain a conflict and a replacement can require extra free space.
+
+FTP and SFTP cannot confirm a whole disk. They resume from the length acknowledged by the server, use per-file sync when supported and accept modification times rounded to whole seconds. A successful transfer there cannot guarantee recovery after the server loses power.
 
 Packing reports unreadable files and keeps the remaining members. Extraction skips unsupported members. Archive names and link targets are limited to 4,096 bytes. The combined folder paths stored during extraction are limited to 64 MiB.
 
@@ -207,7 +213,7 @@ A **job** has this form.
 | `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` permanent delete returns `invalid`. Start a new delete with the current selection. Other `failed` or `cancelled` jobs resume with their previous answers. A job that is `done` retries failed items. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
-An orderly shutdown keeps resumable parts. Cancellation removes them when the destination is reachable. If a system call blocks, the job is marked `cancelled` after two seconds and can be forgotten while the worker returns.
+An orderly shutdown keeps resumable parts. The first 16 of the 32 hexadecimal digits in a temporary name identify the job. Cancellation, forgetting a failed job and expiry of its history remove its abandoned files when the destination is reachable. If a system call blocks, the job is marked `cancelled` after two seconds and can be forgotten while the worker returns.
 
 A job waiting for its machine before dispatch can be cancelled immediately. Cancellation of a direct transfer stops the local job, asks the runner to clean up and revokes the ticket even when the runner is away. An unavailable runner can leave an unfinished file. If a job without a ticket may have started but the reply was lost, cancellation reports `offline` until the machine confirms the job.
 
