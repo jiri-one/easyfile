@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -325,6 +326,22 @@ func TestLargeRetrySelection(t *testing.T) {
 	for _, task := range p.items[1:] {
 		if task.versions == nil || task.versions.source != task.entry.Name {
 			t.Fatal(task.entry.Name)
+		}
+	}
+}
+
+func TestNumbered(t *testing.T) {
+	for _, name := range []string{"x.tar.gz", ".env", "x (2)", strings.Repeat("ý", 125) + ".txt", "x." + strings.Repeat("y", 101)} {
+		for _, n := range []int{2, 35, 101} {
+			if !Numbered(name, numbered(name, n)) {
+				t.Errorf("missing variant of %q for %d", name, n)
+			}
+		}
+	}
+	for _, candidate := range []string{"x.txt", "x (01).txt", "x (1).txt", "x (02).txt", "x (-2).txt",
+		"x (+2).txt", "z (2).txt", "x (2)", "x.txt (2)", "x (2).txt/a", "x (2).txt.bak"} {
+		if Numbered("x.txt", candidate) {
+			t.Errorf("unexpected variant %q", candidate)
 		}
 	}
 }

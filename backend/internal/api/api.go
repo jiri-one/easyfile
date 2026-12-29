@@ -218,6 +218,7 @@ const (
 
 type TicketRequest struct {
 	Paths  []string `json:"paths"`
+	Names  []string `json:"names,omitempty"`
 	Rights Rights   `json:"rights"`
 }
 

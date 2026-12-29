@@ -109,11 +109,26 @@ func (used names) reserve(name string) string {
 	return candidate
 }
 
-func numbered(name string, i int) string {
+func extension(name string) string {
 	ext := path.Ext(name)
 	if ext == name || len(ext) > 100 {
-		ext = ""
+		return ""
 	}
+	return ext
+}
+
+func Numbered(name, candidate string) bool {
+	stem, ok := strings.CutSuffix(candidate, ")"+extension(name))
+	i := strings.LastIndex(stem, " (")
+	if !ok || i < 0 {
+		return false
+	}
+	n, err := strconv.Atoi(stem[i+2:])
+	return err == nil && n >= 2 && validName(name) && numbered(name, n) == candidate
+}
+
+func numbered(name string, i int) string {
+	ext := extension(name)
 	base := local.Decode(strings.TrimSuffix(name, ext))
 	suffix := " (" + strconv.Itoa(i) + ")" + local.Decode(ext)
 	return local.Encode(base[:min(len(base), 255-len(suffix))] + suffix)
