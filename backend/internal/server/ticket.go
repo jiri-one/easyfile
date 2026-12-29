@@ -314,6 +314,10 @@ func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
 }
 
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	// A ticket for a single path gives no right to remove a named sibling.
+	if !o.Replace && f.access.Paths[p] && o.ValidStage() {
+		o.Stage = ""
+	}
 	return f.write(p, o.Part != "" || o.Stage != "", func(at string) error { return f.disk.Put(ctx, at, r, o) })
 }
 

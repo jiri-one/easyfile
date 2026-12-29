@@ -290,7 +290,7 @@ func TestRestartReclaimsOnlyItsOwnSmallReplacement(t *testing.T) {
 	opts := Options{JobID: "one"}
 	p, err := scan(t.Context(), run, spec, run, opts)
 	must(t, err)
-	for _, part := range []string{p.stage(p.items[0].target(), true), "another"} {
+	for _, part := range []string{p.stage(p.items[0].target()), "another"} {
 		err := run.disk.Put(t.Context(), dst+"/data", bytes.NewBufferString("n"), files.PutOptions{Part: part, Size: 3, Replace: true})
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
 			t.Fatal(err)

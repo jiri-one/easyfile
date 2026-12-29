@@ -251,7 +251,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		mode := entry.Mode & 0777
 		options := files.PutOptions{
 			Attributes: files.Attributes{Mode: &mode, Modified: &entry.Modified},
-			Size:       entry.Size, Replace: file.replace, Stage: x.stage(task.target(), file.replace), Sync: perFileSync(x.dest, file.replace),
+			Size:       entry.Size, Replace: file.replace, Stage: x.stage(task.target()), Sync: perFileSync(x.dest, file.replace),
 		}
 		reader := &memberReader{input: in, control: x.control, name: task.target()}
 		return x.dest.Put(x.writeContext(file), file.target(), reader, options)

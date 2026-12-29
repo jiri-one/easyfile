@@ -178,6 +178,10 @@ func TestDeviceAndTicket(t *testing.T) {
 		t.Fatal(info.Mode(), err)
 	}
 	for _, name := range []string{"note.txt", "note (2).txt", "folder/subfile"} {
+		opts := files.PutOptions{Stage: strings.Repeat("a", 32), Size: 6}
+		if err := push.Put(ctx, base+"/"+name, strings.NewReader("staged"), opts); err != nil {
+			t.Fatal("selected name", name, err)
+		}
 		if err := put(push, base+"/"+name); err != nil {
 			t.Fatal("selected name", name, err)
 		}
@@ -240,6 +244,17 @@ func TestTicketForOneFile(t *testing.T) {
 	grant := &ticketFS{access: &peer.Access{Paths: map[string]bool{file: true}}, disk: s.Local}
 	if contents(t, grant, file) != "original" {
 		t.Fatal("wrong file")
+	}
+	stage := strings.Repeat("c", 32)
+	sibling := dir + "/.given." + stage + ".part"
+	if err := os.WriteFile(sibling, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := grant.Put(ctx, file, strings.NewReader("new"), files.PutOptions{Stage: stage, Size: 3}); files.CodeOf(err) != files.Exists {
+		t.Fatal("single path", err)
+	}
+	if b, err := os.ReadFile(sibling); err != nil || string(b) != "keep" {
+		t.Fatal("changed sibling", err)
 	}
 	if _, err := grant.Partial(ctx, file, "part"); err == nil {
 		t.Fatal("allowed sibling access")

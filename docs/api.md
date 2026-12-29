@@ -124,7 +124,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
 - `size`: the expected size of the whole file. A shorter body is an interruption, not the end.
 - `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes each destination disk before removing originals or after replacements.
-- `stage` optionally gives a non-resumable replacement a job-specific temporary name of 32 lowercase hexadecimal digits. A repeated upload reclaims its own temporary file. Use it without `part` or `offset`.
+- `stage` optionally gives a non-resumable upload a job-specific temporary name of 32 lowercase hexadecimal digits. A repeated upload reclaims its own temporary file where one is needed. A ticket for an exact path alone grants no access to a temporary name beside it. Use `stage` without `part` or `offset`.
 - `part`: a name for the unfinished file, chosen by the sender. With it, an interrupted upload keeps what has arrived, and the next `PUT` continues from `offset`, which must equal the size that `GET /v1/partial` returns.
 
 ## Jobs

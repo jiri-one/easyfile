@@ -154,10 +154,10 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		(options.Part == "" && options.Offset != 0) || (options.Mode != nil && *options.Mode > 0777) {
 		return files.Wrap(path, unix.EINVAL)
 	}
-	if options.Stage != "" {
-		if !options.Replace || options.Part != "" || len(options.Stage) != 32 || strings.Trim(options.Stage, "0123456789abcdef") != "" {
-			return files.Wrap(path, unix.EINVAL)
-		}
+	if !options.ValidStage() {
+		return files.Wrap(path, unix.EINVAL)
+	}
+	if options.Replace && options.Stage != "" {
 		if err := dropPartial(path, options.Stage); err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
-	if options.Part != "" || options.Stage != "" {
+	if options.Part != "" || options.Stage != "" && (options.Replace || tmp != "") {
 		unlock, err := lockPart(out)
 		if err != nil {
 			return files.Wrap(path, err)
@@ -201,7 +201,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	target := Decode(path)
 	if tmp == "" {
 		name := target
-		if options.Stage != "" {
+		if options.Replace && options.Stage != "" {
 			name, err = partName(path, options.Stage)
 			if err != nil {
 				return err
@@ -349,6 +349,12 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	flags := os.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	if options.Offset == 0 {
 		out, err := os.OpenFile(tmp, flags|os.O_CREATE|os.O_EXCL, mode)
+		if options.Stage != "" && !options.Replace && errors.Is(err, os.ErrExist) {
+			if err := dropPartial(path, options.Stage); err != nil {
+				return nil, "", false, err
+			}
+			out, err = os.OpenFile(tmp, flags|os.O_CREATE|os.O_EXCL, mode)
+		}
 		if options.Part == "" || !errors.Is(err, os.ErrExist) {
 			return out, tmp, true, err
 		}

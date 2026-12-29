@@ -243,6 +243,24 @@ def test_target_machine_crashes(c):
     cut(c, c.server, 'move')
 
 
+def test_crash_during_small_files(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    disk = Disk(c, 4096)
+    source = nas.home / 'small'
+    source.mkdir()
+    for i in range(32):
+        (source / f'item-{i}').write_bytes(bytes([i]) * 4096)
+    expected = wire(source)
+    job = pc.start_job('move', [('nas', source)], ('server', disk.path))
+    disk.checkpoint()
+    assert leftovers(disk.data)
+    disk.interrupt(server)
+    server.start()
+    success(pc.wait(job))
+    same(expected, wire(disk.path / 'small'))
+    assert not leftovers(disk.data) and not source.exists()
+
+
 def test_interrupted_moves(c):
     pc, nas, server = c.pc, c.nas, c.server
     rng = random.Random(23)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -68,12 +69,12 @@ func (p *plan) partID(task *item) string {
 	return fmt.Sprintf("%x", hash[:16])
 }
 
-func (p *plan) stage(target string, replace bool) string {
-	if !replace || p.options.JobID == "" {
+func (p *plan) stage(target string) string {
+	if p.options.JobID == "" {
 		return ""
 	}
 	sum := sha256.Sum256([]byte(p.options.JobID + "\x00" + target))
-	return fmt.Sprintf("%x", sum[:16])
+	return hex.EncodeToString(sum[:16])
 }
 
 func perFileSync(dest files.FS, required bool) bool {
@@ -120,7 +121,7 @@ func (p *plan) copyFile(task *item) error {
 			p.options.TrackPart(task.target(), options.Part, offset)
 		}
 	} else {
-		options.Stage = p.stage(task.target(), task.replace)
+		options.Stage = p.stage(task.target())
 	}
 	sent := options.Offset
 	if sent != 0 {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 )
 
 type Kind string
@@ -88,6 +89,10 @@ type PutOptions struct {
 	Part       string
 	Stage      string
 	Offset     int64
+}
+
+func (o PutOptions) ValidStage() bool {
+	return o.Stage == "" || o.Part == "" && len(o.Stage) == 32 && strings.Trim(o.Stage, "0123456789abcdef") == ""
 }
 
 type Syncer interface {

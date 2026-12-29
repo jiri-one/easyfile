@@ -106,7 +106,7 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 		done <- err
 	}()
 	var tag string
-	opts := files.PutOptions{Size: -1, Replace: target.replace, Stage: p.stage(target.target(), target.replace), Sync: perFileSync(p.dest, target.replace), StoredETag: &tag}
+	opts := files.PutOptions{Size: -1, Replace: target.replace, Stage: p.stage(target.target()), Sync: perFileSync(p.dest, target.replace), StoredETag: &tag}
 	err := p.dest.Put(p.writeContext(target), target.target(), reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
