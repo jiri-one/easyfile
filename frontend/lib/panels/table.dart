@@ -31,7 +31,7 @@ class FileTable extends StatefulWidget {
 
 class _FileTableState extends State<FileTable> {
   final _scroll = ScrollController();
-  PanelController get panel => widget.tabs.panel;
+  late final PanelController panel = widget.tabs.panel;
   int? _cursor;
   double _height = 0;
   double _viewport = 0;
@@ -40,7 +40,14 @@ class _FileTableState extends State<FileTable> {
   List<double>? _widths;
 
   @override
+  void initState() {
+    super.initState();
+    panel.position.addListener(_reveal);
+  }
+
+  @override
   void dispose() {
+    panel.position.removeListener(_reveal);
     _scroll.dispose();
     super.dispose();
   }
@@ -383,8 +390,21 @@ class _FileTableState extends State<FileTable> {
                       itemExtent: height,
                       itemCount: panel.length,
                       scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                      itemBuilder: (context, index) =>
-                          _row(index, font, formats, t, widths),
+                      itemBuilder: (context, index) {
+                        // Only the two rows touched by the cursor need new text and paint.
+                        bool? highlighted;
+                        Widget? row;
+                        return ValueListenableBuilder<int>(
+                          valueListenable: panel.position,
+                          builder: (context, cursor, _) {
+                            if (highlighted != (index == cursor)) {
+                              highlighted = index == cursor;
+                              row = _row(index, font, formats, t, widths);
+                            }
+                            return row!;
+                          },
+                        );
+                      },
                     ),
             ),
           ],

@@ -141,4 +141,25 @@ void main() {
       expect(find.byIcon(Icons.check), findsNWidgets(2));
     },
   );
+
+  testWidgets(
+    'cursor and status reach the last file in one frame without building every row',
+    (tester) async {
+      final s = Screen();
+      s.client.entries = [
+        for (var i = 1; i <= 1800; i++) file('report-$i.txt'),
+      ];
+      await s.show(tester);
+      expect(find.textContaining('report-').evaluate().length, lessThan(50));
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pump();
+      expect(find.text('report-1800'), findsOneWidget);
+      expect(find.textContaining('report-1800.txt'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(find.textContaining('report-1799.txt'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    },
+  );
 }

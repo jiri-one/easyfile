@@ -404,7 +404,11 @@ class _FileWindowState extends State<FileWindow> {
                       ),
                     if (!compact && (phone || settings.showFunctionKeys))
                       FunctionBar(action),
-                    if (!phone && !compact && settings.showStatus) _status(),
+                    if (!phone && !compact && settings.showStatus)
+                      ValueListenableBuilder<int>(
+                        valueListenable: panel.position,
+                        builder: (_, _, _) => _status(),
+                      ),
                   ],
                 );
               },

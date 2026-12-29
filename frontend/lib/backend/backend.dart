@@ -63,6 +63,7 @@ class Backend extends ChangeNotifier {
       // The service can be restarted while the app stays open.
     } finally {
       _socket = null;
+      _connections.clear();
       if (!_closed) {
         _retry = Timer(Duration(seconds: _delay), start);
         _delay = (_delay * 2).clamp(1, 30);

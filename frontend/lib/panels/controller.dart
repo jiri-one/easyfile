@@ -75,7 +75,9 @@ class PanelController extends ChangeNotifier {
   bool _dirty = false;
   bool _disposed = false;
   Object? error;
-  int cursor = 0;
+  final position = ValueNotifier(0);
+  int get cursor => position.value;
+  set cursor(int value) => position.value = value;
   int page = 10;
   int? _anchor;
   final selected = <String>{};
@@ -308,8 +310,11 @@ class PanelController extends ChangeNotifier {
     } else {
       _anchor = null;
     }
+    final wasFolder = current?.entry.isFolder;
     cursor = next;
-    notifyListeners();
+    if (range || search.isNotEmpty || wasFolder != current?.entry.isFolder) {
+      notifyListeners();
+    }
   }
 
   void toggle({bool advance = false, bool count = false}) {
@@ -390,6 +395,7 @@ class PanelController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    position.dispose();
     _results?.dispose();
     _stop();
     super.dispose();

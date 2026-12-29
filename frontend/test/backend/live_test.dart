@@ -103,6 +103,25 @@ void main() {
       final after = backend.changes.first.timeout(const Duration(seconds: 4));
       await client.createFile(folder.child('next'));
       expect(await after, folder);
+      final destination = Location('$root/destination');
+      await client.createFolder(destination);
+      final done = backend.finishedJobs.first.timeout(
+        const Duration(seconds: 5),
+      );
+      final job = await client.start(
+        JobSpec(
+          kind: JobKind.copy,
+          sources: [folder.child('renamed')],
+          dest: destination,
+        ),
+      );
+      final result = await done;
+      expect(result.id, job.id);
+      expect(result.state, JobState.done);
+      expect(result.errorCount, 0);
+      expect(await client.read(destination.child('renamed')), [1, 2, 3, 4]);
+      await client.forget(job.id);
+      await _until(() => backend.jobs.every((value) => value.id != job.id));
     },
     skip: binary == null
         ? 'Set EASYFILE_TEST_BACKEND to a local test binary.'

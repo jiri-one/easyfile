@@ -42,6 +42,7 @@ class PanelTabs extends ChangeNotifier {
     _changes = backend.changes.listen((location) {
       if (location == panel.folder) panel.changed();
     });
+    _connections = backend.connections;
     backend.addListener(_connectionChanged);
     _activate();
   }
@@ -53,6 +54,7 @@ class PanelTabs extends ChangeNotifier {
   int active = 0;
   List<double>? widths;
   bool _offline = false;
+  late List<Connection> _connections;
   int get count => _tabs.length;
   PanelController get panel => _tabs[active];
   PanelController operator [](int index) => _tabs[index];
@@ -72,6 +74,9 @@ class PanelTabs extends ChangeNotifier {
   };
 
   void _connectionChanged() {
+    final current = backend.connections;
+    if (listEquals(_connections, current)) return;
+    _connections = current;
     if (_offline != panel.offline) panel.reload();
     notifyListeners();
   }

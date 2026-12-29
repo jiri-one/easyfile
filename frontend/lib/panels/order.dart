@@ -46,7 +46,9 @@ String fold(String name) =>
     });
 
 class FileItem {
-  FileItem(this.entry, [this.match]) : nameKey = _key(entry.name) {
+  FileItem(this.entry, [this.match])
+    : nameKey = _key(entry.name),
+      searchKey = fold(entry.name) {
     final name = entry.name;
     final dot = entry.isFolder ? -1 : name.lastIndexOf('.');
     if (dot > 0 && dot < name.length - 1) {
@@ -65,7 +67,7 @@ class FileItem {
   late final String stem;
   late final String extension;
   late final String extensionKey = _key(extension);
-  late final String searchKey = fold(entry.name);
+  final String searchKey;
   int get bytes => entry.isFolder ? 0 : entry.size;
 }
 
