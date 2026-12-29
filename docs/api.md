@@ -98,7 +98,7 @@ An **entry**:
 | request | |
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
-| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "etag"?, "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
+| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?}`. Reports a link itself. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. |
 | `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
 | `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
@@ -122,7 +122,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
 - `size`: the expected size of the whole file. A shorter body is an interruption, not the end.
-- `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes once before removing originals or after replacements.
+- `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes each destination disk before removing originals or after replacements.
 - `part`: a name for the unfinished file, chosen by the sender. With it, an interrupted upload keeps what has arrived, and the next `PUT` continues from `offset`, which must equal the size that `GET /v1/partial` returns.
 
 ## Jobs
@@ -150,9 +150,15 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 
 `conflicts` says what happens to files that already exist: `ask`, `overwrite`, `newer` (overwrite older ones), `skip` or `rename` (keep both). Existing folders are merged.
 
-Copy, move and pack number repeated source names in selection order, for example `cover.jpg`, `cover (2).jpg`. The order survives a restart. A whole folder moved by rename counts as one item. If the file system refuses the rename, the totals grow to include the contents.
+Copy, move and pack number repeated source names in selection order, for example `cover.jpg` and `cover (2).jpg`. Compound extensions stay together, as in `backup (2).tar.gz`. The order survives a restart. A whole folder moved by rename counts as one item. If the file system refuses the rename, the totals grow to include the contents.
 
-A local copy preserves set-user-ID and set-group-ID only when the user running the backend owns the source. Extraction keeps only the low nine permission bits (`0777`) and rejects link targets longer than 4,096 bytes in tar and zip archives.
+After a restart the job waits for the source and destination folders identified at planning time, where their file systems supply stable identifiers. An absent move source counts as moved only if its target exists. Otherwise the job reports `not_found`. Merged folders keep their permissions.
+
+On resuming a copy or move, a matching size and modification time count as a completed file. A pending overwrite of the original target still runs. When times differ, the backend compares bytes if it can read both files. A write ticket allows only the metadata check.
+
+Packing reports unreadable files and keeps the remaining members. Extraction skips unsupported members. Archive names and link targets are limited to 4,096 bytes. The combined folder paths stored during extraction are limited to 64 MiB.
+
+A local copy preserves set-user-ID and set-group-ID only when the user running the backend owns the source. Extraction keeps only the low nine permission bits (`0777`).
 
 A **job** has this form.
 
@@ -182,7 +188,7 @@ A **job** has this form.
 | `scanning` | counts the files and looks for conflicts |
 | `asking` | waits for an answer about `conflicts`, before anything is written |
 | `running` | |
-| `waiting` | the other machine or disk is away; `errors` ends with the reason; goes on by itself |
+| `waiting` | a machine or disk is away, the original folder is missing, or a part is busy. The last entry in `errors` gives the reason. The job retries automatically. |
 | `paused` | |
 | `done` | finished; `errorCount` files failed |
 | `failed` | could not go on at all |
@@ -195,8 +201,10 @@ A **job** has this form.
 | `GET /v1/jobs`, `GET /v1/jobs/{id}` | |
 | `POST /v1/jobs/{id}/pause`, `…/resume`, `…/cancel` | |
 | `POST /v1/jobs/{id}/answer` | `{"conflicts": "skip", "files": {"a/b.txt": "overwrite"}}`. `files` decides single paths, `conflicts` the rest. |
-| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` job goes on where it stopped, with the answers it already has. A job that is `done` tries only its failed files or archive members again; a failed directory removal retries the empty directory alone and an unreadable directory is scanned again. |
+| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` job goes on where it stopped, with the answers it already has. A job that is `done` retries failed items. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
+
+An orderly shutdown keeps resumable parts. Cancellation removes them when the destination is reachable. If a system call blocks, the job is marked `cancelled` after two seconds and can be forgotten while the worker returns.
 
 A job waiting for its machine before dispatch can be cancelled immediately. Cancellation of a direct transfer stops the local job, asks the runner to clean up and revokes the ticket even when the runner is away. An unavailable runner can leave an unfinished file. If a job without a ticket may have started but the reply was lost, cancellation reports `offline` until the machine confirms the job.
 
@@ -210,7 +218,7 @@ The backend of the app chooses where to run a job.
 2. When they are on two other backends, the target pulls directly from the source. If that fails because the machines cannot connect in this direction, copy, move and pack try a push from the source. Unpack requires a pull. If the machines cannot reach each other the job fails with `offline`.
 3. Anything else runs here.
 
-A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend checks that both paths really are the same folder before it trusts this.
+A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend verifies the mount and resolves parent links locally. A path that leaves the mount stays local.
 
 For a direct transfer the app’s backend sends one `peer` with the job. All locations with `"fs": "peer"` refer to that machine. In a pull, the job sent to the target looks like this.
 
@@ -319,6 +327,8 @@ Case, spaces and dashes in a code do not matter. Its letters leave out I, O, 0 a
 Pairing works in one direction. Pairing a PC with a NAS lets the PC use the NAS. To grant access in the opposite direction, pair again on the PC.
 
 ## Trash
+
+On Linux the backend uses the home trash when its files directory is on the same mount as the item. On another mount it uses that mount’s freedesktop trash. A bind mount counts as a separate mount.
 
 | request | |
 |---|---|
