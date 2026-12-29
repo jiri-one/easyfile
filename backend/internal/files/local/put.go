@@ -83,17 +83,38 @@ func (f *FS) DropPartial(ctx context.Context, path, part string) error {
 	if err != nil {
 		return err
 	}
-	i, err := os.Lstat(p)
+	partFile, err := os.OpenFile(p, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return files.Wrap(path, err)
 	}
-	if !i.Mode().IsRegular() {
-		return files.Wrap(path, unix.EINVAL)
+	defer partFile.Close()
+	unlock, err := lockPart(partFile)
+	if err != nil {
+		return files.Wrap(path, err)
+	}
+	defer unlock()
+	if err := sameOutput(partFile, p); err != nil {
+		return files.Wrap(path, err)
 	}
 	return files.Wrap(path, unix.Unlink(p))
+}
+
+func sameOutput(out *os.File, name string) error {
+	opened, err := out.Stat()
+	if err != nil {
+		return err
+	}
+	now, err := os.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !now.Mode().IsRegular() || !os.SameFile(opened, now) {
+		return unix.EINVAL
+	}
+	return nil
 }
 
 func syncDir(p string) error {
@@ -127,8 +148,15 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		return files.Wrap(path, err)
 	}
 	defer out.Close()
+	if options.Part != "" {
+		unlock, err := lockPart(out)
+		if err != nil {
+			return files.Wrap(path, err)
+		}
+		defer unlock()
+	}
 	defer func() {
-		if tmp == "" || !created {
+		if tmp == "" || !created || sameOutput(out, tmp) != nil {
 			return
 		}
 		if options.Part == "" {
@@ -164,14 +192,17 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 			tmp = name
 		}
 	}
-	if err := out.Close(); err != nil {
-		return files.Wrap(path, err)
-	}
 	if tmp != "" {
+		if err := sameOutput(out, tmp); err != nil {
+			return files.Wrap(path, err)
+		}
 		if err := rename(tmp, target, options.Replace); err != nil {
 			return files.Wrap(path, err)
 		}
 		tmp = ""
+	}
+	if err := out.Close(); err != nil {
+		return files.Wrap(path, err)
 	}
 	if options.Sync {
 		return files.Wrap(path, syncDir(target))
@@ -180,9 +211,6 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 }
 
 func resumePart(out *os.File, created bool, offset int64) error {
-	if err := lockPart(out); err != nil {
-		return err
-	}
 	if created {
 		return nil
 	}
@@ -275,7 +303,7 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	part := options.Part
 	if part == "" {
 		dir := filepath.Dir(Decode(path))
-		if out, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, mode); err == nil {
+		if out, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_RDWR, mode); err == nil {
 			return out, "", true, nil
 		}
 		part = rand.Text()
@@ -284,7 +312,7 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	if err != nil {
 		return nil, "", false, err
 	}
-	flags := os.O_WRONLY | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	flags := os.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	if options.Offset == 0 {
 		out, err := os.OpenFile(tmp, flags|os.O_CREATE|os.O_EXCL, mode)
 		if options.Part == "" || !errors.Is(err, os.ErrExist) {
@@ -295,10 +323,23 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	return out, tmp, false, err
 }
 
-func lockPart(out *os.File) error {
-	err := unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB)
-	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOTSUP) {
-		return nil
+var activeParts sync.Map
+
+func lockPart(out *os.File) (func(), error) {
+	info, err := out.Stat()
+	if err != nil {
+		return nil, err
 	}
-	return err
+	st := info.Sys().(*syscall.Stat_t)
+	key := [2]uint64{uint64(st.Dev), st.Ino}
+	if _, busy := activeParts.LoadOrStore(key, struct{}{}); busy {
+		return nil, unix.EBUSY
+	}
+	unlock := func() { activeParts.Delete(key) }
+	err = unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	if err != nil && !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.ENOTSUP) {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }

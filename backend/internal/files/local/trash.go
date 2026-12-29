@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -142,8 +143,10 @@ func (f *FS) trashFor(p string) bin {
 	return bin{}
 }
 
-func (b bin) id(name string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(b.dir + "\x00" + name))
+func (b bin) id(name, token string, info os.FileInfo) string {
+	st := info.Sys().(*syscall.Stat_t)
+	id := fmt.Sprintf("%s\x00%s\x00%x-%x-%s", b.dir, name, st.Ino, info.ModTime().UnixNano(), token)
+	return base64.RawURLEncoding.EncodeToString([]byte(id))
 }
 
 func (f *FS) Trash(ctx context.Context, path string) (string, error) {
@@ -191,9 +194,15 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 		if err != nil {
 			return "", files.Wrap(path, err)
 		}
-		_, err = fmt.Fprintf(out, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", escaped, time.Now().Format(dateTime))
+		token := rand.Text()
+		_, err = fmt.Fprintf(out, "[Trash Info]\nPath=%s\nDeletionDate=%s\nX-EasyFile-ID=%s\n",
+			escaped, time.Now().Format(dateTime), token)
 		if err == nil {
 			err = out.Sync()
+		}
+		var stamp os.FileInfo
+		if err == nil {
+			stamp, err = out.Stat()
 		}
 		if e := out.Close(); err == nil {
 			err = e
@@ -205,7 +214,7 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 			err = rename(p, b.dir+"/files/"+name, false)
 		}
 		if err == nil {
-			return b.id(name), nil
+			return b.id(name, token, stamp), nil
 		}
 		os.Remove(meta)
 		if !errors.Is(err, os.ErrExist) {
@@ -222,6 +231,11 @@ func (b bin) item(name string) (api.Trashed, error) {
 		return item, err
 	}
 	defer in.Close()
+	stamp, err := in.Stat()
+	if err != nil {
+		return item, err
+	}
+	var token string
 	data, err := io.ReadAll(io.LimitReader(in, 64<<10))
 	if err != nil {
 		return item, err
@@ -233,6 +247,8 @@ func (b bin) item(name string) (api.Trashed, error) {
 	for _, line := range lines[1:] {
 		key, value, _ := strings.Cut(strings.TrimSuffix(line, "\r"), "=")
 		switch key {
+		case "X-EasyFile-ID":
+			token = value
 		case "Path":
 			p, err := url.PathUnescape(value)
 			if err != nil || p == "" || strings.ContainsRune(p, 0) || filepath.Clean(p) != p {
@@ -263,7 +279,7 @@ func (b bin) item(name string) (api.Trashed, error) {
 	}
 	item.Size = i.Size()
 	item.Kind = kind(i.Mode())
-	item.ID = b.id(name)
+	item.ID = b.id(name, token, stamp)
 	return item, nil
 }
 
@@ -357,7 +373,8 @@ func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error 
 			return err
 		}
 		data, err := base64.RawURLEncoding.DecodeString(id)
-		dir, name, ok := strings.Cut(string(data), "\x00")
+		dir, rest, _ := strings.Cut(string(data), "\x00")
+		name, _, ok := strings.Cut(rest, "\x00")
 		if err != nil || !ok || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			return &files.Error{Code: files.Invalid}
 		}
@@ -368,6 +385,9 @@ func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error 
 		item, err := b.item(name)
 		if err != nil {
 			return files.Wrap("", err)
+		}
+		if item.ID != id {
+			return &files.Error{Code: files.NotFound}
 		}
 		p := b.dir + "/files/" + name
 		if item.Kind == files.Dir {

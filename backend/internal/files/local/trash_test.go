@@ -143,3 +143,19 @@ func TestTrashDeleteRefusesMount(t *testing.T) {
 		must(t, err)
 	}
 }
+
+func TestReusedTrashName(t *testing.T) {
+	dir := t.TempDir()
+	disk := FS{Storage: []string{dir}}
+	name := dir + "/draft"
+	must(t, os.WriteFile(name, nil, 0600))
+	old, err := disk.Trash(t.Context(), name)
+	must(t, err)
+	must(t, disk.Restore(t.Context(), []string{old}))
+	current, err := disk.Trash(t.Context(), name)
+	must(t, err)
+	if disk.DeleteTrash(t.Context(), []string{old}) == nil {
+		t.Fatal("old ID deleted newer item")
+	}
+	must(t, disk.Restore(t.Context(), []string{current}))
+}

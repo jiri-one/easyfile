@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -45,9 +46,36 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 		if !os.SameFile(info, now) || now.Size() != e.Size || now.ModTime().UnixNano() != e.Modified {
 			return changed(src)
 		}
+		if options.Offset != 0 || st.Ctim != now.Sys().(*syscall.Stat_t).Ctim {
+			if err := compareContents(ctx, in, out, e.Size); err != nil {
+				return err
+			}
+		}
 		return metadata(in, out, info)
 	}
 	return writeFile(ctx, dst, options, write)
+}
+
+func compareContents(ctx context.Context, in, out *os.File, size int64) error {
+	buf := buffers.Get().(*[1 << 20]byte)
+	defer buffers.Put(buf)
+	for pos := int64(0); pos < size; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := min(size-pos, int64(len(buf)/2))
+		if _, err := in.ReadAt(buf[:n], pos); err != nil {
+			return err
+		}
+		if _, err := out.ReadAt(buf[n:2*n], pos); err != nil {
+			return err
+		}
+		if !bytes.Equal(buf[:n], buf[n:2*n]) {
+			return changed(Encode(in.Name()))
+		}
+		pos += n
+	}
+	return nil
 }
 
 func changed(p string) error {
