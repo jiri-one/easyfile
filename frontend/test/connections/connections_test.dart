@@ -1,0 +1,310 @@
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/connections/connections.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide ConnectionState;
+
+import '../operations/harness.dart';
+
+const nas = Connection(
+  id: 'nas',
+  name: 'Storage',
+  kind: ConnectionKind.easyfile,
+  address: 'nas',
+  path: '/data',
+);
+
+Device device(String id) => Device.fromJson({
+  'id': id,
+  'name': 'Device $id',
+  'paired': 1700000000000000000,
+  'seen': 0,
+});
+
+class _Client extends FakeClient {
+  final replies = <BackendError>[];
+  final attempts =
+      <({String? code, String? password, bool save, String? hostKey})>[];
+  Connection? stored;
+  String? removed;
+  String? disconnected;
+  String? revoked;
+  int stopped = 0;
+  BackendSettings current = const BackendSettings(name: 'PC', listen: false);
+
+  @override
+  Future<Connection> connect(
+    String id, {
+    String? code,
+    String? password,
+    bool save = false,
+    String? hostKey,
+  }) async {
+    attempts.add((
+      code: code,
+      password: password,
+      save: save,
+      hostKey: hostKey,
+    ));
+    if (replies.isNotEmpty) throw replies.removeAt(0);
+    return nas;
+  }
+
+  @override
+  Future<Connection> addConnection(Connection connection) async {
+    stored = connection;
+    return nas;
+  }
+
+  @override
+  Future<Connection> saveConnection(Connection connection) async =>
+      addConnection(connection);
+
+  @override
+  Future<void> disconnect(String id) async => disconnected = id;
+
+  @override
+  Future<void> removeConnection(String id) async => removed = id;
+
+  @override
+  Future<List<SshHost>> sshHosts() async => [
+    (alias: 'office', address: 'nas:2222', user: 'test', keyFile: '/keys/test'),
+  ];
+
+  @override
+  Future<BackendSettings> settings() async => current;
+
+  @override
+  Future<BackendSettings> saveSettings(BackendSettings settings) async =>
+      current = settings;
+
+  @override
+  Future<List<Device>> devices() async => [device('old')];
+
+  @override
+  Future<Pairing> startPairing() async => Pairing.fromJson({
+    'code': 'KD7F-M2QX-9RTA-5HJK',
+    'addresses': ['nas:13279'],
+    'expires':
+        DateTime.now().add(const Duration(minutes: 10)).microsecondsSinceEpoch *
+        1000,
+  });
+
+  @override
+  Future<void> stopPairing() async => stopped++;
+
+  @override
+  Future<void> removeDevice(String id) async => revoked = id;
+}
+
+void main() {
+  late _Client client;
+  late Live backend;
+  setUp(() {
+    client = _Client();
+    backend = Live(client);
+  });
+
+  testWidgets(
+    'a pasted code accepts spacing and dashes and opens the saved location',
+    (tester) async {
+      final context = await mount(tester, backend);
+      final location = showConnections(context);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add connection'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'nas');
+      await tester.enterText(
+        find.byType(TextField).at(1),
+        ' kd7f m2qx-9rtA5hjk ',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(client.stored!.address, 'nas');
+      expect(client.stored!.kind, ConnectionKind.easyfile);
+      expect(client.attempts.single.code, 'KD7FM2QX9RTA5HJK');
+      expect(await location, const Location('/data', fs: 'nas'));
+    },
+  );
+
+  testWidgets(
+    'invalid codes stay local and wrong codes explain machine mismatch',
+    (tester) async {
+      client.replies.addAll([
+        const BackendError(ErrorCode.needsCode, ''),
+        const BackendError(ErrorCode.wrongCode, ''),
+      ]);
+      final context = await mount(tester, backend);
+      final success = connectTo(context, nas);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'IO01-M2QX-9RTA-5HJK');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(client.attempts, hasLength(1));
+      expect(find.textContaining('without I'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'KD7F-M2QX-9RTA-5HJK');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('different machine'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(await success, isFalse);
+    },
+  );
+
+  testWidgets(
+    'unknown host requires consent before the password can be saved',
+    (tester) async {
+      client.replies.addAll([
+        const BackendError(ErrorCode.unknownHost, 'SHA256:example'),
+        const BackendError(ErrorCode.needsPassword, ''),
+      ]);
+      final context = await mount(tester, backend);
+      final success = connectTo(context, nas);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('SHA256:example'), findsOneWidget);
+      expect(client.attempts.single.save, isFalse);
+      await tester.tap(find.text('Trust this key'));
+      await tester.pumpAndSettle();
+      expect(client.attempts.last.hostKey, 'SHA256:example');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).obscureText,
+        isTrue,
+      );
+      await tester.tap(find.text('Save password'));
+      await tester.enterText(find.byType(TextField), 'test-only');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(await success, isTrue);
+      expect(client.attempts.last.save, isTrue);
+      expect(client.attempts.last.password, 'test-only');
+    },
+  );
+
+  testWidgets('a changed host key blocks continuing', (tester) async {
+    client.replies.add(const BackendError(ErrorCode.hostKeyChanged, ''));
+    final context = await mount(tester, backend);
+    final success = connectTo(context, nas);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('has changed'), findsOneWidget);
+    expect(find.text('Trust this key'), findsNothing);
+    expect(find.text('Connect'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(await success, isFalse);
+  });
+
+  testWidgets(
+    'uses SSH host details and preserves explicit TLS when editing FTP',
+    (tester) async {
+      final context = await mount(tester, backend);
+      showConnections(context);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add connection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SSH / SFTP'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SSH hosts'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('office ·'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(client.stored!.keyFile, '/keys/test');
+      expect(client.stored!.address, 'nas:2222');
+      expect(client.stored!.user, 'test');
+      backend.connections = [
+        const Connection(
+          id: 'ftp',
+          name: 'FTP',
+          kind: ConnectionKind.ftp,
+          address: 'ftps://nas',
+        ),
+      ];
+      showConnections(context);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit connection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(client.stored!.address, 'ftps://nas');
+      expect(client.stored!.id, 'ftp');
+      expect(client.stored!.keyFile, isEmpty);
+    },
+  );
+
+  testWidgets('disconnect and confirmed removal use connection IDs', (
+    tester,
+  ) async {
+    backend.connections = [
+      const Connection(
+        id: 'ftp',
+        name: 'FTP',
+        kind: ConnectionKind.ftp,
+        address: 'nas',
+        state: ConnectionState.online,
+      ),
+    ];
+    final context = await mount(tester, backend);
+    showConnections(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Disconnect'));
+    await tester.pumpAndSettle();
+    expect(client.disconnected, 'ftp');
+    await tester.tap(find.byTooltip('Remove'));
+    await tester.pumpAndSettle();
+    expect(client.removed, isNull);
+    await tester.tap(find.text('Remove').last);
+    await tester.pumpAndSettle();
+    expect(client.removed, 'ftp');
+  });
+
+  testWidgets(
+    'access displays and copies one grouped code, handles pairing and revokes by ID',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final context = await mount(tester, backend);
+      showAccess(context);
+      await tester.pumpAndSettle();
+      expect(find.text('Show pairing code'), findsNothing);
+      await tester.tap(find.textContaining('Allow paired'));
+      await tester.pumpAndSettle();
+      expect(client.current.listen, isTrue);
+      await tester.tap(find.text('Show pairing code'));
+      await tester.pumpAndSettle();
+      expect(find.text('KD7F'), findsOneWidget);
+      expect(find.text('5HJK'), findsOneWidget);
+      await tester.tap(find.text('Copy code'));
+      await tester.pumpAndSettle();
+      expect(copied, 'KD7F-M2QX-9RTA-5HJK');
+      backend.paired.add(device('new'));
+      await tester.pumpAndSettle();
+      expect(find.text('Device new'), findsOneWidget);
+      expect(find.text('KD7F'), findsNothing);
+      await tester.tap(find.byTooltip('Revoke access').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revoke access').last);
+      await tester.pumpAndSettle();
+      expect(client.revoked, 'old');
+      await tester.tap(find.text('Show pairing code'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 11));
+      expect(find.text('KD7F'), findsNothing);
+      await tester.tap(find.text('Show pairing code'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(client.stopped, 1);
+    },
+  );
+}
