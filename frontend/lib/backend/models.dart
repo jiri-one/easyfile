@@ -431,6 +431,69 @@ typedef Undo = ({String kind, int count});
 
 typedef Found = ({String path, Entry entry});
 
+/// What a name or a line of text must match, see docs/api.md.
+@immutable
+class TextMatch {
+  const TextMatch(
+    this.pattern, {
+    this.regexp = false,
+    this.matchCase = false,
+    this.words = false,
+  });
+
+  final String pattern;
+  final bool regexp;
+  final bool matchCase;
+  final bool words;
+
+  Json toJson() => {
+    'pattern': pattern,
+    'regexp': regexp,
+    'matchCase': matchCase,
+    'words': words,
+  };
+}
+
+/// Limits of a size in bytes or a time in nanoseconds, 0 when there is none.
+typedef Limits = ({int min, int max});
+
+@immutable
+class SearchQuery {
+  const SearchQuery(
+    this.folder, {
+    this.name = const TextMatch(''),
+    this.text = const TextMatch(''),
+    this.kind,
+    this.extensions = const [],
+    this.size = (min: 0, max: 0),
+    this.modified = (min: 0, max: 0),
+    this.hidden = false,
+    this.subfolders = true,
+  });
+
+  final Location folder;
+  final TextMatch name;
+  final TextMatch text;
+  final EntryKind? kind;
+  final List<String> extensions;
+  final Limits size;
+  final Limits modified;
+  final bool hidden;
+  final bool subfolders;
+
+  Json toJson() => {
+    ...folder.toJson(),
+    'name': name.toJson(),
+    'text': text.toJson(),
+    if (kind case final kind?) 'kind': kind.name,
+    if (extensions.isNotEmpty) 'extensions': extensions,
+    'size': {'min': size.min, 'max': size.max},
+    'modified': {'min': modified.min, 'max': modified.max},
+    'hidden': hidden,
+    'subfolders': subfolders,
+  };
+}
+
 sealed class BackendEvent {
   static BackendEvent? fromJson(Json json) => switch (json) {
     {'type': 'job', 'job': final Json job} => JobEvent(Job.fromJson(job)),

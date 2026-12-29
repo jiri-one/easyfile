@@ -261,11 +261,47 @@ Case, spaces and dashes in a code do not matter. Its letters leave out I, O, 0 a
 
 Pairing works one way: the PC may then use the NAS, the NAS may not use the PC.
 
-## Trash and search
+## Trash
 
 | request | |
 |---|---|
 | `GET /v1/trash?fs=` | `[{"id", "name", "path", "deleted", "size", "kind"}]`, `path` is where it was. |
 | `POST /v1/trash/restore` | `{"fs", "ids"}` |
 | `POST /v1/trash/delete` | `{"fs", "ids"}`; without `ids` everything. |
-| `POST /v1/search` | `{"fs", "path", "name", "text", "hidden"}` → one `{"path", "entry"}` per line as they are found. `name` is a pattern such as `*.txt` or a part of the name. Closing the request stops the search. |
+
+## Search
+
+`POST /v1/search` looks through a folder and answers with one JSON object per line as the files are found. The machine that holds the files does the work. Closing the request stops it.
+
+```json
+{
+  "fs": "nas",
+  "path": "/srv",
+  "name": {"pattern": "*.md *.txt | draft* .git", "regexp": false, "matchCase": false},
+  "text": {"pattern": "TODO", "regexp": false, "matchCase": false, "words": true},
+  "kind": "file",
+  "extensions": ["md", "txt"],
+  "size": {"min": 0, "max": 1048576},
+  "modified": {"min": 1735459200000000000, "max": 0},
+  "hidden": false,
+  "subfolders": true
+}
+```
+
+Only `path` is required; what is missing or zero does not limit the search.
+
+- `name.pattern`: patterns with `*` and `?`, separated by spaces; a pattern with a space stands in quotes. A word without `*` and `?` is a part of the name. Patterns after `|` leave out files, and folders with everything in them.
+- `text.pattern`: a text on one line of the file. Binary files are skipped. `words` finds only whole words.
+- `regexp`: the pattern is one regular expression in the [RE2 syntax](https://github.com/google/re2/wiki/Syntax) that may match anywhere in the name or on the line. A wrong one is `invalid`, `message` says why.
+- Without `matchCase` neither case nor accents matter; in a regular expression only case does not.
+- `kind`: `file` or `dir`.
+- `size` applies to files only.
+
+Links are found but never followed. A folder that cannot be read does not stop the search.
+
+```json
+{"path": "/srv/notes/plan.md", "entry": {…}, "line": 12, "offset": 841, "text": "TODO: order the seeds"}
+{"done": {"files": 48210, "unreadable": 2}}
+```
+
+`line`, `offset` (in bytes) and `text` belong to the first match in the file and come only when the search asks for a text. The last line says how many files were looked at and how many files and folders could not be read.
