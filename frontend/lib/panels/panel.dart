@@ -177,6 +177,23 @@ class PanelView extends StatelessWidget {
   Widget _path(BuildContext context, double extent) {
     final settings = Services.of(context).settings;
     final folder = panel.folder;
+    Widget step(Command command) => SizedBox.square(
+      dimension: extent,
+      child: Tooltip(
+        message: command.tooltip(context, settings),
+        child: TextButton(
+          onPressed: folder.isRoot && !panel.results
+              ? null
+              : () => run(command),
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          child: Text(
+            command == Command.parent ? '..' : '/',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+      ),
+    );
+
     if (panel.results) {
       final t = AppLocalizations.of(context);
       final query = panel.query!;
@@ -207,11 +224,7 @@ class PanelView extends StatelessWidget {
                 Command.cancel.tooltip(context, settings),
                 panel.cancel,
               ),
-            ToolButton(
-              Icons.arrow_upward,
-              Command.parent.tooltip(context, settings),
-              panel.up,
-            ),
+            step(Command.parent),
           ],
         ),
       );
@@ -271,10 +284,10 @@ class PanelView extends StatelessWidget {
                 ),
               ),
             ),
-            if (box.maxWidth > extent * 2)
+            if (box.maxWidth > extent * 2) ...[
+              step(Command.parent),
+              if (!compact) step(Command.root),
               for (final cmd in [
-                Command.parent,
-                if (!compact) Command.root,
                 if (!compact) Command.history,
                 Command.bookmarks,
               ])
@@ -283,12 +296,10 @@ class PanelView extends StatelessWidget {
                   child: ToolButton(
                     cmd.icon!,
                     cmd.tooltip(context, settings),
-                    (cmd == Command.parent || cmd == Command.root) &&
-                            folder.isRoot
-                        ? null
-                        : () => run(cmd),
+                    () => run(cmd),
                   ),
                 ),
+            ],
           ],
         );
       },

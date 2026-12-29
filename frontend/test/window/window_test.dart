@@ -298,4 +298,41 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'the path bar parent and root buttons keep the remote file system',
+    (tester) async {
+      final s = Screen();
+      s.backend.peers['storage'] = const Connection(
+        id: 'storage',
+        name: 'Storage',
+        kind: ConnectionKind.easyfile,
+        address: 'storage',
+        state: ConnectionState.online,
+      );
+      const folder = Location('/shared/files', fs: 'storage');
+      s.settings.panels = [
+        {},
+        {
+          'tabs': [folder.toJson()],
+        },
+      ];
+      await s.show(tester);
+      await tester.tap(find.widgetWithText(TextButton, '..').last);
+      await tester.pumpAndSettle();
+      expect(s.backend.folders, contains(folder.parent));
+      await tester.tap(find.widgetWithText(TextButton, '/').last);
+      await tester.pumpAndSettle();
+      expect(s.backend.folders, {
+        const Location('/home'),
+        const Location('/', fs: 'storage'),
+      });
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, '..').last)
+            .onPressed,
+        isNull,
+      );
+    },
+  );
 }
