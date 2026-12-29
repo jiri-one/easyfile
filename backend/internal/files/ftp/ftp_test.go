@@ -2,8 +2,10 @@ package ftp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -208,6 +210,50 @@ func TestFTP(t *testing.T) {
 	}
 	if err = f.Remove(ctx, "/data"); err != nil {
 		t.Fatal(err)
+	}
+	t.Run("mounted ranges", func(t *testing.T) { testReadRange(t, f, root) })
+}
+
+func testReadRange(t *testing.T, f *FS, root *os.Root) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const block, size = 512 << 10, 2 << 20
+	data := map[string][]byte{
+		"first":  bytes.Repeat([]byte("abcde"), size/5+1)[:size],
+		"second": bytes.Repeat([]byte("12345"), size/5+1)[:size],
+	}
+	for name, content := range data {
+		if err := root.WriteFile(name, content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	buf := make([]byte, block)
+	for _, read := range []struct {
+		name string
+		off  int64
+	}{
+		{"first", 0}, {"second", 0}, {"first", block}, {"first", 2 * block},
+		{"second", 123}, {"second", size - block}, {"first", 0},
+	} {
+		if err := f.ReadRange(ctx, "/"+read.name, buf, read.off, size); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(buf, data[read.name][read.off:read.off+block]) {
+			t.Fatalf("%s differs at %d", read.name, read.off)
+		}
+	}
+	if _, err := f.Stat(ctx, "/second"); err != nil {
+		t.Fatal(err)
+	}
+	held, err := f.Open(ctx, "/first", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	wait, end := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer end()
+	if err := f.ReadRange(wait, "/second", buf, 0, size); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("did not cancel waiting for the download slot", err)
 	}
 }
 

@@ -150,15 +150,23 @@ func (r *reader) Read(b []byte) (int, error) {
 	return n, err
 }
 
+func (f *FS) beginDownload(ctx context.Context) error {
+	select {
+	case f.download <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
 	if offset < 0 {
 		return nil, &files.Error{Code: files.Invalid}
 	}
-	select {
-	case f.download <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if err := f.beginDownload(ctx); err != nil {
+		return nil, err
 	}
+	f.discardIdle()
 	c, err := f.acquire(ctx)
 	if err != nil {
 		<-f.download
@@ -187,6 +195,94 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 		Response: res, finish: finish, path: p, remaining: size - offset,
 		stop: context.AfterFunc(ctx, func() { res.SetDeadline(time.Now()) }),
 	}, nil
+}
+
+type download struct {
+	*ftp.Response
+	conn   *ftp.ServerConn
+	path   string
+	next   int64
+	expire *time.Timer
+}
+
+func (f *FS) discard(d *download) {
+	d.expire.Stop()
+	f.release(d.conn, d.Close())
+}
+
+func (f *FS) discardIdle() {
+	select {
+	case d := <-f.idle:
+		f.discard(d)
+	default:
+	}
+}
+
+func (f *FS) resume(ctx context.Context, p string, off int64) (*download, error) {
+	select {
+	case d := <-f.idle:
+		if d.path == p && d.next == off {
+			d.expire.Stop()
+			return d, nil
+		}
+		f.discard(d)
+	default:
+	}
+	c, err := f.acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.RetrFrom(local.Decode(p), uint64(off))
+	if err != nil {
+		f.release(c, err)
+		return nil, wrap(p, err)
+	}
+	return &download{Response: resp, conn: c, path: p}, nil
+}
+
+// The next sequential read can reuse RETR until another request needs the connection.
+func (f *FS) park(d *download) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return false
+	}
+	d.expire = time.AfterFunc(25*time.Millisecond, f.discardIdle)
+	f.idle <- d
+	return true
+}
+
+func (f *FS) ReadRange(ctx context.Context, p string, b []byte, off, size int64) error {
+	if off < 0 || off > size || int64(len(b)) > size-off {
+		return &files.Error{Code: files.Invalid}
+	}
+	if err := f.beginDownload(ctx); err != nil {
+		return err
+	}
+	defer func() { <-f.download }()
+	d, err := f.resume(ctx, p, off)
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { d.SetDeadline(time.Now()) })
+	_, err = io.ReadFull(d, b)
+	stop()
+	if ctx.Err() != nil {
+		d.conn.Quit()
+		d.Close()
+		f.release(nil, nil)
+		return ctx.Err()
+	}
+	d.next = off + int64(len(b))
+	if err == nil && d.next < size && f.park(d) {
+		return nil
+	}
+	end := d.Close()
+	f.release(d.conn, end)
+	if err != nil {
+		return wrap(p, err)
+	}
+	return wrap(p, end)
 }
 
 func partial(c *ftp.ServerConn, tmp string) (int64, error) {

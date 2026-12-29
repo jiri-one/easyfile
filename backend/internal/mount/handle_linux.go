@@ -124,7 +124,14 @@ func (h *handle) stop() {
 	}
 }
 
+type rangeReader interface {
+	ReadRange(ctx context.Context, path string, b []byte, off, size int64) error
+}
+
 func (h *handle) readStream(ctx context.Context, off int64, b []byte) error {
+	if f, ok := h.place.(rangeReader); ok {
+		return f.ReadRange(ctx, h.name, b, off, h.entry.Size)
+	}
 	var streamCtx context.Context
 	if h.stream == nil {
 		streamCtx, h.cancel = context.WithCancel(h.node.mount.ctx)

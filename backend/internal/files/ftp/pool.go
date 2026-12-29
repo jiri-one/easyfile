@@ -27,6 +27,7 @@ type FS struct {
 	closed                             bool
 	slots                              chan *ftp.ServerConn
 	download                           chan struct{}
+	idle                               chan *download
 }
 
 func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key string) (*FS, string, error) {
@@ -38,7 +39,7 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 	}
 	f := &FS{
 		address: address, user: conn.User, password: answer.Password, key: key,
-		slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1),
+		slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1), idle: make(chan *download, 1),
 	}
 	f.tls = &tls.Config{
 		ServerName: host, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(4),
@@ -182,6 +183,7 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 }
 
 func (f *FS) Close() error {
+	defer f.discardIdle()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.closed {
@@ -208,38 +210,46 @@ func (f *FS) release(c *ftp.ServerConn, err error) {
 	}
 }
 
-func (f *FS) acquire(ctx context.Context) (*ftp.ServerConn, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case c, ok := <-f.slots:
-		if !ok {
-			return nil, &files.Error{Code: files.Offline}
-		}
-		if c != nil {
+func (f *FS) slot(ctx context.Context) (*ftp.ServerConn, error) {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case d := <-f.idle:
+			f.discard(d)
+		case c, ok := <-f.slots:
+			if !ok {
+				return nil, &files.Error{Code: files.Offline}
+			}
 			return c, nil
 		}
-		c, err := f.dial(ctx)
-		if err != nil {
-			// Some phones permit a single control connection.
-			select {
-			case other, ok := <-f.slots:
-				f.release(nil, nil)
-				if ok && other != nil {
-					return other, nil
-				}
-				if ok {
-					f.release(nil, nil)
-				}
-			case <-ctx.Done():
-				f.release(nil, nil)
-				return nil, ctx.Err()
-			case <-time.After(5 * time.Second):
-				f.release(nil, nil)
-			}
-		}
+	}
+}
+
+func (f *FS) acquire(ctx context.Context) (*ftp.ServerConn, error) {
+	c, err := f.slot(ctx)
+	if err != nil || c != nil {
 		return c, err
 	}
+	c, err = f.dial(ctx)
+	if err == nil {
+		return c, nil
+	}
+	// Some phones permit a single control connection.
+	defer f.release(nil, nil)
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	other, e := f.slot(wait)
+	if e == nil {
+		if other != nil {
+			return other, nil
+		}
+		f.release(nil, nil)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, err
 }
 
 func (f *FS) do(ctx context.Context, p string, fn func(*ftp.ServerConn) error) error {

@@ -200,3 +200,34 @@ func TestCancelMountedOpen(t *testing.T) {
 		t.Fatal("read still blocked after cancellation")
 	}
 }
+
+type mountedRanges struct {
+	files.FS
+	data []byte
+}
+
+func (f mountedRanges) Open(context.Context, string, int64) (io.ReadCloser, error) {
+	return nil, errors.New("retained a download slot")
+}
+
+func (f mountedRanges) ReadRange(ctx context.Context, name string, b []byte, off, size int64) error {
+	if size != int64(len(f.data)) || len(b) > 512<<10 {
+		return errors.New("unbounded read")
+	}
+	copy(b, f.data[off:])
+	return nil
+}
+
+func TestMountedReadRanges(t *testing.T) {
+	f := mountedRanges{data: bytes.Repeat([]byte("abcd567"), 200000)}
+	h := handle{node: &node{mount: &Mount{ctx: t.Context()}}, place: f, name: "/file",
+		entry: files.Entry{Size: int64(len(f.data))}}
+	defer h.stop()
+	for _, off := range []int64{0, 512<<10 - 100, 1 << 20, 42} {
+		got := make([]byte, 4096)
+		_, code := h.Read(t.Context(), got, off)
+		if code != 0 || !bytes.Equal(got, f.data[off:off+int64(len(got))]) {
+			t.Fatal("wrong read", off, code)
+		}
+	}
+}
