@@ -123,7 +123,7 @@ class _FileWindowState extends State<FileWindow> {
 
   void _changed() {
     final editing = panel.editing != null || panel.editingPath;
-    if (_editing && !editing && !_focus.hasFocus) _focus.requestFocus();
+    if (_editing && !editing && !_lineFocus.hasFocus) _focus.requestFocus();
     _editing = editing;
     _watch();
     final layout = (forSide(sides[0]), forSide(sides[1]));

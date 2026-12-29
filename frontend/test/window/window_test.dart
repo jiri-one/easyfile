@@ -184,6 +184,17 @@ void main() {
     },
   );
 
+  testWidgets('Enter in the path returns keys to the panel', (tester) async {
+    final s = Screen();
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.keyL, ctrl: true);
+    await tester.enterText(find.byType(TextField).first, '/home/Projects');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.keyM, alt: true);
+    expect(find.text('Main menu'), findsOneWidget);
+  });
+
   testWidgets('adding a tab after hidden tabs reveals the selected tab', (
     tester,
   ) async {
