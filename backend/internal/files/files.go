@@ -29,6 +29,8 @@ type Entry struct {
 }
 
 type Details struct {
+	Mount   string `json:"mount,omitempty"`
+	FSType  string `json:"fsType,omitempty"`
 	Entry   Entry  `json:"entry"`
 	Owner   string `json:"owner"`
 	Group   string `json:"group"`

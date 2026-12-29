@@ -96,24 +96,34 @@ func (f *FS) Mounted(path string) (string, error) {
 }
 
 func (f *FS) MountedIn(ctx context.Context, path string) (string, error) {
+	var d files.Details
+	err := f.FolderMount(ctx, path, &d)
+	return d.Mounted, err
+}
+
+func (f *FS) FolderMount(ctx context.Context, path string, d *files.Details) error {
 	mounts, err := f.table(ctx)
 	if err != nil || len(mounts) == 0 {
-		return "", files.Wrap(path, err)
+		return files.Wrap(path, err)
 	}
 	p := filepath.Clean(Decode(path))
 	if p != "/" {
 		parent, err := filepath.EvalSymlinks(filepath.Dir(p))
 		if err != nil {
-			return "", files.Wrap(path, err)
+			return files.Wrap(path, err)
 		}
 		p = filepath.Join(parent, filepath.Base(p))
 	}
 	for _, m := range mounts {
-		if within(m.Path, p) {
-			return Encode(m.Path), nil
+		if d.Mounted == "" && within(m.Path, p) {
+			d.Mounted = Encode(m.Path)
+		}
+		if len(m.Path) >= len(d.Mount) && (m.Path == "/" || within(p, m.Path)) {
+			d.Mount, d.FSType = m.Path, m.Type
 		}
 	}
-	return "", nil
+	d.Mount = Encode(d.Mount)
+	return nil
 }
 
 func (f *FS) checkMounts(path string) error {

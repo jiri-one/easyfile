@@ -175,7 +175,7 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 	defer root.Close()
 	info, err := detail(root, rel, path.Base(p))
 	if err == nil && info.Entry.Kind == files.Dir {
-		info.Mounted, err = f.disk.MountedIn(ctx, p)
+		err = f.disk.FolderMount(ctx, p, &info)
 	}
 	return info, err
 }

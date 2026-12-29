@@ -166,7 +166,7 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 		return d, files.Wrap(path, err)
 	}
 	if i.IsDir() {
-		d.Mounted, err = f.MountedIn(ctx, path)
+		err = f.FolderMount(ctx, path, &d)
 		if err != nil {
 			return d, err
 		}
