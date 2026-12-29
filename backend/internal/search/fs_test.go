@@ -50,3 +50,12 @@ func TestSearchThroughFS(t *testing.T) {
 		t.Fatal(hits, done)
 	}
 }
+
+func TestUnreadableStartingFolder(t *testing.T) {
+	root := t.TempDir()
+	disk := testFS{&local.FS{}, root}
+	q := api.Search{Location: api.Location{Path: root}}
+	if _, err := Start(t.Context(), disk, q); files.CodeOf(err) != files.Denied {
+		t.Fatalf("expected a permission error before streaming, got %v", err)
+	}
+}

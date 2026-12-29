@@ -7,12 +7,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-func (s *scan) walkFS(place files.FS, folder string) {
-	entries, err := place.List(s.ctx, folder)
-	if err != nil {
-		s.unreadable.Add(1)
-		return
-	}
+func (s *scan) walkFS(place files.FS, folder string, entries []files.Entry) {
 	for _, entry := range entries {
 		if s.ctx.Err() != nil {
 			return
@@ -31,7 +26,14 @@ func (s *scan) walkFS(place files.FS, folder string) {
 			})
 		}
 		if descend {
-			s.run(func() { s.walkFS(place, p) })
+			s.run(func() {
+				children, err := place.List(s.ctx, p)
+				if err != nil {
+					s.unreadable.Add(1)
+					return
+				}
+				s.walkFS(place, p, children)
+			})
 		}
 	}
 }

@@ -78,7 +78,11 @@ func Start(ctx context.Context, place files.FS, q api.Search) (<-chan Result, er
 		if root.Entry.Kind != files.Dir {
 			return nil, &files.Error{Code: files.Invalid, Path: q.Path}
 		}
-		walk = func() { s.walkFS(place, q.Path) }
+		entries, err := place.List(ctx, q.Path)
+		if err != nil {
+			return nil, err
+		}
+		walk = func() { s.walkFS(place, q.Path, entries) }
 	}
 	go func() {
 		defer close(s.results)
