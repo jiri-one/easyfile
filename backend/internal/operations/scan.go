@@ -174,8 +174,14 @@ func (p *plan) add(next *item) error {
 				}
 				next.existing = &info
 				if next.entry.Kind != files.Dir || info.Entry.Kind != files.Dir {
-					if p.options.Resume && sameEntry(info.Entry, next.entry) {
-						return nil
+					if p.options.Resume {
+						same, err := p.matches(next, info.Entry)
+						if err != nil {
+							return err
+						}
+						if same {
+							return nil
+						}
 					}
 					conflict := api.Conflict{Path: next.relative, Source: next.entry, Dest: info.Entry}
 					p.conflicts = append(p.conflicts, conflict)

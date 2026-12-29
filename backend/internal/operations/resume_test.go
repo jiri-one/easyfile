@@ -88,3 +88,20 @@ func TestSpaceBeforeFirstWrite(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestRestartWhenDestinationCannotSetTime(t *testing.T) {
+	src, dst := t.TempDir()+"/file", t.TempDir()
+	must(t, os.WriteFile(src, []byte("same"), 0600))
+	must(t, os.WriteFile(dst+"/file", []byte("same"), 0600))
+	disk := &local.FS{}
+	stamp := int64(123)
+	must(t, disk.SetAttributes(t.Context(), src, files.Attributes{Modified: &stamp}))
+	run := &testRun{disk: disk}
+	spec := job(api.Copy, dst, src)
+	_, err := Run(t.Context(), run, spec, run, Options{Resume: true})
+	must(t, err)
+	must(t, os.WriteFile(dst+"/file", []byte("else"), 0600))
+	if _, err := Run(t.Context(), run, spec, run, Options{Resume: true}); files.CodeOf(err) != files.Exists {
+		t.Fatal(err)
+	}
+}
