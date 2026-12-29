@@ -7,23 +7,49 @@ const wash = Color(0xffeeeeee);
 const scrim = Color(0x24000000);
 
 class FocusOutline extends StatelessWidget {
-  const FocusOutline({super.key, required this.child, this.enabled = true});
+  const FocusOutline({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.color = ink,
+  });
   final Widget child;
   final bool enabled;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    position: DecorationPosition.foreground,
-    decoration: BoxDecoration(
-      border: enabled ? Border.all(color: ink, width: 2) : null,
-      borderRadius: BorderRadius.circular(4),
-    ),
+  Widget build(BuildContext context) => CustomPaint(
+    foregroundPainter: enabled ? _Outline(color) : null,
     child: child,
   );
 }
 
-Widget _focus(BuildContext context, Set<WidgetState> states, Widget? child) =>
-    FocusOutline(enabled: states.contains(WidgetState.focused), child: child!);
+class _Outline extends CustomPainter {
+  const _Outline(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawRRect(
+    RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(3),
+      const Radius.circular(3),
+    ),
+    Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2,
+  );
+
+  @override
+  bool shouldRepaint(_Outline old) => color != old.color;
+}
+
+ButtonLayerBuilder _focus(Color color) =>
+    (context, states, child) => FocusOutline(
+      enabled: states.contains(WidgetState.focused),
+      color: color,
+      child: child!,
+    );
 
 ThemeData fileTheme({
   bool phone = false,
@@ -37,7 +63,7 @@ ThemeData fileTheme({
     ),
     minimumSize: WidgetStatePropertyAll(Size.square(extent)),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    foregroundBuilder: _focus,
+    backgroundBuilder: _focus(ink),
   );
   final theme = ThemeData(
     fontFamily: fontFamily,
@@ -84,7 +110,9 @@ ThemeData fileTheme({
     ),
     textButtonTheme: TextButtonThemeData(style: button),
     outlinedButtonTheme: OutlinedButtonThemeData(style: button),
-    filledButtonTheme: FilledButtonThemeData(style: button),
+    filledButtonTheme: FilledButtonThemeData(
+      style: button.copyWith(backgroundBuilder: _focus(Colors.white)),
+    ),
     menuButtonTheme: MenuButtonThemeData(style: button),
   );
   final text = theme.textTheme;
