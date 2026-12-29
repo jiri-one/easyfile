@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/panels/panel.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' hide ConnectionState;
+
+import '../panels/fakes.dart';
+import 'screen.dart';
+
+void main() {
+  testWidgets(
+    'navigate panels and tabs, restore history and show hidden entries',
+    (tester) async {
+      final s = Screen();
+      s.client.entries.add(file('.private'));
+      await s.show(tester);
+      expect(find.byType(PanelView), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(s.backend.folders, {
+        const Location('/home/Projects'),
+        const Location('/home'),
+      });
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.keyT, ctrl: true);
+      expect(s.settings.panels[1]['index'], 1);
+      await press(tester, LogicalKeyboardKey.keyW, ctrl: true);
+      expect(s.settings.panels[1]['index'], 0);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.arrowLeft, alt: true);
+      expect(s.backend.folders, {const Location('/home')});
+      await press(tester, LogicalKeyboardKey.keyH, ctrl: true);
+      expect(find.text('.private'), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.keyN, character: 'n');
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(s.host.opened, [const Location('/home/notes.txt')]);
+    },
+  );
+
+  testWidgets(
+    'selection, pattern and clipboard keep the original remote locations',
+    (tester) async {
+      final s = Screen();
+      s.backend.peers['nas'] = const Connection(
+        id: 'nas',
+        kind: ConnectionKind.easyfile,
+        name: 'Storage',
+        address: 'nas',
+        state: ConnectionState.online,
+      );
+      s.settings.panels = [
+        {
+          'tabs': [const Location('/data', fs: 'nas').toJson()],
+        },
+      ];
+      await s.show(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.arrowUp, shift: true);
+      await press(tester, LogicalKeyboardKey.keyC, ctrl: true);
+      expect(s.host.clipboard!.files, [
+        const Location('/data/data.csv', fs: 'nas'),
+        const Location('/data/notes.txt', fs: 'nas'),
+      ]);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.keyV, ctrl: true);
+      expect(s.client.lastJob!.dest, const Location('/home'));
+      expect(s.client.lastJob!.sources, s.host.clipboard!.files);
+      await press(
+        tester,
+        LogicalKeyboardKey.equal,
+        shift: true,
+        character: '+',
+      );
+      expect(find.text('File name pattern'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, '*.txt');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.keyX, ctrl: true);
+      expect(s.host.clipboard!.cut, isTrue);
+      expect(s.host.clipboard!.files.single, const Location('/home/notes.txt'));
+    },
+  );
+
+  testWidgets('command line runs shell commands and cd changes its panel', (
+    tester,
+  ) async {
+    final s = Screen();
+    await s.show(tester);
+    for (final cmd in ['pwd', 'cd /srv/data']) {
+      await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
+      await tester.enterText(find.byType(TextField), cmd);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    expect(s.host.command, 'pwd');
+    expect(s.settings.commandHistory, ['cd /srv/data', 'pwd']);
+    expect(s.backend.folders, contains(const Location('/srv/data')));
+  });
+
+  testWidgets('slow disk can be cancelled while the other panel works', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.delayed[const Location('/home/Projects')] = Completer<Listing>();
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.text('Loading…'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(s.host.opened!.single.name, 'notes.txt');
+    await press(tester, LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(s.client.aborted, contains(const Location('/home/Projects')));
+    expect(find.text('Loading…'), findsNothing);
+  });
+
+  testWidgets(
+    'phone tap opens, hold selects, swipe keeps the other panel as target',
+    (tester) async {
+      final s = Screen();
+      await s.show(tester, size: const Size(392, 785), scale: 1.8);
+      expect(find.byType(PanelView), findsOneWidget);
+      await tester.tap(find.text('Projects'));
+      await tester.pumpAndSettle();
+      expect(s.backend.folders, contains(const Location('/home/Projects')));
+      await tester.longPress(find.text('notes.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('data.csv'));
+      await tester.pumpAndSettle();
+      expect(s.host.opened, isNull);
+      expect(find.byIcon(Icons.check), findsNWidgets(2));
+      await tester.drag(find.text('data.csv'), const Offset(-220, 0));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check), findsNothing);
+      await tester.tap(find.text('Left'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check), findsNWidgets(2));
+    },
+  );
+}

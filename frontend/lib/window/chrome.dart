@@ -1,0 +1,238 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../backend/models.dart' hide ConnectionState;
+import '../commands/command.dart';
+import '../l10n/app_localizations.dart';
+import '../operations/operations.dart';
+import '../panels/edit.dart';
+import '../platform/host.dart';
+import '../services.dart';
+import '../ui/ui.dart';
+import 'choices.dart';
+
+typedef ActionFor = VoidCallback? Function(Command);
+
+class WindowHeader extends StatelessWidget {
+  const WindowHeader({
+    super.key,
+    required this.action,
+    required this.right,
+    required this.go,
+    required this.state,
+    required this.mobile,
+  });
+  final ActionFor action;
+  final bool right;
+  final ValueChanged<Location> go;
+  final WindowState state;
+  final bool mobile;
+
+  static const _toolbar = [
+    Command.back,
+    Command.forward,
+    Command.parent,
+    Command.home,
+    Command.reload,
+    Command.search,
+    Command.connections,
+    Command.bin,
+    Command.undo,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final settings = Services.of(context).settings;
+    final host = Services.of(context).host;
+    final pins = settings.pinned;
+    final phone = isPhone(context);
+    final height = math.max(
+      mobile || phone ? 48.0 : 40.0,
+      MediaQuery.textScalerOf(context).scale(14) * 1.25 + 8,
+    );
+    Widget button(Command command) => SizedBox.square(
+      dimension: height,
+      child: ToolButton(
+        command.icon!,
+        command.tooltip(context, settings),
+        action(command),
+      ),
+    );
+    Widget panelSwitch(bool second) => Expanded(
+      child: TextButton(
+        style: TextButton.styleFrom(
+          backgroundColor: right == second ? ink : Colors.white,
+          foregroundColor: right == second ? Colors.white : ink,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+        ),
+        onPressed: right == second ? () {} : action(Command.other),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(second ? t.panelRight : t.panelLeft),
+        ),
+      ),
+    );
+    Future<void> more() async {
+      final result = await choosePlace(context, t.panelMore, pins);
+      if (result != null && context.mounted) go(result);
+    }
+
+    return SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          button(Command.menu),
+          if (phone) ...[
+            panelSwitch(false),
+            panelSwitch(true),
+          ] else
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final room = constraints.maxWidth;
+                  final count =
+                      ((room - (pins.isEmpty ? height : height * 2.5)) / height)
+                          .floor()
+                          .clamp(0, _toolbar.length);
+                  final remaining = room - height * count;
+                  final n = math.min(
+                    pins.length,
+                    math.max(0, ((remaining - height * 2) / 136).floor()),
+                  );
+                  return Row(
+                    children: [
+                      for (final cmd in _toolbar.take(count)) button(cmd),
+                      for (var i = 0; i < n; i++)
+                        SizedBox(
+                          width: 136,
+                          child: Tooltip(
+                            message: withKeys(
+                              displayPath(pins[i]),
+                              i < 9
+                                  ? Command.values[Command.pin1.index + i]
+                                        .bindings(settings)
+                                        .join(', ')
+                                  : '',
+                            ),
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: wash,
+                                shape: const RoundedRectangleBorder(
+                                  side: BorderSide(color: Colors.white),
+                                ),
+                              ),
+                              onPressed: () => go(pins[i]),
+                              child: Text(
+                                pins[i].name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (n < pins.length && remaining >= height)
+                        ToolButton(Icons.more_horiz, t.panelMore, more),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onPanStart: (_) => host.dragWindow(),
+                          onDoubleTap: host.toggleMaximized,
+                          child: const SizedBox.expand(),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          const JobsIndicator(),
+          if (!phone && !mobile) ...[
+            ToolButton(Icons.remove, t.panelMinimize, host.minimizeWindow),
+            ToolButton(
+              state.maximized ? Icons.filter_none : Icons.crop_square,
+              state.maximized ? t.panelRestore : t.panelMaximize,
+              host.toggleMaximized,
+            ),
+            button(Command.quit),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class FunctionBar extends StatelessWidget {
+  const FunctionBar(this.action, {super.key});
+  final ActionFor action;
+  static const _buttons = [
+    Command.rename,
+    Command.view,
+    Command.edit,
+    Command.copy,
+    Command.move,
+    Command.mkdir,
+    Command.delete,
+    Command.terminal,
+    Command.quit,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final settings = Services.of(context).settings;
+    final phone = isPhone(context);
+    final height = math.max(
+      phone ? 48.0 : 40.0,
+      MediaQuery.textScalerOf(context).scale(14) * 1.25 + 8,
+    );
+    final commands = phone
+        ? const [
+            Command.copy,
+            Command.move,
+            Command.delete,
+            Command.rename,
+            Command.mkdir,
+            Command.fileMenu,
+          ]
+        : _buttons;
+    return SizedBox(
+      height: height,
+      child: Row(
+        children: [
+          for (final cmd in commands)
+            Expanded(
+              child: Tooltip(
+                message: cmd.tooltip(context, settings),
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    backgroundColor: wash,
+                    minimumSize: Size(0, height),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    shape: const RoundedRectangleBorder(
+                      side: BorderSide(color: Colors.white),
+                    ),
+                  ),
+                  onPressed: action(cmd),
+                  child: phone
+                      ? Icon(cmd.icon)
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            [
+                              if (cmd.bindings(settings).isNotEmpty)
+                                cmd.bindings(settings).first,
+                              cmd.label(t),
+                            ].join(' '),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

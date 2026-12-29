@@ -1,3 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(const MaterialApp(home: Scaffold()));
+import 'app.dart';
+import 'platform/host.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(EasyFile(await createHost()));
+}

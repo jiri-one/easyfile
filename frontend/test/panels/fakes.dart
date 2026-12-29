@@ -43,6 +43,22 @@ class TestClient extends Fake implements BackendClient {
   String? newPath;
 
   @override
+  Future<Job> start(JobSpec spec) async {
+    lastJob = spec;
+    return Job.fromJson({
+      'id': 'test',
+      'kind': spec.kind.name,
+      'state': 'running',
+      'machine': 'local',
+      'speed': 0,
+      'current': '',
+      'started': 0,
+      'finished': 0,
+      'errorCount': 0,
+    });
+  }
+
+  @override
   Future<Listing> list(Location folder, {Future<void>? abort}) async {
     requests.add(folder);
     abort?.then((_) => aborted.add(folder));
@@ -93,10 +109,7 @@ class TestHost extends Fake implements Host {
 
   @override
   Future<void> copyFiles(BackendClient client, ClipboardFiles files) async {
-    clipboard = (
-      files: [for (final f in files.files) Location('/clipboard/${f.name}')],
-      cut: files.cut,
-    );
+    clipboard = files;
   }
 
   @override
