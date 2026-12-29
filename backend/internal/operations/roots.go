@@ -134,6 +134,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 		}
 		output = found
 	}
+	w := walk{plan: p}
 	for i, t := range selected {
 		var cached *files.StatResult
 		if output != nil {
@@ -148,9 +149,15 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 				continue
 			}
 		}
-		if err := p.add(t, cached, len(p.options.Retry) == 0); err != nil {
+		if err := w.add(t, cached, len(p.options.Retry) == 0); err != nil {
 			return err
 		}
+	}
+	if err := w.scanFolders(); err != nil {
+		return err
+	}
+	for _, t := range selected {
+		w.collect(t)
 	}
 	return nil
 }

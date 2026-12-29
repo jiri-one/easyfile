@@ -94,11 +94,17 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		p.conflicts.Targets = make(map[string]Approval)
 	}
 	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: task.entry.Modified > info.Entry.Modified}
-	if len(p.conflicts.Sample) < 1000 {
-		c := api.Conflict{Path: rel, Source: task.entry, Dest: info.Entry}
-		p.conflicts.Sample = append(p.conflicts.Sample, c)
+	if p.spec.Kind == api.Unpack || p.spec.Kind == api.Pack {
+		p.sample(task)
 	}
 	return nil
+}
+
+func (p *plan) sample(task *item) {
+	if len(p.conflicts.Sample) < 1000 {
+		c := api.Conflict{Path: task.relative(), Source: task.entry, Dest: task.existing.Entry}
+		p.conflicts.Sample = append(p.conflicts.Sample, c)
+	}
 }
 
 func (p *plan) previous(rel string) api.Resolution {

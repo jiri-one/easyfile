@@ -7,6 +7,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -96,7 +98,20 @@ func safeDestination(place files.FS, src, dst string, kind files.Kind) error {
 	return nil
 }
 
-func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
+type folderScan struct {
+	parent  *item
+	tree    bool
+	entries []files.Entry
+	err     error
+}
+
+type walk struct {
+	*plan
+	pending  []folderScan
+	children map[*item][]item
+}
+
+func (p *walk) add(next *item, cached *files.StatResult, tree bool) error {
 	if err := p.control.Check(); err != nil {
 		return err
 	}
@@ -104,6 +119,7 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 	if !tree {
 		scope, wanted := p.options.Retry[retryKey(next.source())]
 		if !wanted {
+			next.entry.Kind = ""
 			return nil
 		}
 		tree, read = scope.tree, scope.tree || scope.below
@@ -114,6 +130,7 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 	if next.entry.Kind == files.Other && p.spec.Kind != api.Delete && p.spec.Kind != api.Trash {
 		next.incomplete = true
 		p.problem(next, unsupported(next.source().Path), false)
+		next.entry.Kind = ""
 		return nil
 	}
 	if next.entry.Kind == files.Dir && next.parent != nil {
@@ -126,68 +143,167 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 			}
 			next.incomplete = true
 			p.problem(next, err, next.entry.Kind == files.Dir)
+			next.entry.Kind = ""
 			return nil
 		}
 	}
-	var children []files.Entry
 	next.whole = next.entry.Kind == files.Dir && next.location().direct &&
 		next.existing == nil && len(p.options.Retry) == 0
 	if read && !next.skip && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
-		entries, err := local.ListTree(p.ctx, next.place(), next.source().Path)
-		if err != nil {
-			if files.CodeOf(err) == files.Offline || errors.Is(err, syscall.ENAMETOOLONG) {
-				return err
-			}
-			next.incomplete = true
-			p.problem(next, err, next.entry.Kind == files.Dir)
-			return nil
-		}
-		if next.entry.Mode == 0 && next.entry.Modified == 0 {
-			if d, err := next.place().Stat(p.ctx, next.source().Path); err == nil && d.Entry.Kind == files.Dir {
-				next.entry.Mode, next.entry.Modified = d.Entry.Mode, d.Entry.Modified
-			}
-		}
-		children = entries
+		p.pending = append(p.pending, folderScan{parent: next, tree: tree})
 	}
-	p.items = append(p.items, next)
-	p.bytes += next.size()
-	return p.children(next, children, tree)
+	return nil
 }
 
-func (p *plan) expand(task *item) error {
-	entries, err := local.ListTree(p.ctx, task.place(), task.source().Path)
-	if err != nil {
-		return err
+func (p *plan) parallel(n int, do func(int)) {
+	if n == 1 {
+		do(0)
+		return
 	}
-	count, size := len(p.items), p.bytes
-	task.paths.direct = false
-	if err := p.children(task, entries, true); err != nil {
-		p.items, p.bytes = p.items[:count], size
-		return err
+	var next atomic.Int64
+	var workers sync.WaitGroup
+	for range min(n, p.workers) {
+		workers.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= n {
+					return
+				}
+				do(i)
+			}
+		})
 	}
-	task.whole = false
-	p.control.Grow(int64(len(p.items)-count), p.bytes-size)
-	return p.space(p.bytes - size)
+	workers.Wait()
 }
 
-func (p *plan) children(parent *item, entries []files.Entry, tree bool) error {
-	nodes := make([]item, len(entries))
-	for i, entry := range entries {
-		if !validName(entry.Name) {
-			parent.incomplete = true
-			p.problem(parent, invalid(entry.Name), false)
-			continue
-		}
-		child := &nodes[i]
-		child.parent, child.entry = parent, entry
-		if err := p.add(child, nil, tree); err != nil {
+func (p *walk) scanFolders() error {
+	if len(p.pending) == 0 {
+		return nil
+	}
+	p.children = make(map[*item][]item)
+	for len(p.pending) > 0 {
+		group := p.pending[:min(256, len(p.pending))]
+		p.pending = p.pending[len(group):]
+		p.parallel(len(group), func(i int) {
+			f := &group[i]
+			if f.err = p.control.Check(); f.err != nil {
+				return
+			}
+			t := f.parent
+			f.entries, f.err = local.ListTree(p.ctx, t.place(), t.source().Path)
+			if f.err == nil && t.entry.Mode == 0 && t.entry.Modified == 0 {
+				if d, err := t.place().Stat(p.ctx, t.source().Path); err == nil && d.Entry.Kind == files.Dir {
+					t.entry.Mode, t.entry.Modified = d.Entry.Mode, d.Entry.Modified
+				}
+			}
+		})
+		if err := p.control.Check(); err != nil {
 			return err
 		}
+		if err := p.inspectChildren(group); err != nil {
+			return err
+		}
+		clear(group)
+	}
+	return nil
+}
+
+func (p *walk) inspectChildren(group []folderScan) error {
+	_, batch := p.dest.(files.BatchStatter)
+	var targets []string
+	var tasks []*item
+	flush := func() error {
+		if len(tasks) == 0 {
+			return nil
+		}
+		found, err := files.Stats(p.ctx, p.dest, targets)
+		if err != nil {
+			return err
+		}
+		for i, t := range tasks {
+			if err := p.add(t, &found[i], true); err != nil {
+				return err
+			}
+		}
+		targets, tasks = targets[:0], tasks[:0]
+		return nil
+	}
+	for _, f := range group {
+		parent := f.parent
+		if err := f.err; err != nil {
+			if parent.whole || files.CodeOf(err) == files.Offline || errors.Is(err, syscall.ENAMETOOLONG) || p.ctx.Err() != nil {
+				return err
+			}
+			p.problem(parent, err, true)
+			parent.incomplete = true
+			parent.entry.Kind = ""
+			continue
+		}
+		nodes := make([]item, len(f.entries))
+		p.children[parent] = nodes
+		for i, entry := range f.entries {
+			if !validName(entry.Name) {
+				parent.incomplete = true
+				p.problem(parent, invalid(entry.Name), false)
+				continue
+			}
+			child := &nodes[i]
+			child.parent, child.entry = parent, entry
+			if batch && f.tree && child.mayExist() && len(p.options.Names) == 0 {
+				targets = append(targets, child.target())
+				tasks = append(tasks, child)
+				if len(tasks) == files.MaxStats {
+					if err := flush(); err != nil {
+						return err
+					}
+				}
+			} else if err := p.add(child, nil, f.tree); err != nil {
+				return err
+			}
+		}
+	}
+	return flush()
+}
+
+// Jobs, conflict prompts and archive members share the original depth-first order.
+func (p *walk) collect(t *item) {
+	if t.entry.Kind == "" {
+		return
+	}
+	p.items = append(p.items, t)
+	p.bytes += t.size()
+	if t.existing != nil && len(p.conflicts.Sample) < 1000 && len(p.conflicts.Targets) > 0 {
+		if _, ok := p.conflicts.Targets[t.relative()]; ok {
+			p.sample(t)
+		}
+	}
+	if t.entry.Kind == files.Dir {
+		p.collectChildren(t)
+	}
+}
+
+func (p *walk) collectChildren(parent *item) {
+	children := p.children[parent]
+	for i := range children {
+		child := &children[i]
+		p.collect(child)
 		if child.incomplete {
 			parent.incomplete = true
 		}
 	}
-	return nil
+}
+
+func (p *plan) expand(task *item) error {
+	count, size := len(p.items), p.bytes
+	task.paths.direct = false
+	w := walk{plan: p, pending: []folderScan{{parent: task, tree: true}}}
+	if err := w.scanFolders(); err != nil {
+		return err
+	}
+	w.collectChildren(task)
+	task.whole = false
+	p.control.Grow(int64(len(p.items)-count), p.bytes-size)
+	return p.space(p.bytes - size)
 }
 
 func sameEntry(a, b files.Entry) bool {
