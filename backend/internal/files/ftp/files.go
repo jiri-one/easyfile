@@ -403,7 +403,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	})
 }
 
-func (f *FS) Mkdir(ctx context.Context, p string) error {
+func (f *FS) Mkdir(ctx context.Context, p string, _ uint32) error {
 	return f.do(ctx, p, func(c *ftp.ServerConn) error { return c.MakeDir(local.Decode(p)) })
 }
 

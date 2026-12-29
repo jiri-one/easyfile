@@ -143,6 +143,12 @@ func TestSSH(t *testing.T) {
 	if l, err := f.List(ctx, dir); err != nil || len(l) != 2 {
 		t.Fatal(l, err)
 	}
+	if err = f.Mkdir(ctx, dir+"/private", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir + "/private"); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatal(info.Mode(), err)
+	}
 	if err = f.Put(ctx, p, strings.NewReader("changed"), files.PutOptions{Size: 7, Replace: true}); err != nil {
 		t.Fatal(err)
 	}

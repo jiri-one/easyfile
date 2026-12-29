@@ -273,7 +273,11 @@ func remove(ctx context.Context, req *fileRequest) (any, error) {
 }
 
 func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
-	err := req.place.Mkdir(ctx, req.Path)
+	mode := uint32(0777)
+	if req.Mode != nil {
+		mode = *req.Mode
+	}
+	err := req.place.Mkdir(ctx, req.Path, mode)
 	if err == nil && Machine(ctx) == "" {
 		if info, e := req.place.Stat(ctx, req.Path); e == nil {
 			step := operations.Step{Location: req.Location, Identity: info.Identity()}

@@ -23,7 +23,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				return err
 			}
 			if step.DirectoryMode != nil {
-				if err := place.Mkdir(ctx, step.Location.Path); err != nil {
+				if err := place.Mkdir(ctx, step.Location.Path, *step.DirectoryMode|0700); err != nil {
 					return err
 				}
 				attrs := files.Attributes{Mode: step.DirectoryMode}

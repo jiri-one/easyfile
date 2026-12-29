@@ -328,13 +328,19 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	return f.Rename(ctx, local.Encode(tmp), p, o.Replace)
 }
 
-func (f *FS) Mkdir(ctx context.Context, p string) error {
+func (f *FS) Mkdir(ctx context.Context, p string, mode uint32) error {
 	f, err := f.session(ctx)
 	if err != nil {
 		return err
 	}
 	defer f.conn.Active()()
-	return wrap(p, f.client.Mkdir(local.Decode(p)))
+	name := local.Decode(p)
+	err = f.client.Mkdir(name)
+	// Servers make folders that everybody can read, so only a private one needs the second request.
+	if err == nil && mode&0055 != 0055 {
+		err = f.client.Chmod(name, os.FileMode(mode).Perm())
+	}
+	return wrap(p, err)
 }
 
 func (f *FS) Symlink(ctx context.Context, target, p string) error {

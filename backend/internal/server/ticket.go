@@ -323,8 +323,8 @@ func (f *ticketFS) DropPartial(ctx context.Context, p, part string) error {
 	return f.write(p, true, func(at string) error { return f.disk.DropPartial(ctx, at, part) })
 }
 
-func (f *ticketFS) Mkdir(ctx context.Context, p string) error {
-	return f.write(p, false, func(at string) error { return f.disk.Mkdir(ctx, at) })
+func (f *ticketFS) Mkdir(ctx context.Context, p string, mode uint32) error {
+	return f.write(p, false, func(at string) error { return f.disk.Mkdir(ctx, at, mode) })
 }
 
 func (f *ticketFS) Symlink(ctx context.Context, target, p string) error {

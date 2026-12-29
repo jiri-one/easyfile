@@ -99,7 +99,7 @@ func TestResumeUpload(t *testing.T) {
 	if err := c.Put(ctx, "/file", strings.NewReader("def"), options); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Mkdir(ctx, "/file"); files.CodeOf(err) != files.Exists {
+	if err := c.Mkdir(ctx, "/file", 0777); files.CodeOf(err) != files.Exists {
 		t.Fatal(err)
 	}
 }

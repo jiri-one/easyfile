@@ -100,7 +100,7 @@ type FS interface {
 	// Partial returns the size of the unfinished file, 0 when there is none.
 	Partial(ctx context.Context, path, part string) (int64, error)
 	DropPartial(ctx context.Context, path, part string) error
-	Mkdir(ctx context.Context, path string) error
+	Mkdir(ctx context.Context, path string, mode uint32) error
 	Symlink(ctx context.Context, target, path string) error
 	Rename(ctx context.Context, from, to string, replace bool) error
 	// Remove deletes one file, link or empty folder.

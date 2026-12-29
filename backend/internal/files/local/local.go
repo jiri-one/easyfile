@@ -214,11 +214,11 @@ func (f *FS) Open(ctx context.Context, path string, offset int64) (io.ReadCloser
 	return in, nil
 }
 
-func (f *FS) Mkdir(ctx context.Context, path string) error {
+func (f *FS) Mkdir(ctx context.Context, path string, mode uint32) error {
 	if err := check(path); err != nil {
 		return err
 	}
-	return files.Wrap(path, os.Mkdir(Decode(path), 0777))
+	return files.Wrap(path, os.Mkdir(Decode(path), os.FileMode(mode).Perm()))
 }
 
 func (f *FS) Symlink(ctx context.Context, target, path string) error {
@@ -292,6 +292,23 @@ func setTime(path string, modified int64) error {
 	return unix.UtimesNanoAt(unix.AT_FDCWD, path, times, unix.AT_SYMLINK_NOFOLLOW)
 }
 
+// Android ends an app that calls fchmodat2, which unix.Fchmodat needs to leave links alone.
+func chmod(path string, mode uint32) error {
+	file, err := os.OpenFile(path, unix.O_PATH|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return unix.ENOTSUP
+	}
+	return os.Chmod("/proc/self/fd/"+strconv.Itoa(int(file.Fd())), os.FileMode(mode))
+}
+
 func (f *FS) SetAttributes(ctx context.Context, path string, a files.Attributes) error {
 	if err := check(path); err != nil {
 		return err
@@ -301,7 +318,7 @@ func (f *FS) SetAttributes(ctx context.Context, path string, a files.Attributes)
 		if *a.Mode > 0777 {
 			return files.Wrap(path, unix.EINVAL)
 		}
-		if err := unix.Fchmodat(unix.AT_FDCWD, p, *a.Mode, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		if err := chmod(p, *a.Mode); err != nil {
 			return files.Wrap(path, err)
 		}
 	}

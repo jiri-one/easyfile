@@ -157,7 +157,7 @@ func (p *plan) directory(task *item) error {
 			return err
 		}
 	}
-	return p.dest.Mkdir(p.ctx, task.target())
+	return p.dest.Mkdir(p.ctx, task.target(), task.entry.Mode|0700)
 }
 
 func (p *plan) rename(task *item) (bool, error) {

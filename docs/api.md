@@ -94,7 +94,7 @@ An **entry**:
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |
 | `GET /v1/partial?fs=&path=&part=` | `{"size"}` of an unfinished file, 0 when there is none. |
 | `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. |
-| `POST /v1/mkdir` | `{"fs", "path"}`. The parent must exist. |
+| `POST /v1/mkdir` | `{"fs", "path", "mode"?}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
 | `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. |
 | `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. Use the target’s `etag` from stat for `replace` to replace that exact version (otherwise `exists`), `"*"` or `true` for any, and `false` or omit it to keep existing files. |

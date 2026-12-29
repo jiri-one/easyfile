@@ -182,10 +182,10 @@ func (n *node) Mkdir(ctx context.Context, name string, perm uint32,
 		return nil, code
 	}
 	p := path.Join(l.Path, local.Encode(name))
-	if err := f.Mkdir(ctx, p); err != nil {
+	perm &= 0777
+	if err := f.Mkdir(ctx, p, perm); err != nil {
 		return nil, errno(err)
 	}
-	perm &= 0777
 	err := f.SetAttributes(ctx, p, files.Attributes{Mode: &perm})
 	if err != nil && files.CodeOf(err) != files.Unsupported {
 		return nil, errno(err)

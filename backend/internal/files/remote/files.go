@@ -189,8 +189,8 @@ func (c *Client) DropPartial(ctx context.Context, path, part string) error {
 	return c.JSON(ctx, "DELETE", "partial", q, nil, nil)
 }
 
-func (c *Client) Mkdir(ctx context.Context, path string) error {
-	return c.JSON(ctx, "POST", "mkdir", nil, api.Location{Path: path}, nil)
+func (c *Client) Mkdir(ctx context.Context, path string, mode uint32) error {
+	return c.JSON(ctx, "POST", "mkdir", nil, map[string]any{"path": path, "mode": mode}, nil)
 }
 
 func (c *Client) Symlink(ctx context.Context, target, path string) error {

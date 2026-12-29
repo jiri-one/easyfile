@@ -64,7 +64,7 @@ func TestDeviceAndTicket(t *testing.T) {
 	if err := os.WriteFile(s.Local.MountInfo, []byte(table), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err = client.Mkdir(ctx, base); err != nil {
+	if err = client.Mkdir(ctx, base, 0777); err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(s.Dirs.Home+"/outside", []byte("private"), 0600); err != nil {
@@ -158,7 +158,7 @@ func TestDeviceAndTicket(t *testing.T) {
 	if got := contents(t, read, file); got != "inside" {
 		t.Fatal(got)
 	}
-	if err := write.Mkdir(ctx, base); files.CodeOf(err) != files.Exists ||
+	if err := write.Mkdir(ctx, base, 0777); files.CodeOf(err) != files.Exists ||
 		!strings.Contains(err.Error(), base) || strings.Contains(err.Error(), "/proc/self/fd") {
 		t.Error("internal directory in write error", err)
 	}
@@ -170,8 +170,11 @@ func TestDeviceAndTicket(t *testing.T) {
 	target.Token = limited.Token
 	push := remote.New(target)
 	defer push.Close()
-	if err := push.Mkdir(ctx, base+"/folder"); err != nil {
+	if err := push.Mkdir(ctx, base+"/folder", 0700); err != nil {
 		t.Fatal(err)
+	}
+	if info, err := os.Stat(base + "/folder"); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatal(info.Mode(), err)
 	}
 	for _, name := range []string{"note.txt", "note (2).txt", "folder/subfile"} {
 		if err := put(push, base+"/"+name); err != nil {

@@ -86,6 +86,26 @@ func TestCopyOneListAndNestedFolders(t *testing.T) {
 	}
 }
 
+type watchedRun struct {
+	*testRun
+	advance func()
+}
+
+func (r watchedRun) Advance(string, int64, int64) { r.advance() }
+
+func TestPrivateFolderStaysPrivateDuringCopy(t *testing.T) {
+	src, dest := t.TempDir()+"/private", t.TempDir()
+	must(t, os.Mkdir(src, 0700))
+	must(t, os.WriteFile(src+"/file", []byte("x"), 0644))
+	run := watchedRun{&testRun{disk: &local.FS{}}, func() {
+		if info, err := os.Stat(dest + "/private"); err != nil || info.Mode().Perm() != 0700 {
+			t.Error(info.Mode(), err)
+		}
+	}}
+	_, err := Run(t.Context(), run, job(api.Copy, dest, src), run, Options{})
+	must(t, err)
+}
+
 func TestCopyWrongArgumentsAndCollisions(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	must(t, os.WriteFile(src+"/file", []byte("new"), 0640))
