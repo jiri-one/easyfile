@@ -9,6 +9,7 @@ val key = rootProject.file("key.properties").takeIf { it.isFile }?.let { file ->
     Properties().apply { file.inputStream().use { load(it) } }
 }
 
+val testApp = project.hasProperty("easyfileTestApp")
 val nativeLibraries = layout.buildDirectory.dir("generated/easyfile/jniLibs")
 
 android {
@@ -21,14 +22,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures { buildConfig = true }
+
     defaultConfig {
         applicationId = "one.jiri.easyfile"
+        buildConfigField("String", "STORAGE_ROOT", "\"\"")
         minSdk = 30
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         if (project.findProperty("split-per-abi") != "true") {
             ndk.abiFilters += setOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    if (testApp) {
+        buildTypes.getByName("debug") {
+            applicationIdSuffix = ".e2e"
+            buildConfigField("String", "STORAGE_ROOT", "\"/storage/emulated/0/EasyFileTest/e2e\"")
         }
     }
 
@@ -68,6 +79,7 @@ val goTasks = listOf(
             exclude("**/*_test.go")
         })
         inputs.property("ndk", android.ndkVersion!!)
+        inputs.property("testApp", testApp)
         outputs.file(output)
         workingDir(backend)
         environment("CGO_ENABLED", "1")
@@ -78,9 +90,10 @@ val goTasks = listOf(
             environment("CC", bin.file("$triple-linux-android30-clang").asFile.absolutePath)
             output.parentFile.mkdirs()
         }
+        val listen = if (testApp) " -X main.listen=127.0.0.1:0" else ""
         commandLine(
             "go", "build", "-buildmode=c-shared", "-mod=readonly", "-trimpath",
-            "-buildvcs=false", "-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384",
+            "-buildvcs=false", "-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384$listen",
             "-o", output, "./mobile",
         )
     }

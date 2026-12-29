@@ -84,6 +84,7 @@ object Backend {
     }
 
     private fun roots(manager: StorageManager): JSONArray {
+        if (BuildConfig.STORAGE_ROOT.isNotEmpty()) return JSONArray().put(BuildConfig.STORAGE_ROOT)
         val mounted = listOf(Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY)
         val roots = linkedSetOf(Environment.getExternalStorageDirectory().path)
         manager.storageVolumes.filter { it.state in mounted }.mapNotNullTo(roots) { it.directory?.path }
