@@ -67,6 +67,10 @@ func (d *disk) flush() error {
 		return files.Wrap(d.name, err)
 	}
 	err := unix.Syncfs(fd)
+	if err == unix.ENOENT || err == unix.ESTALE {
+		// FUSE and NFS report this for a file that was deleted before its last change reached the disk.
+		err = nil
+	}
 	if uint32(fs.Type) == unix.FUSE_SUPER_MAGIC {
 		// Android shared storage can buffer writes on a separate backing disk.
 		unix.Sync()
@@ -76,7 +80,6 @@ func (d *disk) flush() error {
 		return files.ErrDiskChanged
 	}
 	defer dir.Close()
-	// Shared storage on Android can give the same folder another number after each lookup.
 	numbered := stableInodes(uint32(fs.Type))
 	if e := unix.Fstat(int(dir.Fd()), &after); e != nil || before.Dev != after.Dev || numbered && before.Ino != after.Ino {
 		return files.ErrDiskChanged
