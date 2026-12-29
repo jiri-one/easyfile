@@ -201,7 +201,7 @@ func TestDeviceClockMovesBack(t *testing.T) {
 	}
 }
 
-func TestResetEndsGrantsAfterSaving(t *testing.T) {
+func TestResetEndsGrantsEvenWhenSavingFails(t *testing.T) {
 	dir := t.TempDir()
 	id := load(t, dir)
 	machine := otherKey(t)
@@ -224,21 +224,73 @@ func TestResetEndsGrantsAfterSaving(t *testing.T) {
 	code := id.Begin(nil).Code
 	before, secret, path := id.Key(), id.state.Secret, id.path
 	id.path = dir
-	if err := id.Reset(); err == nil || id.Key() != before || device.Context.Err() != nil || grant.Context.Err() != nil {
-		t.Fatal("failed reset affected access", err)
+	if err := id.Reset(); err == nil || id.Key() != before || len(id.Devices()) != 0 {
+		t.Fatal("failed reset changed the key or kept devices", err)
+	}
+	if device.Context.Err() == nil || grant.Context.Err() == nil {
+		t.Fatal("failed reset left sessions active")
+	}
+	if _, _, err := id.Accept(Join{Name: "pc", Machine: machine, Code: code}); err == nil {
+		t.Fatal("old pairing code accepted")
 	}
 	id.path = path
 	if err := id.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if device.Context.Err() == nil || grant.Context.Err() == nil {
-		t.Fatal("reset left sessions active")
-	}
-	if _, _, err := id.Accept(Join{Name: "pc", Machine: machine, Code: code}); err == nil {
-		t.Fatal("old pairing code accepted")
-	}
 	after := load(t, dir)
 	if bytes.Equal(secret, after.state.Secret) || after.Key() == before || len(after.state.Tickets) != 0 {
 		t.Fatal("reset did not persist")
+	}
+}
+
+func TestRevocationSurvivesFailedSaveAndRetry(t *testing.T) {
+	for _, forget := range []bool{false, true} {
+		dir := t.TempDir()
+		id := load(t, dir)
+		token, d, err := id.Accept(Join{Name: "pc", Machine: otherKey(t), Code: id.Begin(nil).Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ticket, err := id.Issue(d.ID, api.TicketRequest{Paths: []string{"/shared"}, Rights: api.Read})
+		if err != nil {
+			t.Fatal(err)
+		}
+		device, err := id.Authorize(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant, err := id.Authorize(ticket.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		remove := func() error {
+			if forget {
+				return id.Forget(d.ID)
+			}
+			return id.Revoke(d.ID, ticket.ID)
+		}
+		path := id.path
+		id.path = dir
+		if err := remove(); err == nil {
+			t.Fatal("missing save error")
+		}
+		if grant.Context.Err() == nil || (device.Context.Err() != nil) != forget {
+			t.Fatal("wrong session after revocation", forget)
+		}
+		check := func(id *Identity) {
+			t.Helper()
+			if _, err := id.Authorize(ticket.Token); err == nil {
+				t.Fatal("ticket accepted")
+			}
+			if _, err := id.Authorize(token); (err != nil) != forget {
+				t.Fatal("device state", forget, err)
+			}
+		}
+		check(id)
+		id.path = path
+		if err := remove(); err != nil {
+			t.Fatal(err)
+		}
+		check(load(t, dir))
 	}
 }

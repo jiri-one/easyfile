@@ -71,28 +71,35 @@ func (id *Identity) Devices() []api.Device {
 	return append([]api.Device{}, id.state.Devices...)
 }
 
-func (id *Identity) Forget(device string) error {
-	id.mu.Lock()
-	defer id.mu.Unlock()
-	next := id.state
-	next.Devices = slices.DeleteFunc(slices.Clone(next.Devices), func(d api.Device) bool {
-		return d.ID == device
-	})
-	if len(next.Devices) == len(id.state.Devices) {
-		return &files.Error{Code: files.NotFound}
-	}
-	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
-		return g.Subject == device
-	})
-	if err := id.save(next); err != nil {
-		return err
-	}
+func (id *Identity) stopDevice(device string) {
 	for k := range id.sessions {
 		if k.device == device {
 			id.stop(k)
 		}
 	}
-	return nil
+}
+
+// A failed save must leave access revoked and allow another DELETE to retry it.
+func (id *Identity) saveRevocation(removed bool) error {
+	if !removed && !id.dirty {
+		return &files.Error{Code: files.NotFound}
+	}
+	id.dirty = true
+	return id.save(id.state)
+}
+
+func (id *Identity) Forget(device string) error {
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	before := len(id.state.Devices)
+	id.state.Devices = slices.DeleteFunc(id.state.Devices, func(d api.Device) bool {
+		return d.ID == device
+	})
+	id.state.Tickets = slices.DeleteFunc(id.state.Tickets, func(g grant) bool {
+		return g.Subject == device
+	})
+	id.stopDevice(device)
+	return id.saveRevocation(len(id.state.Devices) < before)
 }
 
 func (id *Identity) sign(device string, a claims) (string, error) {
@@ -146,18 +153,12 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 func (id *Identity) Revoke(device, tid string) error {
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	next := id.state
-	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
+	before := len(id.state.Tickets)
+	id.state.Tickets = slices.DeleteFunc(id.state.Tickets, func(g grant) bool {
 		return g.Subject == device && g.ID == tid
 	})
-	if len(next.Tickets) == len(id.state.Tickets) {
-		return &files.Error{Code: files.NotFound}
-	}
-	if err := id.save(next); err != nil {
-		return err
-	}
 	id.stop(sessionID{device, tid})
-	return nil
+	return id.saveRevocation(len(id.state.Tickets) < before)
 }
 
 func (id *Identity) Authorize(token string) (*Access, error) {

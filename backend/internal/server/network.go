@@ -209,24 +209,20 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/devices":
 		s.net.mu.Lock()
 		defer s.net.mu.Unlock()
-		if err := s.Identity.Reset(); err != nil {
-			writeError(w, err)
-			return
-		}
+		err := s.Identity.Reset()
 		s.net.open.Range(func(conn, _ any) bool {
 			conn.(net.Conn).Close()
 			return true
 		})
 		s.Jobs.End("")
-		w.WriteHeader(http.StatusNoContent)
+		respond(w, nil, err)
 	default:
 		id := r.PathValue("id")
-		if err := s.Identity.Forget(id); err != nil {
-			writeError(w, err)
-			return
+		err := s.Identity.Forget(id)
+		if files.CodeOf(err) != files.NotFound {
+			s.Jobs.End(id)
 		}
-		s.Jobs.End(id)
-		w.WriteHeader(http.StatusNoContent)
+		respond(w, nil, err)
 	}
 }
 

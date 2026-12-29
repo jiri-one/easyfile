@@ -24,6 +24,7 @@ import (
 type Identity struct {
 	mu       sync.Mutex
 	state    state
+	dirty    bool
 	path     string
 	cert     tls.Certificate
 	digest   [32]byte
@@ -67,20 +68,22 @@ func (id *Identity) Reset() error {
 	next := state{Seed: make([]byte, ed25519.SeedSize), Secret: make([]byte, 32)}
 	rand.Read(next.Seed)
 	rand.Read(next.Secret)
-	cert, digest, err := certificate(next.Seed)
-	if err != nil {
-		return err
-	}
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	if err := id.save(next); err != nil {
-		return err
-	}
-	id.cert, id.digest = cert, digest
+	id.state.Devices, id.state.Tickets = nil, nil
+	id.dirty = true
 	id.pairing, id.attempts = api.Pairing{}, 0
 	for k := range id.sessions {
 		id.stop(k)
 	}
+	cert, digest, err := certificate(next.Seed)
+	if err != nil {
+		return err
+	}
+	if err := id.save(next); err != nil {
+		return err
+	}
+	id.cert, id.digest = cert, digest
 	return nil
 }
 
@@ -99,7 +102,7 @@ func (id *Identity) save(next state) error {
 	if err := config.Save(id.path, next); err != nil {
 		return err
 	}
-	id.state = next
+	id.state, id.dirty = next, false
 	return nil
 }
 
