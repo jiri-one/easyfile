@@ -174,7 +174,7 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 	defer root.Close()
 	info, err := detail(root, rel, path.Base(p))
 	if err == nil && info.Entry.Kind == files.Dir {
-		info.Mounted, err = f.disk.Mounted(p)
+		info.Mounted, err = f.disk.MountedIn(ctx, p)
 	}
 	return info, err
 }
@@ -202,7 +202,7 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	if err != nil {
 		return nil, files.Wrap(p, err)
 	}
-	network := f.disk.NetworkMounts(local.Decode(p))
+	network := f.disk.NetworkMounts(ctx, local.Decode(p))
 	out := make([]files.Entry, 0, len(names))
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {

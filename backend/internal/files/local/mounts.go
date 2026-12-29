@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -75,8 +76,27 @@ func Mounts(file string) ([]Mount, error) {
 	return out, scanner.Err()
 }
 
+type mountKey struct{ file string }
+
+// Only the read-only part of a batch may share a mount table.
+func (f *FS) WithMountTable(ctx context.Context) context.Context {
+	read := sync.OnceValues(func() ([]Mount, error) { return Mounts(f.MountInfo) })
+	return context.WithValue(ctx, mountKey{f.MountInfo}, read)
+}
+
+func (f *FS) table(ctx context.Context) ([]Mount, error) {
+	if read, ok := ctx.Value(mountKey{f.MountInfo}).(func() ([]Mount, error)); ok {
+		return read()
+	}
+	return Mounts(f.MountInfo)
+}
+
 func (f *FS) Mounted(path string) (string, error) {
-	mounts, err := Mounts(f.MountInfo)
+	return f.MountedIn(context.Background(), path)
+}
+
+func (f *FS) MountedIn(ctx context.Context, path string) (string, error) {
+	mounts, err := f.table(ctx)
 	if err != nil || len(mounts) == 0 {
 		return "", files.Wrap(path, err)
 	}

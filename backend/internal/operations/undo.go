@@ -103,7 +103,7 @@ func (p *plan) verifyUndo(steps []Step) []Step {
 				paths = append(paths, step.Location.Path)
 			}
 		}
-		found, err := files.Stats(p.ctx, p.dest, paths)
+		found, err := p.stats(p.dest, paths)
 		if err != nil {
 			return nil
 		}

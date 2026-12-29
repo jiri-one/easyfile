@@ -67,7 +67,7 @@ func (p *plan) roots(resolver Resolver) error {
 		}
 		input := make([]files.StatResult, len(roots))
 		for id, group := range groups {
-			found, err := files.Stats(p.ctx, group.place, group.paths)
+			found, err := p.stats(group.place, group.paths)
 			if err != nil {
 				return err
 			}
@@ -128,7 +128,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 	}
 	var output []files.StatResult
 	if len(targets) > 0 {
-		found, err := files.Stats(p.ctx, p.dest, targets)
+		found, err := p.stats(p.dest, targets)
 		if err != nil {
 			return err
 		}

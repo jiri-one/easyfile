@@ -161,7 +161,9 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 				create = append(create, t)
 			}
 		}
-		if _, ok := p.dest.(files.BatchStatter); ok && len(check) > 1 {
+		_, batch := p.dest.(files.BatchStatter)
+		_, disk := p.dest.(*local.FS)
+		if (batch || disk) && len(check) > 1 {
 			for group := range slices.Chunk(check, files.MaxStats) {
 				if err := p.checkFolders(group, cancel); err != nil {
 					return nil, err
@@ -186,7 +188,7 @@ func (p *plan) checkFolders(group []*item, cancel context.CancelCauseFunc) error
 	var found []files.StatResult
 	err := retry(p.control, func() error {
 		var err error
-		found, err = files.Stats(p.ctx, p.dest, paths)
+		found, err = p.stats(p.dest, paths)
 		return err
 	})
 	if err != nil {

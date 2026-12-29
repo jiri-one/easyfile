@@ -14,6 +14,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 type plan struct {
@@ -178,6 +179,30 @@ func (p *plan) parallel(n int, do func(int)) {
 	workers.Wait()
 }
 
+func (p *plan) stats(place files.FS, paths []string) ([]files.StatResult, error) {
+	if disk, ok := place.(*local.FS); ok {
+		return files.Stats(disk.WithMountTable(p.ctx), place, paths)
+	}
+	const size = 128
+	if _, peer := place.(*remote.Client); !peer || len(paths) <= size {
+		return files.Stats(p.ctx, place, paths)
+	}
+	found := make([]files.StatResult, len(paths))
+	errors := make([]error, (len(paths)+size-1)/size)
+	p.parallel(len(errors), func(i int) {
+		start := i * size
+		results, err := files.Stats(p.ctx, place, paths[start:min(len(paths), start+size)])
+		errors[i] = err
+		copy(found[start:], results)
+	})
+	for _, err := range errors {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return found, nil
+}
+
 func (p *walk) scanFolders() error {
 	if len(p.pending) == 0 {
 		return nil
@@ -190,13 +215,17 @@ func (p *walk) scanFolders() error {
 	for len(p.pending) > 0 {
 		group := p.pending[:min(width, len(p.pending))]
 		p.pending = p.pending[len(group):]
+		ctx := p.ctx
+		if disk, ok := group[0].parent.place().(*local.FS); ok {
+			ctx = disk.WithMountTable(ctx)
+		}
 		p.parallel(len(group), func(i int) {
 			f := &group[i]
 			if f.err = p.control.Check(); f.err != nil {
 				return
 			}
 			t := f.parent
-			f.entries, f.err = local.ListTree(p.ctx, t.place(), t.source().Path)
+			f.entries, f.err = local.ListTree(ctx, t.place(), t.source().Path)
 			if f.err == nil && t.entry.Mode == 0 && t.entry.Modified == 0 {
 				if d, err := t.place().Stat(p.ctx, t.source().Path); err == nil && d.Entry.Kind == files.Dir {
 					t.entry.Mode, t.entry.Modified = d.Entry.Mode, d.Entry.Modified
@@ -216,13 +245,14 @@ func (p *walk) scanFolders() error {
 
 func (p *walk) inspectChildren(group []folderScan) error {
 	_, batch := p.dest.(files.BatchStatter)
+	_, disk := p.dest.(*local.FS)
 	var targets []string
 	var tasks []*item
 	flush := func() error {
 		if len(tasks) == 0 {
 			return nil
 		}
-		found, err := files.Stats(p.ctx, p.dest, targets)
+		found, err := p.stats(p.dest, targets)
 		if err != nil {
 			return err
 		}
@@ -255,7 +285,7 @@ func (p *walk) inspectChildren(group []folderScan) error {
 			}
 			child := &nodes[i]
 			child.parent, child.entry = parent, entry
-			if batch && f.tree && child.mayExist() && len(p.options.Names) == 0 {
+			if (batch || disk) && f.tree && child.mayExist() && len(p.options.Names) == 0 {
 				targets = append(targets, child.target())
 				tasks = append(tasks, child)
 				if len(tasks) == files.MaxStats {

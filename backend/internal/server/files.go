@@ -184,7 +184,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, path.Clean(p))
 		positions = append(positions, i)
 	}
-	found, err := files.Stats(r.Context(), place, paths)
+	found, err := files.Stats(s.Local.WithMountTable(r.Context()), place, paths)
 	if err != nil {
 		writeError(w, err)
 		return
