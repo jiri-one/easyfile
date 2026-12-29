@@ -57,6 +57,7 @@ class FileService : Service() {
         val channel = NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         startForeground(ID, notification(latest))
+        MainActivity.askNotifications()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

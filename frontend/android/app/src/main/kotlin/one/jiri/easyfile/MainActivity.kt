@@ -18,6 +18,14 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private var visible: MainActivity? = null
+
+        fun askNotifications() {
+            visible?.askNotifications()
+        }
+    }
+
     private val programs by lazy { Programs(this) }
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var host: MethodChannel
@@ -37,7 +45,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        visible = this
         FileService.resume(applicationContext)
+    }
+
+    override fun onPause() {
+        visible = null
+        super.onPause()
     }
 
     private fun askNotifications() {
@@ -69,10 +83,7 @@ class MainActivity : FlutterActivity() {
                     startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
                     null
                 }
-                "startBackend" -> {
-                    askNotifications()
-                    worker.execute { perform { Backend.ensure(applicationContext) } }
-                }
+                "startBackend" -> worker.execute { perform { Backend.ensure(applicationContext) } }
                 "programs" -> worker.execute { perform { programs.list(call.arguments as String?) } }
                 "setDefault" -> perform {
                     programs.remember(call.argument<String>("mime")!!, call.argument<String>("id")!!)
