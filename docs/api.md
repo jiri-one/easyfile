@@ -288,20 +288,20 @@ Pairing works one way: the PC may then use the NAS, the NAS may not use the PC.
 }
 ```
 
-Only `path` is required; what is missing or zero does not limit the search.
+Only `path` is required. By default the search includes subfolders and skips hidden entries. Missing or zero size and time limits are open. Both bounds are inclusive.
 
 - `name.pattern`: patterns with `*` and `?`, separated by spaces; a pattern with a space stands in quotes. A word without `*` and `?` is a part of the name. Patterns after `|` leave out files, and folders with everything in them.
 - `text.pattern`: a text on one line of the file. Binary files are skipped. `words` finds only whole words.
-- `regexp`: the pattern is one regular expression in the [RE2 syntax](https://github.com/google/re2/wiki/Syntax) that may match anywhere in the name or on the line. A wrong one is `invalid`, `message` says why.
+- `regexp`: the pattern is one regular expression in the [RE2 syntax](https://github.com/google/re2/wiki/Syntax) that may match anywhere in the name or on the line. An invalid expression returns `invalid` before the stream begins. The error message starts with `name: ` or `text: ` to identify the field.
 - Without `matchCase` neither case nor accents matter; in a regular expression only case does not.
 - `kind`: `file` or `dir`.
 - `size` applies to files only.
 
-Links are found but never followed. A folder that cannot be read does not stop the search.
+Links are found but never followed. An unreadable starting folder returns an HTTP error. An unreadable subfolder is counted and skipped.
 
 ```json
 {"path": "/srv/notes/plan.md", "entry": {…}, "line": 12, "offset": 841, "text": "TODO: order the seeds"}
 {"done": {"files": 48210, "unreadable": 2}}
 ```
 
-`line`, `offset` (in bytes) and `text` belong to the first match in the file and come only when the search asks for a text. The last line says how many files were looked at and how many files and folders could not be read.
+For a text search each result includes the first match’s one-based `line`, zero-based byte `offset` in the original file and up to 200 characters of the line in `text`. The last line says how many files were looked at and how many files and folders could not be read.
