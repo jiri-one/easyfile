@@ -46,6 +46,14 @@ Future<void> exercise() async {
     await File('$root/pid').readAsString() != pid,
     'Stale backend still running',
   );
+  await File('$root/installed').create();
+  await File('$root/upgrade').delete();
+  Process.killPid(int.parse((await File('$root/pid').readAsString()).trim()));
+  while (await FileSystemEntity.type(socket) != FileSystemEntityType.notFound) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  await host.startBackend();
+  check(await File('$root/started').exists(), 'Installed unit was skipped');
   final next = await Process.run(Platform.resolvedExecutable, ['$root/third']);
   check(next.exitCode == 0, 'Secondary launch failed');
   check(

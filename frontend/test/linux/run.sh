@@ -25,7 +25,20 @@ cat >"$dir/record" <<'SH'
 #!/bin/sh
 printf '%s\n' "$@" > "$HOME/opened"
 SH
-chmod +x "$dir/launcher" "$dir/record"
+cat >"$dir/systemctl" <<'SH'
+#!/bin/sh
+test -f "$HOME/installed" || exit 1
+case "$2" in
+  show) printf 'LoadState=loaded\nTransient=no\n' ;;
+  start)
+    touch "$HOME/started"
+    "$HOME/launcher" serve --idle-exit >/dev/null 2>&1 &
+    ;;
+  *) exit 2 ;;
+esac
+SH
+chmod +x "$dir/launcher" "$dir/record" "$dir/systemctl"
+export PATH="$dir:$PATH"
 cat >"$dir/data/applications/record.desktop" <<EOF
 [Desktop Entry]
 Type=Application

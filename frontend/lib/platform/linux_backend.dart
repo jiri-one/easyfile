@@ -15,7 +15,7 @@ class LinuxBackend {
     final path = _env['XDG_RUNTIME_DIR'];
     return path != null && path.startsWith('/')
         ? path
-        : '${_env['HOME']}/.local/run';
+        : '${_env['HOME']}/.cache';
   }
 
   Future<String>? _starting;
@@ -47,9 +47,46 @@ class LinuxBackend {
         throw ProcessException(_executable, ['version'], result.stderr);
       }
       if ((result.stdout as String).trim() == version) return _socket;
-      await _stopOldBackend();
     }
+    if (await _installed()) {
+      final args = ['--user', version == null ? 'start' : 'restart', _unit];
+      final result = await Process.run('systemctl', args);
+      if (result.exitCode != 0) {
+        throw ProcessException('systemctl', args, result.stderr);
+      }
+    } else {
+      if (version != null) await _stopOldBackend();
+      await _launch();
+    }
+    final timer = Stopwatch()..start();
+    while (await _runningVersion() == null) {
+      if (timer.elapsed > const Duration(seconds: 8)) {
+        throw TimeoutException('Backend did not start: $_executable');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    return _socket;
+  }
 
+  static const _unit = 'easyfile-backend.service';
+
+  Future<bool> _installed() async {
+    try {
+      final result = await Process.run('systemctl', [
+        '--user',
+        'show',
+        _unit,
+        '--property=LoadState,Transient',
+      ]);
+      final status = result.stdout as String;
+      return status.contains('LoadState=loaded') &&
+          status.contains('Transient=no');
+    } on ProcessException {
+      return false;
+    }
+  }
+
+  Future<void> _launch() async {
     const serve = ['serve', '--idle-exit'];
     var started = false;
     try {
@@ -81,14 +118,6 @@ class LinuxBackend {
         mode: ProcessStartMode.detached,
       );
     }
-    final timer = Stopwatch()..start();
-    while (await _runningVersion() == null) {
-      if (timer.elapsed > const Duration(seconds: 8)) {
-        throw TimeoutException('Backend did not start: $_executable');
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    return _socket;
   }
 
   Future<void> _stopOldBackend() async {
