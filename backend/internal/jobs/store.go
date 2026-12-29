@@ -14,6 +14,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
@@ -62,6 +63,7 @@ func (m *Manager) SetDevices(devices func() []api.Device) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.devices = devices
+	m.dropHistory(func(u undoEntry) bool { return !m.known(u.Owner) })
 	for _, t := range m.jobs {
 		if !m.known(t.Owner) {
 			m.end(t)
@@ -82,6 +84,7 @@ func (m *Manager) end(t *task) {
 func (m *Manager) End(owner string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.dropHistory(func(u undoEntry) bool { return u.Owner != "" && (owner == "" || owner == u.Owner) })
 	for _, t := range m.jobs {
 		if t.Owner != "" && (owner == "" || owner == t.Owner) {
 			m.end(t)
@@ -167,39 +170,96 @@ func (m *Manager) prune() {
 	}
 }
 
+type undoEntry struct {
+	operations.Undo
+	Owner string `json:",omitempty"`
+	JobID string `json:",omitempty"`
+}
+
 func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }
 
 func (m *Manager) Remember(undo operations.Undo) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.remember(undo)
+	m.remember(undoEntry{Undo: undo})
 }
 
-func (m *Manager) remember(undo operations.Undo) {
-	m.undo = append(m.undo, undo)
-	if len(m.undo) > 20 {
-		m.undo = m.undo[1:]
+func (m *Manager) saveHistory() error {
+	return config.Save(m.undoPath(), m.undo)
+}
+
+func (m *Manager) dropHistory(drop func(undoEntry) bool) {
+	before := len(m.undo)
+	m.undo = slices.DeleteFunc(m.undo, drop)
+	if len(m.undo) != before && m.saveHistory() != nil {
+		slog.Warn("Could not remove revoked undo history")
 	}
-	config.Save(m.undoPath(), m.undo)
+}
+
+func (m *Manager) remember(u undoEntry) {
+	m.undo = append(m.undo, u)
+	count := 0
+	for i := len(m.undo) - 1; i >= 0; i-- {
+		if m.undo[i].Owner == u.Owner {
+			count++
+			if count > 20 {
+				m.undo = slices.Delete(m.undo, i, i+1)
+				break
+			}
+		}
+	}
+	if err := m.saveHistory(); err != nil {
+		slog.Warn("Could not save undo history")
+	}
+}
+
+func (m *Manager) lastUndo(owner, id string) int {
+	for i := len(m.undo) - 1; i >= 0; i-- {
+		u := m.undo[i]
+		if u.Owner == owner && (id == "" || u.JobID == id) {
+			return i
+		}
+	}
+	return -1
 }
 
 func (m *Manager) Undoable() *api.Undo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.undo) == 0 {
+	i := m.lastUndo("", "")
+	if i < 0 {
 		return nil
 	}
-	last := m.undo[len(m.undo)-1]
+	last := m.undo[i]
 	return &api.Undo{Kind: last.Kind, Count: len(last.Steps)}
 }
 
 func (m *Manager) Undo() (api.Job, error) {
+	return m.UndoJob("", "", "")
+}
+
+func (m *Manager) UndoJob(owner, id, request string) (api.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.undo) == 0 {
+	if (owner == "") != (id == "") || !m.known(owner) {
+		return api.Job{}, &files.Error{Code: files.Unauthorized}
+	}
+	if request != "" {
+		request = id + "/" + request
+		for _, t := range m.jobs {
+			if t.Owner == owner && t.Undo != nil && t.Request == request {
+				return t.snapshot(), nil
+			}
+		}
+	}
+	i := m.lastUndo(owner, id)
+	if i < 0 {
+		if id != "" && m.find(owner, id) != nil {
+			return api.Job{}, &files.Error{Code: files.Unsupported}
+		}
 		return api.Job{}, notFound
 	}
-	last := m.undo[len(m.undo)-1]
+	last := m.undo[i]
 	spec := api.JobSpec{Kind: api.Move}
 	if last.Kind == "copy" {
 		spec.Kind = api.Trash
@@ -210,10 +270,10 @@ func (m *Manager) Undo() (api.Job, error) {
 	for _, step := range last.Steps {
 		spec.Sources = append(spec.Sources, step.Location)
 	}
-	job, err := m.start(record{Spec: spec, Undo: &last})
+	job, err := m.start(record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo})
 	if err != nil {
 		return api.Job{}, err
 	}
-	m.undo = m.undo[:len(m.undo)-1]
-	return job, config.Save(m.undoPath(), m.undo)
+	m.undo = slices.Delete(m.undo, i, i+1)
+	return job, m.saveHistory()
 }

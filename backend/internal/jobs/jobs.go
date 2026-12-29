@@ -21,7 +21,7 @@ type Manager struct {
 	mu       sync.Mutex
 	dir      string
 	jobs     map[string]*task
-	undo     []operations.Undo
+	undo     []undoEntry
 	devices  func() []api.Device
 	resolver operations.Resolver
 	publish  func(owner string, event api.Event)
@@ -97,7 +97,7 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	}
 	if request != "" {
 		for _, t := range m.jobs {
-			if t.Owner == owner && t.Request == request {
+			if t.Owner == owner && t.Request == request && t.Undo == nil {
 				return t.snapshot(), nil
 			}
 		}
@@ -178,8 +178,10 @@ func (t *task) run(input record) {
 	default:
 		t.Job.State = api.Done
 		t.Approved = nil
-		if t.Owner == "" && len(undo.Steps) > 0 {
-			m.remember(undo)
+		// After a ticket expires only a pulled copy can be undone entirely here.
+		pull := input.Spec.Kind == api.Copy && input.Spec.Dest != nil && input.Spec.Dest.FS != api.PeerFS
+		if len(undo.Steps) > 0 && (input.Spec.Peer == nil || pull) {
+			m.remember(undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID})
 		}
 	}
 	t.finish()

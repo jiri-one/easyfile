@@ -85,6 +85,11 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 		writeError(w, invalid)
 		return
 	}
+	if action == "undo" {
+		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"))
+		respondJob(w, r, job, err)
+		return
+	}
 	if action == "retry" && Machine(r.Context()) != "" && r.ContentLength > 0 {
 		var spec api.JobSpec
 		if !decode(w, r, &spec) {
