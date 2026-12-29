@@ -41,6 +41,7 @@ const readSize = 128 << 10
 type textReader struct {
 	*bufio.Reader
 	folded []byte
+	long   []byte
 }
 
 var readers = sync.Pool{
@@ -52,43 +53,42 @@ func (p *textPattern) find(ctx context.Context, file io.Reader) (*api.Match, err
 	in.Reset(file)
 	defer func() {
 		in.Reset(nil)
+		in.long = nil
 		if cap(in.folded) > readSize {
 			in.folded = nil
 		}
 		readers.Put(in)
 	}()
-	head, _ := in.Peek(8192)
+	head, err := in.Peek(8192)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
 	if bytes.IndexByte(head, 0) >= 0 {
 		return nil, nil
 	}
+	if err == nil {
+		head = completeRunes(head)
+	}
+	windows := !utf8.Valid(head)
 	var offset int64
-	var long []byte
-	windows := false
 	for line := int64(1); ctx.Err() == nil; line++ {
-		part, err := in.ReadSlice('\n')
-		if len(part) == 0 && len(long) == 0 && err == io.EOF {
-			return nil, nil
-		}
-		for err == bufio.ErrBufferFull && ctx.Err() == nil {
-			long = append(long, part...)
-			part, err = in.ReadSlice('\n')
-		}
+		part, err := in.line(ctx)
 		if err != nil && err != io.EOF {
 			return nil, err
 		}
-		if len(long) != 0 {
-			part = append(long, part...)
-			long = part[:0]
+		if len(part) == 0 {
+			break
 		}
 		data := bytes.TrimSuffix(bytes.TrimSuffix(part, []byte("\n")), []byte("\r"))
-		if !windows && !utf8.Valid(data) {
+		if !windows && offset+int64(len(data)) > int64(len(head)) && !utf8.Valid(data) {
 			windows = true
 		}
 		if windows {
-			data, err = charmap.Windows1250.NewDecoder().Bytes(data)
-			if err != nil {
-				return nil, err
+			decoded, decodeErr := charmap.Windows1250.NewDecoder().Bytes(data)
+			if decodeErr != nil {
+				return nil, decodeErr
 			}
+			data = decoded
 		}
 		if at := p.index(ctx, in, data); at >= 0 {
 			text := snippet(data, at)
@@ -103,6 +103,35 @@ func (p *textPattern) find(ctx context.Context, file io.Reader) (*api.Match, err
 		}
 	}
 	return nil, ctx.Err()
+}
+
+// The sample can end in the middle of a UTF-8 character.
+func completeRunes(head []byte) []byte {
+	last := len(head) - 1
+	for last > 0 && !utf8.RuneStart(head[last]) {
+		last--
+	}
+	if !utf8.FullRune(head[last:]) {
+		return head[:last]
+	}
+	return head
+}
+
+func (in *textReader) line(ctx context.Context) ([]byte, error) {
+	part, err := in.ReadSlice('\n')
+	if err != bufio.ErrBufferFull {
+		return part, err
+	}
+	in.long = in.long[:0]
+	for err == bufio.ErrBufferFull {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		in.long = append(in.long, part...)
+		part, err = in.ReadSlice('\n')
+	}
+	in.long = append(in.long, part...)
+	return in.long, err
 }
 
 func (p *textPattern) index(ctx context.Context, in *textReader, line []byte) int {
@@ -127,7 +156,7 @@ func (p *textPattern) index(ctx context.Context, in *textReader, line []byte) in
 		in.folded = foldLine(ctx, in.folded[:0], line)
 		data = in.folded
 	}
-	for start := 0; start <= len(data); {
+	for start := 0; start <= len(data) && ctx.Err() == nil; {
 		i := bytes.Index(data[start:], p.literal)
 		if i < 0 {
 			break
@@ -135,7 +164,7 @@ func (p *textPattern) index(ctx context.Context, in *textReader, line []byte) in
 		i += start
 		if !p.words || wholeWord(data, i, i+len(p.literal)) {
 			if p.fold {
-				return originalOffset(line, i)
+				return originalOffset(ctx, line, i)
 			}
 			return i
 		}

@@ -112,3 +112,24 @@ func TestLongLineAcrossReads(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodingFromFileHeader(t *testing.T) {
+	// The first two Windows-1250 bytes alone also form a valid UTF-8 character.
+	p, err := parseText(api.TextMatch{Pattern: "Ă©", MatchCase: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit, err := p.find(t.Context(), strings.NewReader("\xc3\xa9\n\xf8"))
+	if err != nil || hit == nil || hit.Text != "Ă©" || hit.Offset != 0 {
+		t.Fatalf("%+v, %v", hit, err)
+	}
+	line := strings.Repeat("x", 8191) + "řeka"
+	p, err = parseText(api.TextMatch{Pattern: "řeka", MatchCase: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit, err = p.find(t.Context(), strings.NewReader(line))
+	if err != nil || hit == nil || hit.Offset != 8191 {
+		t.Fatalf("%+v, %v", hit, err)
+	}
+}

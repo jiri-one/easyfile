@@ -6,11 +6,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
-	"golang.org/x/text/unicode/norm"
 )
 
 type names struct {
@@ -107,27 +105,6 @@ func anyPattern(patterns []string, name string) bool {
 		}
 	}
 	return false
-}
-
-func fold(s string) string {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return strings.Map(foldRune, s)
-		}
-	}
-	return strings.ToLower(s)
-}
-
-func foldRune(r rune) rune {
-	if r >= utf8.RuneSelf {
-		if unicode.IsMark(r) {
-			return -1
-		}
-		if d := norm.NFD.PropertiesString(string(r)).Decomposition(); len(d) != 0 {
-			r, _ = utf8.DecodeRune(d)
-		}
-	}
-	return unicode.ToLower(r)
 }
 
 func (s *scan) selectName(name string, kind files.Kind) (match, descend bool) {
