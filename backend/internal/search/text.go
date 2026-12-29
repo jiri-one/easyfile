@@ -36,12 +36,19 @@ func parseText(m api.TextMatch) (textPattern, error) {
 	return p, nil
 }
 
-const readSize = 128 << 10
+const (
+	readSize = 128 << 10
+	// A longer line is searched in overlapping pieces, as if each were a line.
+	longLine = 1 << 20
+	overlap  = 8 << 10
+)
 
 type textReader struct {
 	*bufio.Reader
 	folded []byte
 	long   []byte
+	// Where the next piece of a long line starts in long, 0 outside of one.
+	next int
 }
 
 var readers = sync.Pool{
@@ -53,7 +60,7 @@ func (p *textPattern) find(ctx context.Context, file io.Reader) (*api.Match, err
 	in.Reset(file)
 	defer func() {
 		in.Reset(nil)
-		in.long = nil
+		in.long, in.next = nil, 0
 		if cap(in.folded) > readSize {
 			in.folded = nil
 		}
@@ -71,8 +78,9 @@ func (p *textPattern) find(ctx context.Context, file io.Reader) (*api.Match, err
 	}
 	windows := !utf8.Valid(head)
 	var offset int64
-	for line := int64(1); ctx.Err() == nil; line++ {
-		part, err := in.line(ctx)
+	line := int64(1)
+	for ctx.Err() == nil {
+		part, advance, err := in.piece(ctx)
 		if err != nil && err != io.EOF {
 			return nil, err
 		}
@@ -97,9 +105,12 @@ func (p *textPattern) find(ctx context.Context, file io.Reader) (*api.Match, err
 			}
 			return &api.Match{Line: line, Offset: offset + int64(at), Text: text}, nil
 		}
-		offset += int64(len(part))
 		if err == io.EOF {
 			break
+		}
+		offset += int64(advance)
+		if part[len(part)-1] == '\n' {
+			line++
 		}
 	}
 	return nil, ctx.Err()
@@ -117,21 +128,34 @@ func completeRunes(head []byte) []byte {
 	return head
 }
 
-func (in *textReader) line(ctx context.Context) ([]byte, error) {
-	part, err := in.ReadSlice('\n')
-	if err != bufio.ErrBufferFull {
-		return part, err
-	}
-	in.long = in.long[:0]
-	for err == bufio.ErrBufferFull {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		in.long = append(in.long, part...)
+// piece returns the next line or the next piece of a long one, and how far the
+// one after it starts.
+func (in *textReader) piece(ctx context.Context) (part []byte, advance int, err error) {
+	if in.next == 0 {
 		part, err = in.ReadSlice('\n')
+		if err != bufio.ErrBufferFull {
+			return part, len(part), err
+		}
+		in.long = append(in.long[:0], part...)
+	} else {
+		in.long = append(in.long[:0], in.long[in.next:]...)
+		in.next = 0
 	}
-	in.long = append(in.long, part...)
-	return in.long, err
+	for len(in.long) < longLine {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		part, err = in.ReadSlice('\n')
+		in.long = append(in.long, part...)
+		if err != bufio.ErrBufferFull {
+			return in.long, len(in.long), err
+		}
+	}
+	in.next = len(in.long) - overlap
+	for in.next < len(in.long) && !utf8.RuneStart(in.long[in.next]) {
+		in.next++
+	}
+	return completeRunes(in.long), in.next, nil
 }
 
 func (p *textPattern) index(ctx context.Context, in *textReader, line []byte) int {

@@ -2,7 +2,9 @@ package search
 
 import (
 	"bytes"
+	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -109,6 +111,58 @@ func TestLongLineAcrossReads(t *testing.T) {
 		if err != nil || hit == nil || hit.Offset != int64(len(prefix)) || hit.Line != 1 ||
 			!strings.Contains(hit.Text, "needle") || utf8.RuneCountInString(hit.Text) > 200 {
 			t.Fatalf("%+v: %+v, %v", text, hit, err)
+		}
+	}
+}
+
+func TestPiecesOfALongLine(t *testing.T) {
+	for char, positions := range map[string][]int{
+		"x": {longLine - 4, longLine - overlap - 4, 2*longLine + 10}, "ř": {longLine - 4},
+	} {
+		for _, before := range positions {
+			filler := strings.Repeat(char, before/len(char))
+			for _, test := range []struct {
+				content string
+				at      int
+				line    int64
+			}{
+				{filler + "needle" + filler, len(filler), 1},
+				{filler + "\n" + filler + "\nthe needle", 2*len(filler) + 6, 3},
+			} {
+				p, err := parseText(api.TextMatch{Pattern: "needle"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				hit, err := p.find(t.Context(), strings.NewReader(test.content))
+				if err != nil || hit == nil || hit.Offset != int64(test.at) || hit.Line != test.line {
+					t.Fatalf("%s %d: %+v, %v", char, before, hit, err)
+				}
+			}
+		}
+	}
+}
+
+type endless struct{}
+
+func (endless) Read(buf []byte) (int, error) {
+	for i := range buf {
+		buf[i] = 'x'
+	}
+	return len(buf), nil
+}
+
+func TestMemoryOfALongLine(t *testing.T) {
+	for _, text := range []api.TextMatch{{Pattern: "needle"}, {Pattern: "needle", Regexp: true}} {
+		p, err := parseText(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		hit, err := p.find(t.Context(), io.LimitReader(endless{}, 8<<20))
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; hit != nil || err != nil || used > 8<<20 {
+			t.Fatalf("%+v: %+v, %v, %d bytes", text, hit, err, used)
 		}
 	}
 }
