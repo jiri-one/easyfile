@@ -1469,6 +1469,12 @@ abstract class AppLocalizations {
   /// **'Ext'**
   String get panelExt;
 
+  /// No description provided for @panelFileSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'File system'**
+  String get panelFileSystem;
+
   /// No description provided for @panelFolder.
   ///
   /// In en, this message translates to:
@@ -1480,6 +1486,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Command history'**
   String get panelHistory;
+
+  /// No description provided for @panelHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get panelHome;
 
   /// No description provided for @panelKeyAdd.
   ///

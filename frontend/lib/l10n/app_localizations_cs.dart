@@ -720,10 +720,16 @@ class AppLocalizationsCs extends AppLocalizations {
   String get panelExt => 'Příp.';
 
   @override
+  String get panelFileSystem => 'Souborový systém';
+
+  @override
   String get panelFolder => '<SLOŽKA>';
 
   @override
   String get panelHistory => 'Historie příkazů';
+
+  @override
+  String get panelHome => 'Domov';
 
   @override
   String get panelKeyAdd => 'Přidat zkratku';

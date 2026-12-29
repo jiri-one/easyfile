@@ -722,10 +722,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get panelExt => 'Ext';
 
   @override
+  String get panelFileSystem => 'File system';
+
+  @override
   String get panelFolder => '<DIR>';
 
   @override
   String get panelHistory => 'Command history';
+
+  @override
+  String get panelHome => 'Home';
 
   @override
   String get panelKeyAdd => 'Add shortcut';
