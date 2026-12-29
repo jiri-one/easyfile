@@ -90,7 +90,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			continue
 		}
 		if err := x.atParent(task, x.directory); err != nil {
-			control.Problem(source, err)
+			x.problem(task, err, true)
 			task.skip = true
 		}
 		control.Advance(task.target(), 1, 0)
@@ -104,7 +104,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			continue
 		}
 		if err := x.atParent(task, x.setDirectory); err != nil {
-			control.Problem(source, err)
+			x.problem(task, err, false)
 		}
 	}
 	return x.flush()
@@ -114,17 +114,26 @@ func archivePath(name string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(name, "./"), "/")
 }
 
+func (x *extraction) selected(name string) bool {
+	for _, failed := range x.options.Retry {
+		if name == failed.Member || failed.Tree && strings.HasPrefix(name, failed.Member+"/") {
+			return true
+		}
+	}
+	return len(x.options.Retry) == 0
+}
+
 func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error {
 	name = archivePath(name)
-	if name == "." && entry.Kind == files.Dir {
+	if !x.selected(name) || name == "." && entry.Kind == files.Dir {
 		return nil
 	}
 	if !fs.ValidPath(name) || name == "." || entry.Size < 0 || !local.ValidPath("/"+name) {
-		x.control.Problem(x.source, invalid(name))
+		x.control.Problem(Failure{Location: x.source, Member: name}, invalid(name))
 		return nil
 	}
 	if entry.Kind == files.Other {
-		x.control.Problem(x.source, unsupported(name))
+		x.control.Problem(Failure{Location: x.source, Member: name}, unsupported(name))
 		return nil
 	}
 	var parent *item
@@ -137,7 +146,7 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		last := i == len(parts)-1
 		if old, ok := x.index[key]; ok {
 			if old.entry.Kind != files.Dir || last && entry.Kind != files.Dir {
-				x.control.Problem(x.source, invalid(name))
+				x.control.Problem(Failure{Location: x.source, Member: name}, invalid(name))
 				return nil
 			}
 			if last {
@@ -243,7 +252,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		if files.CodeOf(err) == files.NoSpace || x.ctx.Err() != nil {
 			return err
 		}
-		x.control.Problem(x.source, files.Wrap(task.target(), err))
+		x.problem(task, files.Wrap(task.target(), err), false)
 	} else {
 		task.complete = true
 		x.control.Advance(task.target(), 1, 0)

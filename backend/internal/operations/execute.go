@@ -48,7 +48,7 @@ func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue 
 						return
 					}
 					if p.ctx.Err() == nil {
-						p.control.Problem(task.source(), err)
+						p.problem(task, err, false)
 					}
 				}
 			}
@@ -96,7 +96,7 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 		current := p.items[i]
 		if !current.skip {
 			if err := p.checkTree(current); err != nil {
-				p.control.Problem(current.source(), err)
+				p.problem(current, err, true)
 				current.skip = true
 			}
 		}
@@ -127,7 +127,7 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 				cancel(err)
 				return
 			}
-			p.control.Problem(current.source(), err)
+			p.problem(current, err, true)
 			current.skip = true
 			continue
 		}
@@ -175,6 +175,9 @@ func (p *plan) rename(task *item) (bool, error) {
 func (p *plan) file(task *item) error {
 	if err := p.apply(task); err != nil {
 		return err
+	}
+	if p.spec.Kind == api.Delete {
+		task.sourceID = nil
 	}
 	var removed int64
 	if p.dest == nil {
@@ -232,7 +235,7 @@ func (p *plan) unchanged(task *item) error {
 	if !sameEntry(info.Entry, task.entry) || task.sourceID != nil && info.Identity() != *task.sourceID {
 		return changed(task.source().Path)
 	}
-	if p.spec.Kind == api.Move && task.sourceID == nil {
+	if (p.spec.Kind == api.Move || p.spec.Kind == api.Delete) && task.sourceID == nil {
 		id := info.Identity()
 		task.sourceID = &id
 	}
@@ -255,7 +258,7 @@ func (p *plan) finishDirectories() {
 			err := retry(p.control, func() error { return p.finishDir(task) })
 			if err != nil {
 				task.incomplete = true
-				p.control.Problem(task.source(), err)
+				p.problem(task, err, false)
 			}
 			task.complete = !task.incomplete
 			p.control.Advance(task.entry.Name, 1, 0)
@@ -277,7 +280,7 @@ func (p *plan) originals(pending chan<- *item) {
 		}
 		if !task.skip {
 			if err := p.checkTree(task); err != nil {
-				p.control.Problem(task.source(), err)
+				p.problem(task, err, false)
 				task.skip = true
 				task.complete = false
 			}
@@ -323,7 +326,7 @@ func (p *plan) removeDirectories() {
 		if task.entry.Kind == files.Dir && task.complete && !task.incomplete {
 			err := retry(p.control, func() error { return p.remove(task) })
 			if err != nil {
-				p.control.Problem(task.source(), err)
+				p.problem(task, err, false)
 				task.complete = false
 			}
 		}

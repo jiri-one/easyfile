@@ -36,8 +36,8 @@ type record struct {
 	Owner    string
 	Answer   api.Answer
 	Original map[string]api.Resolution `json:",omitempty"`
-	Failed   []api.Location
-	Retry    []api.Location
+	Failed   []operations.Failure
+	Retry    []operations.Failure
 	Undo     *operations.Undo
 }
 
@@ -273,6 +273,7 @@ func (t *task) retry(next record) error {
 	next.Job.ErrorCount = 0
 	next.Retry, next.Failed = next.Failed, nil
 	next.Original = nil
+	next.Answer = api.Answer{}
 	if err := t.persist(next); err != nil {
 		return err
 	}

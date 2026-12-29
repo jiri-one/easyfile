@@ -75,7 +75,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 			if step.DirectoryMode != nil {
 				return err
 			}
-			control.Problem(step.Location, err)
+			control.Problem(Failure{Location: step.Location}, err)
 		} else {
 			control.Advance(step.Location.Path, 1, 0)
 		}

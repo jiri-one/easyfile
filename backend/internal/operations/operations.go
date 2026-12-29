@@ -21,7 +21,7 @@ type Control interface {
 	Plan(int64, int64, []api.Conflict) (api.Answer, error)
 	Grow(count, bytes int64)
 	Advance(name string, count, bytes int64)
-	Problem(api.Location, error)
+	Problem(Failure, error)
 	Wait(error, time.Duration) error
 }
 
@@ -29,7 +29,25 @@ type Options struct {
 	JobID    string
 	Original map[string]api.Resolution
 	Resume   bool
-	Retry    []api.Location
+	Retry    []Failure
+}
+
+type Failure struct {
+	api.Location
+	Tree     bool   `json:",omitempty"`
+	Member   string `json:",omitempty"`
+	Identity string `json:",omitempty"`
+}
+
+func (p *plan) problem(task *item, err error, tree bool) {
+	failed := Failure{Location: task.source(), Tree: tree}
+	if p.spec.Kind == api.Unpack {
+		failed.Member = task.relative()
+	}
+	if task.sourceID != nil {
+		failed.Identity = *task.sourceID
+	}
+	p.control.Problem(failed, err)
 }
 
 type Undo struct {

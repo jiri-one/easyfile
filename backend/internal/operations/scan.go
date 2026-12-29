@@ -54,7 +54,7 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		if spec.Name != "" {
 			name = spec.Name
 		}
-		if !p.wanted(src) {
+		if wanted, _ := p.selection(src); !wanted {
 			continue
 		}
 		place, err := resolver.Resolve(ctx, src)
@@ -72,11 +72,11 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 			if options.Resume && spec.Kind == api.Move && files.CodeOf(err) == files.NotFound {
 				continue
 			}
-			control.Problem(src, err)
+			control.Problem(Failure{Location: src, Tree: true}, err)
 			continue
 		}
 		if info.Mounted != "" && (spec.Kind == api.Delete || spec.Kind == api.Move || spec.Kind == api.Trash) {
-			control.Problem(src, &files.Error{Code: files.Mounted, Path: info.Mounted})
+			control.Problem(Failure{Location: src, Tree: true}, &files.Error{Code: files.Mounted, Path: info.Mounted})
 			continue
 		}
 		if spec.Dest != nil && sameFS(src, *spec.Dest) {
@@ -124,29 +124,49 @@ func safeDestination(place files.FS, src, dst string, kind files.Kind) error {
 	return nil
 }
 
-func (p *plan) wanted(loc api.Location) bool {
+// A failed rmdir permits retrying rmdir alone. Only an unread tree may select new descendants.
+func (p *plan) selection(loc api.Location) (wanted, read bool) {
 	if len(p.options.Retry) == 0 {
-		return true
+		return true, true
 	}
 	for _, failed := range p.options.Retry {
-		if !sameFS(loc, failed) {
+		if !sameFS(loc, failed.Location) {
 			continue
 		}
-		if loc.Path == failed.Path || strings.HasPrefix(loc.Path, failed.Path+"/") ||
-			strings.HasPrefix(failed.Path, loc.Path+"/") {
-			return true
+		if strings.HasPrefix(failed.Path, loc.Path+"/") ||
+			failed.Tree && strings.HasPrefix(loc.Path, failed.Path+"/") {
+			return true, true
+		}
+		if failed.Path == loc.Path {
+			wanted = true
+			read = read || failed.Tree
 		}
 	}
-	return false
+	return wanted, read
 }
 
 func (p *plan) add(next *item) error {
 	if err := p.control.Check(); err != nil {
 		return err
 	}
+	read := true
+	if len(p.options.Retry) > 0 {
+		src := next.source()
+		var wanted bool
+		wanted, read = p.selection(src)
+		if !wanted {
+			return nil
+		}
+		for _, failed := range p.options.Retry {
+			if failed.Identity != "" && sameFS(src, failed.Location) && failed.Path == src.Path {
+				next.sourceID = &failed.Identity
+				break
+			}
+		}
+	}
 	if next.entry.Kind == files.Other {
 		next.incomplete = true
-		p.control.Problem(next.source(), unsupported(next.source().Path))
+		p.problem(next, unsupported(next.source().Path), false)
 		return nil
 	}
 	if next.entry.Kind == files.Dir && next.parent != nil {
@@ -161,7 +181,7 @@ func (p *plan) add(next *item) error {
 		default:
 			if err != nil {
 				next.incomplete = true
-				p.control.Problem(next.source(), err)
+				p.problem(next, err, next.entry.Kind == files.Dir)
 				return nil
 			}
 			if err := p.conflict(next, info); err != nil {
@@ -172,14 +192,14 @@ func (p *plan) add(next *item) error {
 	var children []files.Entry
 	next.whole = next.entry.Kind == files.Dir && next.location().direct &&
 		next.existing == nil && len(p.options.Retry) == 0
-	if next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
+	if read && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
 		entries, err := local.ListTree(p.ctx, next.place(), next.source().Path)
 		if err != nil {
 			if files.CodeOf(err) == files.Offline {
 				return err
 			}
 			next.incomplete = true
-			p.control.Problem(next.source(), err)
+			p.problem(next, err, next.entry.Kind == files.Dir)
 			return nil
 		}
 		children = entries
@@ -210,14 +230,11 @@ func (p *plan) children(parent *item, entries []files.Entry) error {
 	for i, entry := range entries {
 		if !validName(entry.Name) {
 			parent.incomplete = true
-			p.control.Problem(parent.source(), invalid(entry.Name))
+			p.problem(parent, invalid(entry.Name), false)
 			continue
 		}
 		child := &nodes[i]
 		child.parent, child.entry = parent, entry
-		if len(p.options.Retry) > 0 && !p.wanted(child.source()) {
-			continue
-		}
 		if err := p.add(child); err != nil {
 			return err
 		}
@@ -296,7 +313,7 @@ func (p *plan) decide(answer api.Answer) error {
 				item.setTarget(target)
 				item.existing = nil
 			case item.entry.Kind == files.Dir || old.Kind == files.Dir || old.Kind == files.Other:
-				p.control.Problem(item.source(), invalid(item.target()))
+				p.problem(item, invalid(item.target()), item.entry.Kind == files.Dir)
 				item.skip = true
 			case choice == api.Overwrite:
 				item.replace = true

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"archive/zip"
 	"context"
 	"os"
 	"path/filepath"
@@ -342,4 +343,42 @@ func TestRetryAfterStateDirectoryRecovers(t *testing.T) {
 	wait(t, m, job.ID, api.Done)
 	_, err = os.Stat(out + "/in")
 	check(t, err)
+}
+
+func TestRetryOnlyFailedMember(t *testing.T) {
+	root, out := t.TempDir(), t.TempDir()
+	f, err := os.Create(root + "/docs.zip")
+	check(t, err)
+	z := zip.NewWriter(f)
+	for _, name := range []string{"good", "blocked"} {
+		member, err := z.Create(name)
+		check(t, err)
+		_, err = member.Write([]byte("archived"))
+		check(t, err)
+	}
+	check(t, z.Close())
+	check(t, f.Close())
+	check(t, os.Mkdir(out+"/blocked", 0700))
+	m := manager(t, root)
+	job, err := m.Start("", api.JobSpec{
+		Kind: api.Unpack, Sources: []api.Location{{Path: f.Name()}},
+		Dest: &api.Location{Path: out}, Conflicts: api.Overwrite,
+	})
+	check(t, err)
+	if first := wait(t, m, job.ID, api.Done); first.ErrorCount != 1 {
+		t.Fatal(first)
+	}
+	check(t, os.Remove(out+"/blocked"))
+	check(t, os.WriteFile(out+"/good", []byte("edited"), 0600))
+	check(t, m.Action("", job.ID, "retry", api.Answer{}))
+	if second := wait(t, m, job.ID, api.Done); second.ErrorCount != 0 {
+		t.Fatal(second)
+	}
+	for name, want := range map[string]string{"blocked": "archived", "good": "edited"} {
+		got, err := os.ReadFile(out + "/" + name)
+		check(t, err)
+		if string(got) != want {
+			t.Fatal(name, string(got))
+		}
+	}
 }

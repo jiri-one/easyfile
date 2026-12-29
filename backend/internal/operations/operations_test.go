@@ -31,7 +31,7 @@ func (r *testRun) Plan(int64, int64, []api.Conflict) (api.Answer, error) { retur
 func (r *testRun) Grow(int64, int64)                                     {}
 func (r *testRun) Check() error                                          { return nil }
 func (r *testRun) Advance(string, int64, int64)                          {}
-func (r *testRun) Problem(_ api.Location, err error)                     { r.errors = append(r.errors, err) }
+func (r *testRun) Problem(_ Failure, err error)                          { r.errors = append(r.errors, err) }
 func (r *testRun) Wait(err error, d time.Duration) error                 { return err }
 
 func job(kind api.JobKind, dest string, sources ...string) api.JobSpec {
@@ -217,6 +217,29 @@ func TestNumberingUsesOriginalOrder(t *testing.T) {
 		must(t, err)
 		if string(data) != "second" {
 			t.Fatal(string(data))
+		}
+	}
+}
+
+func TestRetryDirectoryRemovalAndFailedListing(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Delete, api.Move} {
+		dir, out := t.TempDir()+"/tree", ""
+		must(t, os.Mkdir(dir, 0700))
+		must(t, os.WriteFile(dir+"/later", nil, 0600))
+		if kind == api.Move {
+			out = t.TempDir()
+			must(t, os.Mkdir(out+"/tree", 0700))
+		}
+		spec := job(kind, out, dir)
+		for _, read := range []bool{false, true} {
+			control := &testRun{disk: &local.FS{}}
+			opts := Options{Retry: []Failure{{Location: spec.Sources[0], Tree: read}}}
+			_, err := Run(t.Context(), control, spec, control, opts)
+			must(t, err)
+			_, err = os.Stat(dir + "/later")
+			if os.IsNotExist(err) != read || (len(control.errors) > 0) == read {
+				t.Fatal(kind, read, err, control.errors)
+			}
 		}
 	}
 }

@@ -115,10 +115,13 @@ func problem(loc api.Location, err error) api.Error {
 	return item
 }
 
-func (t *task) Problem(loc api.Location, err error) {
+func (t *task) Problem(failed operations.Failure, err error) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
-	t.addError(loc, err)
+	t.addError(failed.Location, err)
+	if failed.Path != "" {
+		t.Failed = append(t.Failed, failed)
+	}
 }
 
 func (t *task) addError(loc api.Location, err error) {
@@ -127,9 +130,6 @@ func (t *task) addError(loc api.Location, err error) {
 		t.Job.Errors = t.Job.Errors[1:]
 	}
 	t.Job.Errors = append(t.Job.Errors, problem(loc, err))
-	if loc.Path != "" {
-		t.Failed = append(t.Failed, loc)
-	}
 }
 
 func (t *task) Wait(err error, delay time.Duration) error {
