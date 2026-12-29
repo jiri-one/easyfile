@@ -3,8 +3,11 @@ package local
 import (
 	"bytes"
 	"context"
+	"os"
 	"testing"
 	"testing/synctest"
+
+	"golang.org/x/sys/unix"
 )
 
 type writeAt func([]byte, int64) (int, error)
@@ -78,4 +81,50 @@ func TestStoppingWaitsForOutstandingWrite(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestSynchronousFileSystems(t *testing.T) {
+	for _, tt := range []struct {
+		magic           uint32
+		parallel, clone bool
+	}{
+		{unix.EXT4_SUPER_MAGIC, true, false},
+		{unix.FUSE_SUPER_MAGIC, true, false},
+		{unix.BTRFS_SUPER_MAGIC, true, true},
+		{unix.XFS_SUPER_MAGIC, true, true},
+		{unix.NFS_SUPER_MAGIC, false, false},
+		{unix.SMB_SUPER_MAGIC, false, false},
+		{unix.SMB2_SUPER_MAGIC, false, false},
+		{unix.CIFS_SUPER_MAGIC, false, false},
+	} {
+		if parallel, clone := synchronous(tt.magic); parallel != tt.parallel || clone != tt.clone {
+			t.Errorf("%x: parallel %t, clone %t", tt.magic, parallel, clone)
+		}
+	}
+}
+
+func TestWholeFileClone(t *testing.T) {
+	dir := t.TempDir()
+	in, err := os.Create(dir + "/source")
+	must(t, err)
+	defer in.Close()
+	_, err = in.WriteString("contents")
+	must(t, err)
+	out, err := os.Create(dir + "/copy")
+	must(t, err)
+	defer out.Close()
+	cloned, err := tryClone(in, out)
+	must(t, err)
+	if !cloned {
+		if err := unix.IoctlFileClone(int(out.Fd()), int(in.Fd())); err == nil {
+			t.Fatal("missed a supported clone")
+		}
+		t.Log("file system refused cloning")
+		return
+	}
+	got, err := os.ReadFile(out.Name())
+	must(t, err)
+	if string(got) != "contents" {
+		t.Fatal(string(got))
+	}
 }

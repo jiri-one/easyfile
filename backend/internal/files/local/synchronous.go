@@ -15,17 +15,38 @@ const (
 	writeWindow = writers * blockSize
 )
 
-func synchronous(out *os.File) bool {
-	var stat unix.Statfs_t
-	if unix.Fstatfs(int(out.Fd()), &stat) != nil || stat.Flags&unix.ST_SYNCHRONOUS == 0 {
-		return false
+func synchronous(magic uint32) (parallel, clone bool) {
+	switch magic {
+	case unix.NFS_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC:
+		return false, false
+	case unix.BTRFS_SUPER_MAGIC, unix.XFS_SUPER_MAGIC:
+		return true, true
 	}
-	switch uint32(stat.Type) {
-	case unix.NFS_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC,
-		unix.BTRFS_SUPER_MAGIC, unix.XFS_SUPER_MAGIC:
-		return false
+	return true, false
+}
+
+var noClone sync.Map
+
+func tryClone(in, out *os.File) (bool, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(out.Fd()), &st); err != nil {
+		return false, err
 	}
-	return true
+	if _, refused := noClone.Load(st.Dev); refused {
+		return false, nil
+	}
+	err := unix.IoctlFileClone(int(out.Fd()), int(in.Fd()))
+	switch err {
+	case nil:
+		return true, nil
+	case unix.EOPNOTSUPP, unix.ENOTTY, unix.ENOSYS:
+		noClone.Store(st.Dev, true)
+	case unix.EXDEV, unix.EINVAL, unix.EPERM, unix.EACCES, unix.EINTR:
+		// Different disks or incompatible file attributes only affect this pair.
+	default:
+		return false, err
+	}
+	return false, nil
 }
 
 // Eight files in flight would otherwise reserve 64 MiB.

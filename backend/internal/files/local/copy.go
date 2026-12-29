@@ -89,7 +89,20 @@ func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse boo
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	parallel := synchronous(out)
+	var fs unix.Statfs_t
+	var parallel, clone bool
+	if unix.Fstatfs(int(out.Fd()), &fs) == nil && fs.Flags&unix.ST_SYNCHRONOUS != 0 {
+		parallel, clone = synchronous(uint32(fs.Type))
+	}
+	if clone && pos == 0 && size > 0 {
+		ok, err := tryClone(in, out)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return advance(size)
+		}
+	}
 	if parallel && pos > 0 {
 		// A later write may have extended the part past an unfinished block.
 		repeat := min(pos, writeWindow)
