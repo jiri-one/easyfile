@@ -125,7 +125,7 @@ func (t *task) Problem(failed operations.Failure, err error) {
 	defer t.manager.mu.Unlock()
 	t.addError(failed.Location, err)
 	if failed.Path != "" {
-		t.Failed = append(t.Failed, failed)
+		t.failed(failed)
 	}
 }
 

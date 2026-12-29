@@ -445,3 +445,36 @@ func TestRestartDoesNotExtendOverwriteAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeRetryAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	m := manager(t, dir)
+	rec := record{
+		Job:  api.Job{ID: "many", Kind: api.Delete, State: api.Done, Started: 1, Finished: time.Now().UnixNano()},
+		Spec: api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: dir + "/folder"}}},
+	}
+	task := &task{record: rec, manager: m}
+	for i := range 100000 {
+		loc := api.Location{Path: fmt.Sprintf("%s/folder/%d", dir, i)}
+		task.Problem(operations.Failure{Location: loc}, os.ErrPermission)
+	}
+	if len(task.Failed) > pageSize {
+		t.Fatal(len(task.Failed))
+	}
+	check(t, task.save())
+	m.Close()
+	m = manager(t, dir)
+	loaded := m.jobs["many"].record
+	loaded.Retry, loaded.RetryLog = loaded.Failed, loaded.Overflow
+	selection, err := m.retrySet(loaded)
+	check(t, err)
+	if len(selection) < 100000 {
+		t.Fatal(len(selection))
+	}
+	check(t, m.Action("", "many", "forget", api.Answer{}))
+	found, err := os.ReadDir(m.dir)
+	check(t, err)
+	if len(found) != 0 {
+		t.Fatal(found)
+	}
+}

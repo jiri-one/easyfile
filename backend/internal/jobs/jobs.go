@@ -39,6 +39,8 @@ type record struct {
 	Approved map[string]operations.Approval `json:",omitempty"`
 	Original map[string]api.Resolution      `json:",omitempty"`
 	Failed   []operations.Failure
+	Overflow failureLog `json:",omitzero"`
+	RetryLog failureLog `json:",omitzero"`
 	Retry    []operations.Failure
 	Undo     *operations.Undo
 }
@@ -141,11 +143,15 @@ func (t *task) run(resume bool, input record) {
 	if input.Undo != nil {
 		err = operations.Reverse(t.ctx, m.resolver, *input.Undo, t)
 	} else {
+		var retry operations.RetrySet
+		retry, err = m.retrySet(input)
 		options := operations.Options{
-			JobID: input.Job.ID, Resume: resume, Retry: input.Retry, Original: input.Original,
+			JobID: input.Job.ID, Resume: resume, Retry: retry, Original: input.Original,
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
-		undo, err = operations.Run(t.ctx, m.resolver, input.Spec, t, options)
+		if err == nil {
+			undo, err = operations.Run(t.ctx, m.resolver, input.Spec, t, options)
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -267,7 +273,7 @@ func (t *task) persist(next record) error {
 }
 
 func (t *task) retry(next record) error {
-	if next.Job.ErrorCount == 0 || next.Undo != nil {
+	if next.Job.ErrorCount == 0 || next.Undo != nil || next.Overflow.Incomplete {
 		return invalid
 	}
 	next.Job.Started = time.Now().UnixNano()
@@ -277,12 +283,19 @@ func (t *task) retry(next record) error {
 	next.Job.State = api.Scanning
 	next.Job.Errors = []api.Error{}
 	next.Job.ErrorCount = 0
-	next.Retry, next.Failed = next.Failed, nil
+	previous := next.RetryLog
+	if len(next.Failed) != 0 || next.Overflow.Pages != 0 {
+		next.Retry, next.Failed = next.Failed, nil
+		next.RetryLog, next.Overflow = next.Overflow, failureLog{}
+	}
 	next.Original = nil
 	next.Approved = nil
 	next.Answer = api.Answer{}
 	if err := t.persist(next); err != nil {
 		return err
+	}
+	if previous != next.RetryLog {
+		t.manager.discardFailures(next.Job.ID, previous)
 	}
 	t.launch(false)
 	return nil
@@ -350,6 +363,8 @@ func (m *Manager) forget(t *task) error {
 	if err := os.Remove(m.path(t.Job.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	m.discardFailures(t.Job.ID, t.Overflow)
+	m.discardFailures(t.Job.ID, t.RetryLog)
 	delete(m.jobs, t.Job.ID)
 	if m.publish != nil {
 		m.publish(t.Owner, api.Event{Type: api.JobRemoved, ID: t.Job.ID})

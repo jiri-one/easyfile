@@ -33,7 +33,7 @@ type Options struct {
 	Approved map[string]Approval
 	Names    map[string]string
 	Resume   bool
-	Retry    []Failure
+	Retry    RetrySet
 }
 
 type Failure struct {

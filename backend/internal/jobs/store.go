@@ -85,6 +85,8 @@ func (m *Manager) Restart() {
 		t.Job.ErrorCount = 0
 		t.Job.Conflicts = []api.Conflict{}
 		t.Job.ConflictCount = 0
+		m.discardFailures(t.Job.ID, t.Overflow)
+		t.Overflow = failureLog{}
 		t.Failed = nil
 		t.launch(resume)
 	}

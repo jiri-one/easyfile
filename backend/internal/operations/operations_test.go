@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -235,7 +236,8 @@ func TestRetryDirectoryRemovalAndFailedListing(t *testing.T) {
 		spec := job(kind, out, dir)
 		for _, read := range []bool{false, true} {
 			control := &testRun{disk: &local.FS{}}
-			opts := Options{Retry: []Failure{{Location: spec.Sources[0], Tree: read}}}
+			opts := Options{Retry: make(RetrySet)}
+			opts.Retry.Add(Failure{Location: spec.Sources[0], Tree: read})
 			_, err := Run(t.Context(), control, spec, control, opts)
 			must(t, err)
 			_, err = os.Stat(dir + "/later")
@@ -284,6 +286,45 @@ func TestSelectionBatchesRootsTargetsAndUndo(t *testing.T) {
 		must(t, err)
 		if string(got) != step.Original.Path || step.Identity == "" {
 			t.Fatal(step)
+		}
+	}
+}
+
+type failedDirectory struct {
+	files.FS
+	dir string
+}
+
+func (d failedDirectory) List(ctx context.Context, p string) ([]files.Entry, error) {
+	if p != d.dir {
+		return nil, os.ErrPermission
+	}
+	entries := make([]files.Entry, 100001)
+	for i := range entries {
+		entries[i] = files.Entry{Name: strconv.Itoa(i), Kind: files.File}
+	}
+	return entries, nil
+}
+
+func TestLargeRetrySelection(t *testing.T) {
+	dir := t.TempDir()
+	run := &testRun{other: failedDirectory{&local.FS{}, dir}}
+	spec := job(api.Delete, "", dir)
+	spec.Sources[0].FS = "other"
+	opts := Options{Retry: make(RetrySet)}
+	for i := range 100000 {
+		name := strconv.Itoa(i)
+		src := api.Location{FS: "other", Path: dir + "/" + name}
+		opts.Retry.Add(Failure{Location: src, Identity: name})
+	}
+	p, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	if len(p.items) != 100001 {
+		t.Fatal(len(p.items))
+	}
+	for _, task := range p.items[1:] {
+		if task.versions == nil || task.versions.source != task.entry.Name {
+			t.Fatal(task.entry.Name)
 		}
 	}
 }

@@ -114,18 +114,9 @@ func archivePath(name string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(name, "./"), "/")
 }
 
-func (x *extraction) selected(name string) bool {
-	for _, failed := range x.options.Retry {
-		if name == failed.Member || failed.Tree && strings.HasPrefix(name, failed.Member+"/") {
-			return true
-		}
-	}
-	return len(x.options.Retry) == 0
-}
-
 func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error {
 	name = archivePath(name)
-	if !x.selected(name) || name == "." && entry.Kind == files.Dir {
+	if !x.options.Retry.member(x.source, name) || name == "." && entry.Kind == files.Dir {
 		return nil
 	}
 	if !fs.ValidPath(name) || name == "." || entry.Size < 0 || !local.ValidPath("/"+name) {

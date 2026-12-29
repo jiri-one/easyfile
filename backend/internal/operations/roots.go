@@ -34,7 +34,7 @@ func (p *plan) roots(resolver Resolver) error {
 			if p.spec.Name != "" {
 				name = p.spec.Name
 			}
-			if wanted, _ := p.selection(src); !wanted {
+			if _, wanted := p.options.Retry[retryKey(src)]; len(p.options.Retry) > 0 && !wanted {
 				continue
 			}
 			key := sourceKey{fs: orLocal(src.FS)}
@@ -126,7 +126,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 		if output != nil {
 			cached = &output[i]
 		}
-		if err := p.add(t, cached); err != nil {
+		if err := p.add(t, cached, len(p.options.Retry) == 0); err != nil {
 			return err
 		}
 	}

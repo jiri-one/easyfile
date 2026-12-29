@@ -78,44 +78,19 @@ func safeDestination(place files.FS, src, dst string, kind files.Kind) error {
 	return nil
 }
 
-// A failed rmdir permits retrying rmdir alone. Only an unread tree may select new descendants.
-func (p *plan) selection(loc api.Location) (wanted, read bool) {
-	if len(p.options.Retry) == 0 {
-		return true, true
-	}
-	for _, failed := range p.options.Retry {
-		if !sameFS(loc, failed.Location) {
-			continue
-		}
-		if strings.HasPrefix(failed.Path, loc.Path+"/") ||
-			failed.Tree && strings.HasPrefix(loc.Path, failed.Path+"/") {
-			return true, true
-		}
-		if failed.Path == loc.Path {
-			wanted = true
-			read = read || failed.Tree
-		}
-	}
-	return wanted, read
-}
-
-func (p *plan) add(next *item, cached *files.StatResult) error {
+func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 	if err := p.control.Check(); err != nil {
 		return err
 	}
-	read := true
-	if len(p.options.Retry) > 0 {
-		src := next.source()
-		var wanted bool
-		wanted, read = p.selection(src)
+	read := tree
+	if !tree {
+		scope, wanted := p.options.Retry[retryKey(next.source())]
 		if !wanted {
 			return nil
 		}
-		for _, failed := range p.options.Retry {
-			if failed.Identity != "" && sameFS(src, failed.Location) && failed.Path == src.Path {
-				next.stamps().source = failed.Identity
-				break
-			}
+		tree, read = scope.tree, scope.tree || scope.below
+		if scope.identity != "" {
+			next.stamps().source = scope.identity
 		}
 	}
 	if next.entry.Kind == files.Other {
@@ -153,7 +128,7 @@ func (p *plan) add(next *item, cached *files.StatResult) error {
 	}
 	p.items = append(p.items, next)
 	p.bytes += next.size()
-	return p.children(next, children)
+	return p.children(next, children, tree)
 }
 
 func (p *plan) expand(task *item) error {
@@ -163,7 +138,7 @@ func (p *plan) expand(task *item) error {
 	}
 	count, size := len(p.items), p.bytes
 	task.paths.direct = false
-	if err := p.children(task, entries); err != nil {
+	if err := p.children(task, entries, true); err != nil {
 		p.items, p.bytes = p.items[:count], size
 		return err
 	}
@@ -172,7 +147,7 @@ func (p *plan) expand(task *item) error {
 	return p.space(p.bytes - size)
 }
 
-func (p *plan) children(parent *item, entries []files.Entry) error {
+func (p *plan) children(parent *item, entries []files.Entry, tree bool) error {
 	nodes := make([]item, len(entries))
 	for i, entry := range entries {
 		if !validName(entry.Name) {
@@ -182,7 +157,7 @@ func (p *plan) children(parent *item, entries []files.Entry) error {
 		}
 		child := &nodes[i]
 		child.parent, child.entry = parent, entry
-		if err := p.add(child, nil); err != nil {
+		if err := p.add(child, nil, tree); err != nil {
 			return err
 		}
 		if child.incomplete {
