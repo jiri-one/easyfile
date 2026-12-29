@@ -49,6 +49,8 @@ type Attributes struct {
 type PutOptions struct {
 	Attributes
 	Replace bool
+	// A new copy can use normal writeback because the original stays on disk.
+	Copy bool
 	// Size is the expected size of the whole file. A reader that ends sooner was
 	// interrupted.
 	Size int64

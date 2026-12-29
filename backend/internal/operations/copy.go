@@ -60,7 +60,7 @@ func (p *plan) partID(task *item) string {
 
 func (p *plan) copyFile(task *item) error {
 	options := files.PutOptions{
-		Size: task.entry.Size, Replace: task.replace,
+		Size: task.entry.Size, Replace: task.replace, Copy: p.spec.Kind == api.Copy,
 		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
 	}
 	disk, localDest := p.dest.(*local.FS)

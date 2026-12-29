@@ -191,7 +191,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, durab
 var buffers = sync.Pool{New: func() any { return new([1 << 20]byte) }}
 
 func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.PutOptions) error {
-	return writeFile(ctx, path, options, true, func(out *os.File) error {
+	return writeFile(ctx, path, options, !options.Copy || options.Replace, func(out *os.File) error {
 		buf := buffers.Get().(*[1 << 20]byte)
 		defer buffers.Put(buf)
 		var written = options.Offset
