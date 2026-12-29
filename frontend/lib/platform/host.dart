@@ -1,5 +1,6 @@
 import '../backend/client.dart';
 import '../backend/models.dart';
+export 'native_host.dart' show createHost;
 
 typedef FileType = ({String mime, String description});
 

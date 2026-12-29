@@ -1,129 +1,223 @@
 #include "my_application.h"
 
-#include <flutter_linux/flutter_linux.h>
-
+#include "desktop.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
-  char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  int width;
+  int height;
+  char* data;
+  FlValue* initial;
+  bool ready;
+  FlMethodChannel* host;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
-// Called when first Flutter frame received.
-static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
-}
-
-// Implements GApplication::activate.
-static void my_application_activate(GApplication* application) {
-  MyApplication* self = MY_APPLICATION(application);
-
-  GtkWindow* window =
-      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_default_size(window, 1280, 720);
-
-  // If you want to use a header bar, uncomment the following lines.
-  // Header bars are commonly used in GNOME based desktop environments and
-  // allow additional widgets to be added to the title bar.
-  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
-  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-  // gtk_widget_show(GTK_WIDGET(header_bar));
-  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
-  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-
-  gtk_window_set_title(window, "easyfile");
-
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  fl_dart_project_set_dart_entrypoint_arguments(
-      project, self->dart_entrypoint_arguments);
-
-  FlView* view = fl_view_new(project);
-  GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
-  fl_view_set_background_color(view, &background_color);
-  gtk_widget_show(GTK_WIDGET(view));
-  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
-
-  // Show the window when Flutter renders.
-  // Requires the view to be realized so we can start rendering.
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
-  gtk_widget_realize(GTK_WIDGET(view));
-
-  fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-
-  gtk_widget_grab_focus(GTK_WIDGET(view));
-}
-
-// Implements GApplication::local_command_line.
-static gboolean my_application_local_command_line(GApplication* application,
-                                                  gchar*** arguments,
-                                                  int* exit_status) {
-  MyApplication* self = MY_APPLICATION(application);
-  // Strip out the first argument as it is the binary name.
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
-
-  g_autoptr(GError) error = nullptr;
-  if (!g_application_register(application, nullptr, &error)) {
-    g_warning("Failed to register: %s", error->message);
-    *exit_status = 1;
-    return TRUE;
+static void handle_call(FlMethodChannel*, FlMethodCall* call,
+                        gpointer user_data) {
+  auto* self = MY_APPLICATION(user_data);
+  const char* name = fl_method_call_get_name(call);
+  GtkWindow* window = self->window;
+  g_autoptr(FlValue) result = nullptr;
+  if (g_str_equal(name, "folders")) {
+    self->ready = true;
+    result = g_steal_pointer(&self->initial);
+  } else if (g_str_equal(name, "programs") || g_str_equal(name, "setDefault") ||
+             g_str_equal(name, "open")) {
+    programs(call);
+    return;
+  } else if (g_str_equal(name, "copy")) {
+    copy_files(window, call);
+    return;
+  } else if (g_str_equal(name, "paste")) {
+    paste_files(window, call);
+    return;
+  } else if (g_str_equal(name, "toggleFullScreen")) {
+    auto* surface = gtk_widget_get_window(GTK_WIDGET(window));
+    if (gdk_window_get_state(surface) & GDK_WINDOW_STATE_FULLSCREEN)
+      gtk_window_unfullscreen(window);
+    else
+      gtk_window_fullscreen(window);
+  } else if (g_str_equal(name, "minimizeWindow")) {
+    gtk_window_iconify(window);
+  } else if (g_str_equal(name, "toggleMaximized")) {
+    if (gtk_window_is_maximized(window))
+      gtk_window_unmaximize(window);
+    else
+      gtk_window_maximize(window);
+  } else if (g_str_equal(name, "dragWindow")) {
+    auto* seat = gdk_display_get_default_seat(
+        gtk_widget_get_display(GTK_WIDGET(window)));
+    int x, y;
+    gdk_device_get_position(gdk_seat_get_pointer(seat), nullptr, &x, &y);
+    gtk_window_begin_move_drag(window, 1, x, y, GDK_CURRENT_TIME);
+  } else if (g_str_equal(name, "closeWindow")) {
+    fl_method_call_respond_success(call, nullptr, nullptr);
+    gtk_window_close(window);
+    return;
+  } else {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
   }
+  fl_method_call_respond_success(call, result, nullptr);
+}
 
-  g_application_activate(application);
-  *exit_status = 0;
+static gboolean state_changed(GtkWidget*, GdkEventWindowState* event,
+                              gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  if (!(event->changed_mask &
+        (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN)))
+    return FALSE;
+  g_autoptr(FlValue) state = fl_value_new_map();
+  fl_value_set_string_take(
+      state, "maximized",
+      fl_value_new_bool(event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED));
+  fl_value_set_string_take(
+      state, "fullScreen",
+      fl_value_new_bool(event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN));
+  fl_method_channel_invoke_method(self->host, "windowState", state, nullptr,
+                                  nullptr, nullptr);
+  return FALSE;
+}
 
+static bool normal_size(GtkWidget* widget) {
+  const auto state = gdk_window_get_state(gtk_widget_get_window(widget));
+  return !(state & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN));
+}
+
+static gboolean remember_size(GtkWidget* widget, GdkEventConfigure* event,
+                              gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  if (normal_size(widget)) {
+    self->width = event->width;
+    self->height = event->height;
+  }
+  return FALSE;
+}
+
+static gboolean save_size(GtkWidget* widget, GdkEvent*, gpointer data) {
+  auto* self = MY_APPLICATION(data);
+  if (normal_size(widget)) {
+    gtk_window_get_size(GTK_WINDOW(widget), &self->width, &self->height);
+  }
+  g_autofree char* path = g_build_filename(self->data, "window", nullptr);
+  g_autofree char* size = g_strdup_printf("%d %d", self->width, self->height);
+  g_file_set_contents(path, size, -1, nullptr);
+  return FALSE;
+}
+
+static int edge_zone(double position, int extent) {
+  if (position < 5) return 0;
+  return position >= extent - 5 ? 2 : 1;
+}
+
+static gboolean resize_edge(GtkWidget* widget, GdkEventButton* event,
+                            gpointer data) {
+  if (event->button != 1) return FALSE;
+  const int column =
+      edge_zone(event->x, gtk_widget_get_allocated_width(widget));
+  const int row = edge_zone(event->y, gtk_widget_get_allocated_height(widget));
+  // GdkWindowEdge follows the eight cells around the centre of a 3×3 grid.
+  const int edge = row * 3 + column;
+  if (edge == 4) return FALSE;
+  gtk_window_begin_resize_drag(
+      GTK_WINDOW(data), static_cast<GdkWindowEdge>(edge > 4 ? edge - 1 : edge),
+      1, event->x_root, event->y_root, event->time);
   return TRUE;
 }
 
-// Implements GApplication::startup.
-static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+static void first_frame(FlView* view, gpointer) {
+  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
-// Implements GApplication::shutdown.
-static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
+static void activate(GApplication* app) {
+  auto* self = MY_APPLICATION(app);
+  if (self->window) {
+    gtk_window_present(self->window);
+    return;
+  }
+  auto* window = GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(app)));
+  self->window = window;
+  self->data = g_build_filename(g_get_user_config_dir(), "easyfile", nullptr);
+  g_mkdir_with_parents(self->data, 0700);
+  g_autofree char* path = g_build_filename(self->data, "window", nullptr);
+  g_autofree char* size = nullptr;
+  if (!g_file_get_contents(path, &size, nullptr, nullptr) ||
+      sscanf(size, "%d %d", &self->width, &self->height) != 2 ||
+      self->width < 360 || self->height < 360) {
+    self->width = 1280;
+    self->height = 800;
+  }
+  gtk_window_set_title(window, "EasyFile");
+  gtk_window_set_icon_name(window, APPLICATION_ID);
+  gtk_window_set_decorated(window, FALSE);
+  gtk_widget_set_size_request(GTK_WIDGET(window), 360, 360);
+  gtk_window_set_default_size(window, self->width, self->height);
+  g_signal_connect(window, "configure-event", G_CALLBACK(remember_size), self);
+  g_signal_connect(window, "delete-event", G_CALLBACK(save_size), self);
 
-  // Perform any actions required at application shutdown.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
+  g_autoptr(FlDartProject) project = fl_dart_project_new();
+  auto* view = fl_view_new(project);
+  GdkRGBA white = {1, 1, 1, 1};
+  fl_view_set_background_color(view, &white);
+  gtk_widget_show(GTK_WIDGET(view));
+  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  g_signal_connect(view, "first-frame", G_CALLBACK(first_frame), nullptr);
+  g_signal_connect(view, "button-press-event", G_CALLBACK(resize_edge), window);
+  gtk_widget_realize(GTK_WIDGET(view));
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  auto* messenger = fl_engine_get_binary_messenger(fl_view_get_engine(view));
+  self->host =
+      fl_method_channel_new(messenger, "easyfile/host", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->host, handle_call, self,
+                                            nullptr);
+  g_signal_connect(window, "window-state-event", G_CALLBACK(state_changed),
+                   self);
+  fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
-// Implements GObject::dispose.
-static void my_application_dispose(GObject* object) {
-  MyApplication* self = MY_APPLICATION(object);
-  g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+static void open_folders(GApplication* app, GFile** files, gint count,
+                         const gchar*) {
+  auto* self = MY_APPLICATION(app);
+  activate(app);
+  for (int i = 0; i < count; ++i) {
+    g_autofree char* path = g_file_get_path(files[i]);
+    if (!path) continue;
+    g_autoptr(FlValue) value = file_path(path);
+    if (self->ready) {
+      fl_method_channel_invoke_method(self->host, "openFolder", value, nullptr,
+                                      nullptr, nullptr);
+    } else {
+      fl_value_append(self->initial, value);
+    }
+  }
+}
+
+static void dispose(GObject* object) {
+  auto* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->initial, fl_value_unref);
+  g_clear_pointer(&self->data, g_free);
+  g_clear_object(&self->host);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
 static void my_application_class_init(MyApplicationClass* klass) {
-  G_APPLICATION_CLASS(klass)->activate = my_application_activate;
-  G_APPLICATION_CLASS(klass)->local_command_line =
-      my_application_local_command_line;
-  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
-  G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
-  G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
+  G_APPLICATION_CLASS(klass)->activate = activate;
+  G_APPLICATION_CLASS(klass)->open = open_folders;
+  G_OBJECT_CLASS(klass)->dispose = dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->initial = fl_value_new_list();
+}
 
 MyApplication* my_application_new() {
-  // Set the program name to the application ID, which helps various systems
-  // like GTK and desktop environments map this running application to its
-  // corresponding .desktop file. This ensures better integration by allowing
-  // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
-
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     G_APPLICATION_HANDLES_OPEN, nullptr));
 }

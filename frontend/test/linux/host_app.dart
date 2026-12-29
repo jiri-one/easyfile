@@ -1,0 +1,94 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:easyfile/backend/client.dart';
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/platform/host.dart';
+import 'package:material_ui/material_ui.dart';
+
+void check(bool ok, String message) {
+  if (!ok) throw StateError(message);
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const SizedBox());
+  try {
+    await exercise().timeout(const Duration(seconds: 25));
+  } catch (error, stack) {
+    stderr.writeln('$error\n$stack');
+    exit(1);
+  }
+}
+
+Future<void> exercise() async {
+  final root = Platform.environment['EASYFILE_TEST_ROOT']!;
+  check(
+    Platform.environment['HOME'] == root &&
+        Platform.environment['XDG_CONFIG_HOME'] == '$root/config',
+    'Private test session required',
+  );
+  final host = await createHost();
+  final folders = host.requestedFolders.take(3).toList();
+  final socket = await host.startBackend();
+  final client = BackendClient(socket);
+  check((await client.info()).home == root, 'Wrong backend');
+  client.close();
+  final pid = await File('$root/pid').readAsString();
+  check(
+    await host.startBackend() == socket &&
+        await File('$root/pid').readAsString() == pid,
+    'Backend restarted unnecessarily',
+  );
+  await File('$root/upgrade').create();
+  await host.startBackend();
+  check(
+    await File('$root/pid').readAsString() != pid,
+    'Stale backend still running',
+  );
+  final next = await Process.run(Platform.resolvedExecutable, ['$root/third']);
+  check(next.exitCode == 0, 'Secondary launch failed');
+  check(
+    (await folders).join('|') == '$root/first|$root/second|$root/third',
+    'Folders out of order',
+  );
+  final program = (await host.allPrograms()).firstWhere(
+    (p) => p.id == 'record.desktop',
+  );
+  await host.setDefaultProgram('text/plain', program);
+  check(
+    (await host.programsFor('text/plain')).first.id == program.id,
+    'Default missing',
+  );
+  final path = "$root/č ' #.txt";
+  await File(path).create();
+  final files = [Location(path)];
+  await host.open(client, files, program);
+  await host.copyFiles(client, (files: files, cut: true));
+  check(
+    (await host.pasteFiles())!.files.single == files.single,
+    'Clipboard mismatch',
+  );
+  for (final cut in [true, false]) {
+    final other = await Process.start('$root/clipboard', [
+      path,
+      if (!cut) 'uri',
+    ]);
+    try {
+      check((await other.stdout.first).isNotEmpty, 'Clipboard owner failed');
+      final pasted = await host.pasteFiles();
+      check(
+        pasted?.cut == cut && pasted!.files.single.path == path,
+        'Other clipboard',
+      );
+    } finally {
+      other.kill();
+      await other.exitCode;
+    }
+  }
+  check(
+    (await File('$root/opened').readAsString()).trim() == path,
+    'Wrong program argument',
+  );
+  await host.closeWindow();
+}
