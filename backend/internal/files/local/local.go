@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -275,7 +276,50 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 			return err
 		}
 	}
-	return files.Wrap(to, rename(Decode(from), Decode(to), files.Replacement(ctx, replace)))
+	src, dst := Decode(from), Decode(to)
+	err := rename(src, dst, files.Replacement(ctx, replace))
+	if err == unix.EEXIST && !replace && caseChange(src, dst) {
+		err = unix.Rename(src, dst)
+	}
+	return files.Wrap(to, err)
+}
+
+func caseChange(src, dst string) bool {
+	dir, name := filepath.Split(src)
+	parent, target := filepath.Split(dst)
+	if dir != parent || name == target || !strings.EqualFold(name, target) {
+		return false
+	}
+	a, err := os.Lstat(src)
+	if err != nil {
+		return false
+	}
+	b, err := os.Lstat(dst)
+	return err == nil && os.SameFile(a, b) && singleName(dir, name, target)
+}
+
+func singleName(dir, name, target string) bool {
+	// Two hard links can differ only in case.
+	d, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	found := false
+	for {
+		names, err := d.Readdirnames(128)
+		for _, n := range names {
+			if n == target {
+				return false
+			}
+			if n == name {
+				found = true
+			}
+		}
+		if err != nil {
+			return err == io.EOF && found
+		}
+	}
 }
 
 func (f *FS) Remove(ctx context.Context, path string) error {

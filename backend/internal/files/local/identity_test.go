@@ -1,7 +1,9 @@
 package local
 
 import (
+	"errors"
 	"golang.org/x/sys/unix"
+	"os"
 	"testing"
 )
 
@@ -24,5 +26,27 @@ func TestAttributeSpaceIsOptional(t *testing.T) {
 	}
 	if attributeError(unix.EIO) == nil {
 		t.Fatal("ignored I/O error")
+	}
+}
+
+func TestRenameCasePreservesTwoNames(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.WriteFile(dir+"/draft", nil, 0600))
+	if !singleName(dir, "draft", "Draft") {
+		t.Fatal("missed original")
+	}
+	if _, err := os.Stat(dir + "/Draft"); err == nil {
+		must(t, (&FS{}).Rename(t.Context(), dir+"/draft", dir+"/Draft", false))
+		if !singleName(dir, "Draft", "draft") {
+			t.Fatal("case unchanged")
+		}
+		return
+	}
+	must(t, os.Link(dir+"/draft", dir+"/Draft"))
+	if singleName(dir, "draft", "Draft") {
+		t.Fatal("missed second link")
+	}
+	if err := (&FS{}).Rename(t.Context(), dir+"/draft", dir+"/Draft", false); !errors.Is(err, unix.EEXIST) {
+		t.Fatal(err)
 	}
 }
