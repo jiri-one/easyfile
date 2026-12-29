@@ -104,6 +104,9 @@ void main() {
       expect(panel.current!.entry.name, 'Projects');
       await panel.travel(-1);
       expect(panel.canForward, isTrue);
+      await panel.go(home.child('Projects').child('a').child('b'));
+      await panel.go(home);
+      expect(panel.current!.entry.name, 'Projects');
       await panel.go(const Location('/elsewhere'));
       expect(panel.canForward, isFalse);
     },

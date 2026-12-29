@@ -150,7 +150,16 @@ class PanelController extends ChangeNotifier {
     error = null;
   }
 
+  /// The entry of [parent] that leads to the current folder.
+  String? _within(Location parent) {
+    final prefix = parent.path == '/' ? '/' : '${parent.path}/';
+    return folder.fs == parent.fs && folder.path.startsWith(prefix)
+        ? folder.path.substring(prefix.length).split('/').first
+        : null;
+  }
+
   Future<void> go(Location destination, {String? focus}) {
+    focus ??= _within(destination);
     if (folder != destination || results) {
       _reset();
       _history.removeRange(_position + 1, _history.length);
@@ -160,15 +169,14 @@ class PanelController extends ChangeNotifier {
     return reload(focus: focus);
   }
 
-  Future<void> up() =>
-      results ? go(folder) : go(folder.parent, focus: folder.name);
+  Future<void> up() => go(results ? folder : folder.parent);
 
   Future<void> travel(int delta) {
     final position = (_position + delta).clamp(0, _history.length - 1);
-    final previous = folder;
+    final focus = _within(_history[position]);
     _reset();
     _position = position;
-    return reload(focus: previous.parent == folder ? previous.name : null);
+    return reload(focus: focus);
   }
 
   void changed() {

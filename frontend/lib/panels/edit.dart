@@ -96,21 +96,23 @@ class _InlineEditState extends State<InlineEdit> {
     },
     child: ColoredBox(
       color: Colors.white,
-      child: TextField(
-        focusNode: _focus,
-        controller: _text,
-        selectAllOnFocus: _old == null,
-        style: Theme.of(context).textTheme.bodyMedium,
-        autocorrect: false,
-        enableSuggestions: false,
-        onTapOutside: (_) {
-          if (!_busy) widget.panel.endEdit();
-        },
-        decoration: const InputDecoration(
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      child: Center(
+        child: TextField(
+          focusNode: _focus,
+          controller: _text,
+          selectAllOnFocus: _old == null,
+          style: Theme.of(context).textTheme.bodyMedium,
+          autocorrect: false,
+          enableSuggestions: false,
+          onTapOutside: (_) {
+            if (!_busy) widget.panel.endEdit();
+          },
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          ),
+          onSubmitted: _submit,
         ),
-        onSubmitted: _submit,
       ),
     ),
   );

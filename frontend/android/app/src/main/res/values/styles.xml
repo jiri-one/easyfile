@@ -8,6 +8,8 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:enforceNavigationBarContrast">false</item>
         <item name="android:forceDarkAllowed">false</item>
+        <!-- With a keyboard Android would tint the whole app as one focused view. -->
+        <item name="android:defaultFocusHighlightEnabled">false</item>
     </style>
     <style name="LaunchTheme" parent="NormalTheme"/>
 </resources>
