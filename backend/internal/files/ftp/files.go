@@ -43,8 +43,14 @@ func validName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\r\n\x00")
 }
 
-func list(c *ftp.ServerConn, dir string) ([]*ftp.Entry, error) {
+func list(c *session, dir string) ([]*ftp.Entry, error) {
+	limit := &listingConn{}
+	c.listing = limit
 	entries, err := c.List(dir)
+	c.listing = nil
+	if limit.exceeded {
+		return nil, &files.Error{Code: files.Invalid, Path: dir, Err: errors.New("FTP listing too large")}
+	}
 	if err != nil || c.IsTimePreciseInList() || !c.IsGetTimeSupported() {
 		return entries, err
 	}
@@ -70,7 +76,7 @@ func list(c *ftp.ServerConn, dir string) ([]*ftp.Entry, error) {
 
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	out := []files.Entry{}
-	err := f.do(ctx, p, func(c *ftp.ServerConn) error {
+	err := f.do(ctx, p, func(c *session) error {
 		l, err := list(c, local.Decode(p))
 		if err != nil {
 			return err
@@ -89,7 +95,7 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	return out, err
 }
 
-func stat(c *ftp.ServerConn, p string) (files.Entry, error) {
+func stat(c *session, p string) (files.Entry, error) {
 	if p == "/" {
 		return files.Entry{Kind: files.Dir, Name: "/", Mode: 0755}, nil
 	}
@@ -110,7 +116,7 @@ func stat(c *ftp.ServerConn, p string) (files.Entry, error) {
 }
 
 func (f *FS) Stat(ctx context.Context, p string) (d files.Details, err error) {
-	err = f.do(ctx, p, func(c *ftp.ServerConn) error {
+	err = f.do(ctx, p, func(c *session) error {
 		var e error
 		d.Entry, e = stat(c, local.Decode(p))
 		return e
@@ -203,7 +209,7 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 
 type download struct {
 	*ftp.Response
-	conn   *ftp.ServerConn
+	conn   *session
 	path   string
 	next   int64
 	expire *time.Timer
@@ -289,7 +295,7 @@ func (f *FS) ReadRange(ctx context.Context, p string, b []byte, off, size int64)
 	return wrap(p, end)
 }
 
-func partial(c *ftp.ServerConn, tmp string) (int64, error) {
+func partial(c *session, tmp string) (int64, error) {
 	n, err := c.FileSize(tmp)
 	if err == nil {
 		return n, nil
@@ -312,7 +318,7 @@ func (f *FS) Partial(ctx context.Context, p, part string) (n int64, err error) {
 	if err != nil {
 		return 0, err
 	}
-	err = f.do(ctx, p, func(c *ftp.ServerConn) error {
+	err = f.do(ctx, p, func(c *session) error {
 		var e error
 		n, e = partial(c, tmp)
 		return e
@@ -325,14 +331,14 @@ func (f *FS) DropPartial(ctx context.Context, p, part string) error {
 	if err != nil {
 		return err
 	}
-	err = f.do(ctx, p, func(c *ftp.ServerConn) error { return c.Delete(tmp) })
+	err = f.do(ctx, p, func(c *session) error { return c.Delete(tmp) })
 	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}
 	return err
 }
 
-func rename(c *ftp.ServerConn, src, dst string, replace bool) error {
+func rename(c *session, src, dst string, replace bool) error {
 	if !replace {
 		_, err := stat(c, dst)
 		if err == nil {
@@ -352,7 +358,12 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	}
 	// A same-server copy must finish RETR before it can borrow the only connection for STOR.
 	if len(f.download) != 0 {
-		spool, err := os.CreateTemp("", "easyfile-ftp-*")
+		if f.StateDir != "" {
+			if err := os.MkdirAll(f.StateDir, 0700); err != nil {
+				return files.Wrap(p, err)
+			}
+		}
+		spool, err := os.CreateTemp(f.StateDir, "easyfile-ftp-*")
 		if err != nil {
 			return files.Wrap(p, err)
 		}
@@ -366,7 +377,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 		}
 		r = io.NewSectionReader(spool, 0, n)
 	}
-	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+	return f.do(ctx, p, func(c *session) error {
 		if o.Part != "" {
 			n, err := partial(c, tmp)
 			if err != nil {
@@ -404,17 +415,17 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 }
 
 func (f *FS) Mkdir(ctx context.Context, p string, _ uint32) error {
-	return f.do(ctx, p, func(c *ftp.ServerConn) error { return c.MakeDir(local.Decode(p)) })
+	return f.do(ctx, p, func(c *session) error { return c.MakeDir(local.Decode(p)) })
 }
 
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
-	return f.do(ctx, to, func(c *ftp.ServerConn) error {
+	return f.do(ctx, to, func(c *session) error {
 		return rename(c, local.Decode(from), local.Decode(to), replace)
 	})
 }
 
 func (f *FS) Remove(ctx context.Context, p string) error {
-	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+	return f.do(ctx, p, func(c *session) error {
 		name := local.Decode(p)
 		e, err := stat(c, name)
 		if err != nil {
@@ -431,7 +442,7 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 	if a.Modified == nil {
 		return files.Wrap(p, errors.ErrUnsupported)
 	}
-	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+	return f.do(ctx, p, func(c *session) error {
 		if !c.IsSetTimeSupported() {
 			if a.Mode != nil {
 				return nil

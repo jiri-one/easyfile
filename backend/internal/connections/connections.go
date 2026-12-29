@@ -40,6 +40,7 @@ type entry struct {
 type Manager struct {
 	mu      sync.Mutex
 	path    string
+	state   string
 	entries map[string]*entry
 	join    func() peer.Join
 	publish func(api.Event)
@@ -54,7 +55,7 @@ var (
 
 func Load(d config.Dirs, join func() peer.Join, publish func(api.Event)) (*Manager, error) {
 	m := &Manager{
-		path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry),
+		path: filepath.Join(d.Config, "connections.json"), state: d.State, entries: make(map[string]*entry),
 		join: join, publish: publish, lookup: peer.Find,
 		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")},
 	}
@@ -418,6 +419,7 @@ func (m *Manager) dial(ctx context.Context, e *entry, v *saved, a api.Connect) (
 		if err != nil {
 			return nil, err
 		}
+		f.StateDir = m.state
 		return f, nil
 	}
 	target := api.Peer{Address: Address(v.Address), Key: v.Key, Token: v.Token}

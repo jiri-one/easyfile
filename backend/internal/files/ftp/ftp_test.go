@@ -81,7 +81,9 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				t.Error(err)
 				return
 			}
-			if cmd == "LIST" {
+			if cmd == "LIST" && arg == "/many" {
+				io.WriteString(data, strings.Repeat("\n", (1<<18)+1))
+			} else if cmd == "LIST" {
 				list, _ := fs.ReadDir(root.FS(), ".")
 				for _, e := range list {
 					i, _ := e.Info()
@@ -196,7 +198,11 @@ func TestFTP(t *testing.T) {
 	if err = f.Put(ctx, "/data", strings.NewReader(""), files.PutOptions{}); files.CodeOf(err) != files.Exists {
 		t.Fatal(err)
 	}
-	t.Setenv("TMPDIR", t.TempDir())
+	if _, err := f.List(ctx, "/many"); files.CodeOf(err) != files.Invalid {
+		t.Error("listing line limit", err)
+	}
+	f.StateDir = t.TempDir() + "/state"
+	t.Setenv("TMPDIR", t.TempDir()+"/missing")
 	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	original, err := f.Open(limited, "/data", 0)

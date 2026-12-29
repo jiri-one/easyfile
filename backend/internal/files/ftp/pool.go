@@ -1,6 +1,7 @@
 package ftp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -21,11 +22,12 @@ import (
 )
 
 type FS struct {
+	StateDir                           string
 	address, user, password, home, key string
 	tls                                *tls.Config
 	mu                                 sync.Mutex
 	closed                             bool
-	slots                              chan *ftp.ServerConn
+	slots                              chan *session
 	download                           chan struct{}
 	idle                               chan *download
 }
@@ -39,7 +41,7 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 	}
 	f := &FS{
 		address: address, user: conn.User, password: answer.Password,
-		slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1), idle: make(chan *download, 1),
+		slots: make(chan *session, 2), download: make(chan struct{}, 1), idle: make(chan *download, 1),
 	}
 	f.tls = &tls.Config{
 		ServerName: host, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(4),
@@ -141,7 +143,30 @@ func (t timedConn) Write(b []byte) (int, error) {
 	return t.Conn.Write(b)
 }
 
-func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
+type session struct {
+	*ftp.ServerConn
+	listing *listingConn
+}
+
+type listingConn struct {
+	net.Conn
+	size, lines int
+	exceeded    bool
+}
+
+func (c *listingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.size += n
+	c.lines += bytes.Count(p[:n], []byte{'\n'})
+	if c.size > 32<<20 || c.lines > 1<<18 {
+		c.exceeded = true
+		return 0, io.EOF
+	}
+	return n, err
+}
+
+func (f *FS) dial(ctx context.Context) (*session, error) {
+	session := new(session)
 	first := true
 	dial := func(network, address string) (net.Conn, error) {
 		d := net.Dialer{Timeout: 5 * time.Second}
@@ -156,8 +181,14 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 		c = timedConn{c}
 		if first {
 			first = false
-		} else if f.tls != nil {
-			c = &dataTLS{Conn: tls.Client(c, f.tls)}
+		} else {
+			if f.tls != nil {
+				c = &dataTLS{Conn: tls.Client(c, f.tls)}
+			}
+			if session.listing != nil {
+				session.listing.Conn = c
+				c = session.listing
+			}
 		}
 		return c, nil
 	}
@@ -182,7 +213,8 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 		}
 		return nil, &files.Error{Code: files.NeedsPassword}
 	}
-	return c, nil
+	session.ServerConn = c
+	return session, nil
 }
 
 func (f *FS) Close() error {
@@ -201,7 +233,7 @@ func (f *FS) Close() error {
 	return nil
 }
 
-func (f *FS) release(c *ftp.ServerConn, err error) {
+func (f *FS) release(c *session, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c != nil && (f.closed || files.CodeOf(wrap("", err)) == files.Offline) {
@@ -213,7 +245,7 @@ func (f *FS) release(c *ftp.ServerConn, err error) {
 	}
 }
 
-func (f *FS) slot(ctx context.Context) (*ftp.ServerConn, error) {
+func (f *FS) slot(ctx context.Context) (*session, error) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -229,7 +261,7 @@ func (f *FS) slot(ctx context.Context) (*ftp.ServerConn, error) {
 	}
 }
 
-func (f *FS) acquire(ctx context.Context) (*ftp.ServerConn, error) {
+func (f *FS) acquire(ctx context.Context) (*session, error) {
 	c, err := f.slot(ctx)
 	if err != nil || c != nil {
 		return c, err
@@ -255,7 +287,7 @@ func (f *FS) acquire(ctx context.Context) (*ftp.ServerConn, error) {
 	return nil, err
 }
 
-func (f *FS) do(ctx context.Context, p string, fn func(*ftp.ServerConn) error) error {
+func (f *FS) do(ctx context.Context, p string, fn func(*session) error) error {
 	c, err := f.acquire(ctx)
 	if err != nil {
 		return err
