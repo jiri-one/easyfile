@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -19,7 +20,7 @@ type Resolver interface {
 }
 
 type export struct {
-	mount, host, ip, root string
+	id, mount, host, ip, root string
 }
 
 func exports(file string) []export {
@@ -37,7 +38,7 @@ func exports(file string) []export {
 		if !ok || len(fields) < 6 || len(fs) < 3 {
 			continue
 		}
-		e := export{mount: local.Encode(unescape.Replace(fields[4]))}
+		e := export{id: fields[0], mount: local.Encode(unescape.Replace(fields[4]))}
 		if fs[0] == "nfs" || fs[0] == "nfs4" {
 			name := unescape.Replace(fs[1])
 			if i := strings.Index(name, ":/"); i > 0 {
@@ -87,6 +88,47 @@ func sameFolder(ctx context.Context, r Resolver, e export, id string) bool {
 		a.Entry.Size == b.Entry.Size && a.Entry.Modified == b.Entry.Modified
 }
 
+type probe struct {
+	export      export
+	id, address string
+	done        chan struct{}
+	same        bool
+}
+
+var probes = struct {
+	sync.Mutex
+	byMount map[string]*probe
+}{byMount: make(map[string]*probe)}
+
+// On a hard NFS mount, stat can hold an OS thread even after its caller times out.
+func verify(ctx context.Context, r Resolver, e export, c api.Connection) bool {
+	probes.Lock()
+	p := probes.byMount[e.mount]
+	if p == nil && len(probes.byMount) < 16 {
+		p = &probe{export: e, id: c.ID, address: c.Address, done: make(chan struct{})}
+		probes.byMount[e.mount] = p
+		go func() {
+			check, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			p.same = sameFolder(check, r, e, c.ID) && check.Err() == nil
+			probes.Lock()
+			delete(probes.byMount, e.mount)
+			close(p.done)
+			probes.Unlock()
+		}()
+	}
+	probes.Unlock()
+	if p == nil || p.export != e || p.id != c.ID || p.address != c.Address {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-p.done:
+		return p.same && ctx.Err() == nil
+	}
+}
+
 func Map(ctx context.Context, file string, connections []api.Connection,
 	r Resolver, locations []api.Location) {
 	if len(connections) == 0 || file == "" {
@@ -116,21 +158,11 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 		id, ok := verified[e]
 		if !ok {
 			for _, c := range connections {
-				if !matches(c, e) {
-					continue
-				}
-				// An unresponsive NFS mount can block stat even after cancellation.
-				result := make(chan bool, 1)
-				go func() { result <- sameFolder(ctx, r, e, c.ID) }()
-				select {
-				case <-ctx.Done():
+				if ctx.Err() != nil {
 					return
-				case same := <-result:
-					if same {
-						id = c.ID
-					}
 				}
-				if id != "" {
+				if matches(c, e) && verify(ctx, r, e, c) {
+					id = c.ID
 					break
 				}
 			}

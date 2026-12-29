@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,5 +85,60 @@ func TestMapMountedNFS(t *testing.T) {
 	Map(ctx, file, conns, r, locations)
 	if locations[0].FS != "" {
 		t.Fatal("mapped a slow server")
+	}
+}
+
+func TestNFSProbeSharedUntilStatReturns(t *testing.T) {
+	dir := t.TempDir()
+	line := fmt.Sprintf("1 0 0:1 / %s/share rw - nfs nas:/srv/data rw\n", dir)
+	table := dir + "/mountinfo"
+	if err := os.WriteFile(table, []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	var calls atomic.Int32
+	info := files.Details{Entry: files.Entry{Kind: files.Dir}, Inode: 20}
+	r := folders{
+		remote: remoteFolder{stat: func(context.Context, string) (files.Details, error) {
+			calls.Add(1)
+			return info, nil
+		}},
+		FS: remoteFolder{stat: func(context.Context, string) (files.Details, error) {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-release
+			return info, nil
+		}},
+	}
+	conn := []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}
+	lookup := func(ctx context.Context) string {
+		locations := []api.Location{{Path: dir + "/share/file"}}
+		Map(ctx, table, conn, r, locations)
+		return locations[0].FS
+	}
+	done := make(chan string, 1)
+	go func() { done <- lookup(t.Context()) }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("local stat did not start")
+	}
+	for range 3 {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+		got := lookup(ctx)
+		cancel()
+		if got != "" {
+			t.Error("timed out caller used an unverified mount")
+		}
+	}
+	close(release)
+	if fs := <-done; fs != "nas" || calls.Load() != 1 {
+		t.Fatalf("first caller got %q after %d probes", fs, calls.Load())
+	}
+	if fs := lookup(t.Context()); fs != "nas" || calls.Load() != 2 {
+		t.Fatal("completed probe was cached")
 	}
 }
