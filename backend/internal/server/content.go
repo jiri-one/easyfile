@@ -54,7 +54,8 @@ func getContent(w http.ResponseWriter, r *http.Request, f files.FS, p string) {
 	ctx := r.Context()
 	var size, modified int64
 	var content io.ReadSeeker
-	if _, ok := f.(*local.FS); ok {
+	switch f.(type) {
+	case *local.FS, *ticketFS:
 		in, err := f.Open(ctx, p, 0)
 		if err != nil {
 			writeError(w, err)
@@ -69,7 +70,7 @@ func getContent(w http.ResponseWriter, r *http.Request, f files.FS, p string) {
 		}
 		size, modified = info.Size(), info.ModTime().UnixNano()
 		content = file
-	} else {
+	default:
 		d, err := f.Stat(ctx, p)
 		if err != nil {
 			writeError(w, err)

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"io"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -122,4 +123,49 @@ func contents(t *testing.T, f files.FS, p string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestTicketForOneFile(t *testing.T) {
+	s := testServer(t)
+	defer s.closeNetwork()
+	defer s.Jobs.Close()
+	dir := s.Dirs.Home
+	ctx := t.Context()
+	file := dir + "/given"
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	grant := &ticketFS{access: &peer.Access{Paths: []string{file}}, disk: s.Local}
+	if contents(t, grant, file) != "original" {
+		t.Fatal("wrong file")
+	}
+	if _, err := grant.Partial(ctx, file, "part"); err == nil {
+		t.Fatal("allowed sibling access")
+	}
+	if err := os.Rename(file, dir+"/other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other", file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := grant.Open(ctx, file, 0); err == nil {
+		t.Fatal("followed replacement link")
+	}
+	w := httptest.NewRecorder()
+	getContent(w, httptest.NewRequest("GET", "/v1/content", nil), grant, file)
+	if w.Code < 400 {
+		t.Fatalf("reported success before opening: %d", w.Code)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".", file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := grant.List(ctx, file); err == nil {
+		t.Fatal("listed parent")
+	}
+	if _, err := grant.Space(ctx, file); err == nil {
+		t.Fatal("queried parent")
+	}
 }
