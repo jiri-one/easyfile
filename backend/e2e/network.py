@@ -3,8 +3,12 @@ import json
 import os
 from pathlib import Path
 import random
+import select
 import shutil
 import signal
+import socket
+import socketserver
+import threading
 import time
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
@@ -24,8 +28,61 @@ def setup(c, test):
     c.pc.start()
     c.nas.start()
     c.server.start()
+    if test == test_slow_folder_transfer:
+        return
     pair(c.pc, c.nas)
     pair(c.pc, c.server)
+
+
+def test_slow_folder_transfer(c):
+    pc, nas = c.pc, c.nas
+
+    class Relay(socketserver.BaseRequestHandler):
+        def handle(self):
+            with socket.create_connection(('127.0.0.1', nas.port)) as other:
+                targets = {self.request: other, other: self.request}
+                for stream in targets:
+                    stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                try:
+                    while True:
+                        for stream in select.select(list(targets), [], [])[0]:
+                            data = stream.recv(256 << 10)
+                            if not data:
+                                return
+                            time.sleep(0.01)
+                            targets[stream].sendall(data)
+                except ConnectionError:
+                    return
+
+    class Proxy(socketserver.ThreadingTCPServer):
+        request_queue_size = 64
+        daemon_threads = True
+
+    relay = c.stack.enter_context(Proxy(('127.0.0.1', 0), Relay))
+    thread = threading.Thread(target=relay.serve_forever)
+    thread.start()
+    c.stack.callback(thread.join)
+    c.stack.callback(relay.shutdown)
+    address = f'127.0.0.1:{relay.server_address[1]}'
+    peer = pc.post('/v1/connections', name='slow', kind='easyfile', address=address)['id']
+    pc.post(f'/v1/connections/{peer}/connect', code=nas.post('/v1/pairing')['code'])
+    source, target, back = pc.home / 'tree', nas.home / 'tree', pc.home / 'back'
+    back.mkdir()
+    for i in range(200):
+        folder = source / str(i)
+        folder.mkdir(parents=True)
+        (folder / 'file').write_text(str(i))
+    start = time.monotonic()
+    pc.clean('copy', [source], (peer, nas.home))
+    before = (target / '0/file').stat()
+    pc.clean('copy', [source], (peer, nas.home), conflicts='newer')
+    assert before.st_ino == (target / '0/file').stat().st_ino
+    pc.clean('move', [(peer, target)], back)
+    elapsed = time.monotonic() - start
+    assert not target.exists()
+    same(wire(source), wire(back / 'tree'))
+    # Six serial passes would spend at least 24 seconds just waiting for replies.
+    assert elapsed < 18, f'{elapsed:.2f} seconds for 200 folders at 20 ms'
 
 
 def test_up_and_down(c):
