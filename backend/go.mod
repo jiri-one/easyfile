@@ -4,7 +4,6 @@ go 1.27
 
 require (
 	github.com/coder/websocket v1.8.17
-	github.com/fsnotify/fsnotify v1.9.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/hanwen/go-fuse/v2 v2.12.1
 	github.com/jlaffaye/ftp v0.2.4

@@ -4,11 +4,9 @@ import (
 	"context"
 	"net/http"
 	"sync"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/fsnotify/fsnotify"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
@@ -127,43 +125,9 @@ func (s *Server) watch(ctx context.Context, c *client, l api.Location) {
 	if err != nil {
 		return
 	}
-	changed := func() { c.enqueue(api.Event{Type: api.Changed, Location: &l}) }
-	if f != s.Local {
-		if w, ok := f.(interface {
-			Watch(context.Context, string, func()) error
-		}); ok {
-			w.Watch(ctx, l.Path, changed)
-		}
-		return
-	}
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return
-	}
-	defer w.Close()
-	if w.Add(local.Decode(l.Path)) != nil {
-		return
-	}
-	var tick <-chan time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case _, ok := <-w.Events:
-			if !ok {
-				return
-			}
-			if tick == nil {
-				tick = time.After(75 * time.Millisecond)
-			}
-		case _, ok := <-w.Errors:
-			if !ok {
-				return
-			}
-			changed()
-		case <-tick:
-			tick = nil
-			changed()
-		}
+	if w, ok := f.(interface {
+		Watch(context.Context, string, func()) error
+	}); ok {
+		w.Watch(ctx, l.Path, func() { c.enqueue(api.Event{Type: api.Changed, Location: &l}) })
 	}
 }

@@ -112,8 +112,10 @@ func systemPath(path string) bool {
 func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
 	if f.Storage != nil {
 		var places []api.Place
+		kind := api.Storage
 		for _, root := range f.Storage() {
-			places = append(places, api.Place{Path: Encode(root), Kind: api.Storage})
+			places = append(places, api.Place{Path: Encode(root), Kind: kind})
+			kind = api.Removable
 		}
 		return places, nil
 	}

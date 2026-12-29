@@ -68,6 +68,24 @@ func mountPlace(t *testing.T, place files.FS) (*Mount, string) {
 	return m, name
 }
 
+func TestWatchTellsThatDiskWentAway(t *testing.T) {
+	_, m, name := mounted(t)
+	changed := make(chan struct{}, 10)
+	go (&local.FS{}).Watch(t.Context(), filepath.Dir(name), func() { changed <- struct{}{} })
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-changed:
+		t.Fatal("nothing has happened yet")
+	default:
+	}
+	m.Close()
+	select {
+	case <-changed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("unmounting was not noticed")
+	}
+}
+
 func TestMountedLinkStaysInsideConnection(t *testing.T) {
 	f := remoteFolder{stat: func(context.Context, string) (files.Details, error) {
 		entry := files.Entry{Kind: files.Link, Target: "\U0010ff00../other", Mode: 0777}

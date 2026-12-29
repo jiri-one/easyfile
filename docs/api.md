@@ -70,7 +70,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 [{"path": "/home/ann", "kind": "home"}, {"path": "/mnt/nfs1", "kind": "network"}]
 ```
 
-`kind` is `home`, `root`, `disk`, `removable`, `network` or `storage` (shared storage on Android). Listing the places never waits for a network disk.
+`kind` is `home`, `root`, `disk`, `removable`, `network` or `storage` (the shared storage of a phone, whose cards and USB drives are `removable`). Listing the places never waits for a network disk.
 
 ## Files
 

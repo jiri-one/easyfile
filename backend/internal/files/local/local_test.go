@@ -120,7 +120,7 @@ func TestStorageRoots(t *testing.T) {
 	f := &FS{Storage: func() []string { return []string{phone, card} }}
 	p, err := f.Places(t.Context())
 	must(t, err)
-	if len(p) != 2 || p[0].Path != phone || p[1].Path != card || p[1].Kind != api.Storage {
+	if len(p) != 2 || p[0].Path != phone || p[1].Path != card || p[0].Kind != api.Storage || p[1].Kind != api.Removable {
 		t.Fatal(p)
 	}
 	must(t, os.Mkdir(phone+"/dir", 0700))
