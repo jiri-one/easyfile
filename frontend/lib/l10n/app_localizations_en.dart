@@ -298,6 +298,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connAddress => 'Address';
 
   @override
+  String get connBusy =>
+      'A job is using this connection. Cancel the job first.';
+
+  @override
   String get connCode => 'Pairing code';
 
   @override
@@ -616,6 +620,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String jobWaiting(Object machine) {
     return 'Waiting for $machine';
   }
+
+  @override
+  String get jobWaitingDisk => 'Waiting for the disk or folder';
 
   @override
   String opAlways(Object type) {

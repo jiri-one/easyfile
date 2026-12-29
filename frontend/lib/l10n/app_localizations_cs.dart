@@ -298,6 +298,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connAddress => 'Adresa';
 
   @override
+  String get connBusy =>
+      'Toto připojení právě používá úloha. Nejdřív ji zrušte.';
+
+  @override
   String get connCode => 'Párovací kód';
 
   @override
@@ -614,6 +618,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String jobWaiting(Object machine) {
     return 'Čeká se na $machine';
   }
+
+  @override
+  String get jobWaitingDisk => 'Čeká se na disk nebo složku';
 
   @override
   String opAlways(Object type) {

@@ -451,6 +451,14 @@ void main() {
       showJobs(context);
       await tester.pumpAndSettle();
       expect(find.textContaining('Waiting for Storage'), findsOneWidget);
+      backend.jobs = [job(JobState.waiting, error: 'offline', from: local)];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('Waiting for the disk or folder'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('other machine'), findsNothing);
       backend.jobs = [job(JobState.failed, error: 'denied')];
       backend.update();
       await tester.pump(const Duration(seconds: 1));

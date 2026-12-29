@@ -29,42 +29,49 @@ String errorMessage(BuildContext context, Object error) {
   };
 }
 
-class ErrorMessage extends StatelessWidget {
-  const ErrorMessage(this.error, {super.key});
+class ErrorDetails extends StatelessWidget {
+  const ErrorDetails(this.error, {super.key});
   final Object error;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '${AppLocalizations.of(context).dialogDetails}: $error',
+    style: const TextStyle(color: secondaryInk),
+  );
+}
+
+class ErrorMessage extends StatelessWidget {
+  const ErrorMessage(this.error, {super.key, this.reason});
+  final Object error;
+  final String? reason;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(
-        errorMessage(context, error),
+        reason ?? errorMessage(context, error),
         style: const TextStyle(fontWeight: FontWeight.bold),
       ),
-      if (error.toString().isNotEmpty)
-        Text(
-          '${AppLocalizations.of(context).dialogDetails}: $error',
-          style: const TextStyle(color: secondaryInk),
-        ),
+      if (error.toString().isNotEmpty) ErrorDetails(error),
     ],
   );
 }
 
-Future<void> showProblem(BuildContext context, Object error) =>
-    showSheet<void>(context, (context) {
-      final t = AppLocalizations.of(context);
-      return FileDialog(
-        title: t.dialogError,
-        actions: [
-          FileButton(
-            t.dialogClose,
-            () => Navigator.pop(context),
-            autofocus: true,
-          ),
-        ],
-        child: ErrorMessage(error),
-      );
-    });
+Future<void> showProblem(
+  BuildContext context,
+  Object error, {
+  String? reason,
+}) => showSheet<void>(context, (context) {
+  final t = AppLocalizations.of(context);
+  return FileDialog(
+    title: t.dialogError,
+    actions: [
+      FileButton(t.dialogClose, () => Navigator.pop(context), autofocus: true),
+    ],
+    child: ErrorMessage(error, reason: reason),
+  );
+});
 
 Future<bool> confirmAction(
   BuildContext context,

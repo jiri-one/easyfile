@@ -62,7 +62,9 @@ class _Connections extends StatelessWidget {
       try {
         await client.removeConnection(c.id);
       } catch (error) {
-        if (context.mounted) await showProblem(context, error);
+        if (!context.mounted) return;
+        final busy = error is BackendError && error.code == ErrorCode.invalid;
+        await showProblem(context, error, reason: busy ? t.connBusy : null);
       }
     }
   }

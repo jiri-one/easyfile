@@ -74,7 +74,10 @@ class _Client extends FakeClient {
   Future<void> disconnect(String id) async => disconnected = id;
 
   @override
-  Future<void> removeConnection(String id) async => removed = id;
+  Future<void> removeConnection(String id) async {
+    if (refusal case final error?) throw error;
+    removed = id;
+  }
 
   @override
   Future<List<SshHost>> sshHosts() async => [
@@ -372,11 +375,21 @@ void main() {
     await tester.tap(find.byTooltip('Disconnect'));
     await tester.pumpAndSettle();
     expect(client.disconnected, 'ftp');
-    await tester.tap(find.byTooltip('Remove'));
+    Future<void> remove() async {
+      await tester.tap(find.byTooltip('Remove'));
+      await tester.pumpAndSettle();
+      expect(client.removed, isNull);
+      await tester.tap(find.text('Remove').last);
+      await tester.pumpAndSettle();
+    }
+
+    client.refusal = const BackendError(ErrorCode.invalid, '');
+    await remove();
+    expect(find.textContaining('A job is using this'), findsOneWidget);
+    await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
-    expect(client.removed, isNull);
-    await tester.tap(find.text('Remove').last);
-    await tester.pumpAndSettle();
+    client.refusal = null;
+    await remove();
     expect(client.removed, 'ftp');
   });
 

@@ -230,6 +230,8 @@ class _JobView extends StatelessWidget {
       JobState.running => t.jobRunning,
       JobState.asking => t.jobAsking,
       JobState.paused => t.jobPaused,
+      JobState.waiting when other == null && job.machine == local =>
+        t.jobWaitingDisk,
       JobState.waiting => t.jobWaiting(machine(other ?? job.machine)),
       JobState.done => t.jobDone,
       JobState.failed => t.jobFailed,
@@ -282,7 +284,7 @@ class _JobView extends StatelessWidget {
         ),
         if (job.current.isNotEmpty) Text(job.current),
         if (state == JobState.waiting && job.errors.isNotEmpty)
-          ErrorMessage(job.errors.last),
+          ErrorDetails(job.errors.last),
         Wrap(
           spacing: 8,
           runSpacing: 6,

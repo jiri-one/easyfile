@@ -671,6 +671,12 @@ abstract class AppLocalizations {
   /// **'Address'**
   String get connAddress;
 
+  /// No description provided for @connBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'A job is using this connection. Cancel the job first.'**
+  String get connBusy;
+
   /// No description provided for @connCode.
   ///
   /// In en, this message translates to:
@@ -1258,6 +1264,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Waiting for {machine}'**
   String jobWaiting(Object machine);
+
+  /// No description provided for @jobWaitingDisk.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the disk or folder'**
+  String get jobWaitingDisk;
 
   /// No description provided for @opAlways.
   ///

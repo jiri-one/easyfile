@@ -161,6 +161,7 @@ Job job(
   int? conflictCount,
   String? error,
   String? name,
+  String from = 'nas',
 }) => Job.fromJson({
   'id': id,
   'kind': kind.name,
@@ -171,7 +172,7 @@ Job job(
   'started': 1,
   'finished': finished,
   'errorCount': error == null ? 0 : 1,
-  'sources': [Location('/source/${name ?? 'test.txt'}', fs: 'nas').toJson()],
+  'sources': [Location('/source/${name ?? 'test.txt'}', fs: from).toJson()],
   'dest': const Location('/target').toJson(),
   'files': {'done': 0, 'total': 1},
   'bytes': {'done': done, 'total': 100},
