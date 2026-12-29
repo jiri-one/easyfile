@@ -9,20 +9,20 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 ## Basics
 
-Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. Each JSON request has a ten-second read deadline and a 16 MiB limit. With a transfer ticket the limit is 1 MiB. Pairing has its own smaller limit.
+Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to ten seconds for more data while reading a JSON request. The body limit is 16 MiB, or 256 KiB with a transfer ticket. Pairing has its own limits.
 
-A backend applies these limits while reading a JSON reply from another machine.
+When reading a JSON reply from another machine, the backend buffers at most 1 MiB of an unfinished value. The following limits apply to the whole reply.
 
 | reply | maximum size | maximum items |
 |---|---|---|
 | folder or trash | 128 MiB | 1,048,576 entries |
-| job | 64 MiB | 1,048,576 sources, 1,000 conflicts and 101 errors |
+| job | 16 MiB | 1,048,576 sources, 1,000 conflicts and 101 errors |
 | `stats` | 16 MiB | 1,024 results |
 | places | 16 MiB | 16,384 places |
 | search | 1 MiB per line | |
 | other JSON object | 1 MiB | |
 
-File contents stream separately. A slow folder listing, size calculation or flush can take longer than the 30-second connection timeout. While it waits for the reply, the client checks every 15 seconds that the machine can answer an empty `stats` request.
+File contents stream separately. Until the response headers arrive, and throughout a search, the client sends an empty `stats` request every 15 seconds. A reply keeps the original connection open during slow disk operations. The client retries a failed check after three seconds. The connection times out after 30 seconds without progress.
 
 A **location** is a place and an absolute path in it:
 
@@ -99,7 +99,7 @@ An **entry**:
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
 | `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?}`. Reports a link itself. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. |
-| `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
+| `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Backends split requests for files and their parents into batches of up to 32 KiB of JSON, sending a longer path alone. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
 | `POST /v1/stats?parents=1` | For local sources, the same request returns only `{"device", "inode"}` per parent folder, or `null` for a missing folder. Read and move tickets allow only the exact paths originally selected. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
 | `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
@@ -129,7 +129,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. A partial file counts as progress only when the destination confirms a larger saved size at the next start. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -210,7 +210,9 @@ An orderly shutdown keeps resumable parts. Cancellation removes them when the de
 
 A job waiting for its machine before dispatch can be cancelled immediately. Cancellation of a direct transfer stops the local job, asks the runner to clean up and revokes the ticket even when the runner is away. An unavailable runner can leave an unfinished file. If a job without a ticket may have started but the reply was lost, cancellation reports `offline` until the machine confirms the job.
 
-The backend that started a job records its own start and finish times. A finished job can be forgotten here even if its machine is offline or the connection has been removed. The backend retries pending ticket removals separately, including after a restart or after the job was forgotten.
+The backend that started a job records its own start and finish times. A finished job can be forgotten here even if its machine is offline or the connection has been removed. A retry that the runner refuses leaves the previous result in place and releases the new ticket. If the retry was sent and the answer was lost, the backend follows the job on the runner.
+
+The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass. If a full disk prevents saving a cancellation, the request returns `no_space` and the change holds only in memory.
 
 ### Where a job runs
 
@@ -234,6 +236,8 @@ For a direct transfer the app’s backend sends one `peer` with the job. All loc
 ```
 
 Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations. A backend following the job can add `follow=1` to `POST /v1/jobs` and `GET /v1/jobs/{id}` to receive an empty `sources` array. It already has the selection.
+
+A backend following a job reports `invalid` for unknown kinds, states or error codes and for negative counts. Missing lists become empty arrays. It trims remote error messages to 1 KiB and error paths and the current file name to 4 KiB, keeping whole UTF-8 characters.
 
 `POST /v1/tickets` accepts `{"paths": ["/srv/data/a", "/srv/data/b"], "rights": "read"}` and returns `{"id", "token"}`. The issuing backend stores the paths, rights and optional names. The JWT identifies the ticket by `jti`, so its length is independent of the number of files. A ticket expires after seven days. `DELETE /v1/tickets/{id}` ends the ticket and interrupts open requests using it.
 
@@ -261,7 +265,7 @@ The runner reverses its own work. Only the device that started a job can request
 {"type": "paired", "device": {…}}
 ```
 
-A running job is sent at most four times a second. The client sends the folders it shows, each message replaces the previous one:
+Job events sent to paired machines carry an empty `sources` array. The local app receives the selection. A running job is sent at most four times a second. The client sends the folders it shows, each message replaces the previous one:
 
 ```json
 {"watch": [{"fs": "local", "path": "/home/ann"}, {"fs": "nas", "path": "/srv"}]}
@@ -294,13 +298,13 @@ An unknown SSH key or an untrusted FTP certificate causes `unknown_host`. Send t
 
 FTP uses explicit TLS when the server offers it. An address beginning with `ftps://` requires TLS. Once the connection remembers a key, it also refuses a server that stops offering TLS. A replacement key is accepted when the new certificate validates for this host against the system trust store. Otherwise the connection reports `host_key_changed`. Changing the FTP address clears the remembered key.
 
-FTP and SFTP directory replies are limited to 32 MiB and 262,144 lines or names. A copy within one FTP server can use temporary space for the whole file on the disk that holds the backend state.
+FTP and SFTP directory replies are limited to 32 MiB and 262,144 lines or names. Each FTP control reply is limited to 1 MiB. SFTP sends an SSH keepalive every 15 seconds. A copy within one FTP server can use temporary space for the whole file on the disk that holds the backend state.
 
 ## Pairing
 
 The parts are common ones: TLS, a code that works like the join token of Docker Swarm, and a JWT for the machine that was let in.
 
-Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections, with at most 64 per address awaiting authentication. A pairing request has a 4 KiB body limit and a ten-second read deadline.
+Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections. At most 64 from one address may be open without a device token, including connections with a transfer ticket. At either limit the oldest connection without any verified token in that group makes room for the next one. If every connection in the group has a verified token, the listener refuses the new one. A pairing request has a 4 KiB body limit and a ten-second read deadline.
 
 On the machine that lets in, over the socket:
 
