@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
@@ -113,13 +114,49 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	return nil, &files.Error{Code: e.Error.Code, Path: e.Error.Path, Err: errors.New(e.Error.Message)}
 }
 
+func replySize(out any) int64 {
+	switch out.(type) {
+	case *api.Listing, *[]api.Trashed:
+		return 128 << 20
+	case *api.Job:
+		return 64 << 20
+	case *[]api.Place, *[]api.StatResult:
+		return 16 << 20
+	default:
+		return 1 << 20
+	}
+}
+
+func limitItems[T any](limit int64) *jsonv2.Unmarshalers {
+	return jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, _ *T) error {
+		if kind, n := d.StackIndex(d.StackDepth()); kind == '[' && n >= limit {
+			return &files.Error{Code: files.Invalid, Err: errors.New("too many items in reply")}
+		}
+		return errors.ErrUnsupported
+	})
+}
+
+var replyLimits = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
+	limitItems[files.Entry](1<<20),
+	limitItems[api.Trashed](1<<20),
+	limitItems[api.Place](1<<14),
+	limitItems[api.StatResult](files.MaxStats),
+	limitItems[api.Location](1<<20),
+	limitItems[api.Conflict](1000),
+	limitItems[api.Error](101),
+))
+
 func decodeReply(resp *http.Response, out any, limit int64) error {
 	large := &files.Error{Code: files.Invalid, Err: errors.New("JSON reply too large")}
 	if resp.ContentLength > limit {
 		return large
 	}
+	// Up to 3 MiB, even an array of empty objects cannot reach the entry limit.
+	if _, ok := out.(*api.Listing); ok && resp.ContentLength > 0 && resp.ContentLength <= 3<<20 {
+		return jsonv2.UnmarshalRead(io.LimitReader(resp.Body, resp.ContentLength), out)
+	}
 	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
-	err := jsonv2.UnmarshalRead(body, out)
+	err := jsonv2.UnmarshalRead(body, out, replyLimits)
 	if body.N == 0 {
 		return large
 	}
@@ -143,7 +180,7 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 	if out == nil {
 		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
 	} else {
-		err = decodeReply(resp, out, 64<<20)
+		err = decodeReply(resp, out, replySize(out))
 	}
 	if err != nil {
 		return offline(ctx, err)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -199,6 +200,17 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	// A known length lets the peer decode small folders without counting each entry.
+	if list, ok := v.(api.Listing); ok && len(list.Entries) <= 1<<14 {
+		b, err := json.Marshal(v)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		w.Write(b)
+		return
+	}
 	json.NewEncoder(w).Encode(v)
 }
 func describeError(err error) api.Error {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -90,10 +91,11 @@ func peerSearch(ctx context.Context, peer *remote.Client, q api.Search, root str
 		defer close(results)
 		defer body.Close()
 		prefix := strings.TrimSuffix(q.Path, "/") + "/"
-		decoder := json.NewDecoder(body)
-		for {
+		lines := bufio.NewScanner(body)
+		lines.Buffer(nil, 1<<20)
+		for lines.Scan() {
 			var item search.Result
-			if decoder.Decode(&item) != nil {
+			if json.Unmarshal(lines.Bytes(), &item) != nil {
 				return
 			}
 			if item.Found != nil {

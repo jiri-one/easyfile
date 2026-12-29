@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/search"
 )
 
@@ -150,5 +152,29 @@ func TestSearchStreamsAndStopsAtDisconnect(t *testing.T) {
 		t.Logf("headers %s, first result %s, cancellation %s", headers, elapsed, time.Since(disconnect))
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("search continued after disconnect")
+	}
+}
+
+func TestLargeSearchLine(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	original := nas.Mux
+	nas.Mux = http.NewServeMux()
+	nas.Mux.Handle("/", original)
+	nas.Mux.HandleFunc("POST /v1/search", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, strings.Repeat(" ", 1<<20)+`{"done":{"files":0}}`)
+	})
+	id := connectPeer(t, pc, nas, "nas", true)
+	f, err := pc.Resolve(t.Context(), api.Location{FS: id, Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := peerSearch(t.Context(), f.(*remote.Client), api.Search{}, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := <-ch; ok {
+		t.Fatal("oversized search result accepted")
 	}
 }

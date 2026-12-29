@@ -154,7 +154,7 @@ func TestListingAcceptsOnlySingleNames(t *testing.T) {
 
 func TestOversizedReply(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", "67108865")
+		w.Header().Set("Content-Length", "134217729")
 		fmt.Fprint(w, `{"path":"/box","entries":[]}`)
 	})
 	if _, err := c.Listing(t.Context(), "/box"); files.CodeOf(err) != files.Invalid {
@@ -169,5 +169,38 @@ func TestChunkedReplyLimit(t *testing.T) {
 		if len(body) == 3 && err != nil || len(body) > 3 && files.CodeOf(err) != files.Invalid {
 			t.Fatalf("reply %q, error %v", body, err)
 		}
+	}
+}
+
+func TestReplyItemLimits(t *testing.T) {
+	for _, test := range []struct {
+		name, prefix, suffix string
+		limit                int
+		reply                any
+	}{
+		{"stats", "[", "]", files.MaxStats, &[]api.StatResult{}},
+		{"conflicts", `{"conflicts":[`, "]}", 1000, &api.Job{}},
+		{"errors", `{"errors":[`, "]}", 101, &api.Job{}},
+		{"places", "[", "]", 1 << 14, &[]api.Place{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, n := range []int{test.limit, test.limit + 1} {
+				body := test.prefix + strings.Repeat("{},", n-1) + "{}" + test.suffix
+				resp := &http.Response{Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1}
+				err := decodeReply(resp, test.reply, 1<<20)
+				if n == test.limit && err != nil || n > test.limit && files.CodeOf(err) != files.Invalid {
+					t.Fatalf("%d items, error %v", n, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSmallReplyLimit(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, strings.Repeat(" ", 1<<20)+"{}")
+	})
+	if _, err := c.Space(t.Context(), "/"); files.CodeOf(err) != files.Invalid {
+		t.Fatal(err)
 	}
 }
