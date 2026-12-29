@@ -156,3 +156,14 @@ func (d *fullTarget) Put(_ context.Context, name string, r io.Reader, opts files
 	}
 	return &files.Error{Code: files.NoSpace, Path: name}
 }
+
+func TestCancelAfterLastFile(t *testing.T) {
+	m := manager(t, t.TempDir())
+	source := t.TempDir() + "/data"
+	check(t, os.WriteFile(source, []byte("file"), 0600))
+	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: source}}, Dest: &api.Location{Path: t.TempDir()}})
+	check(t, err)
+	wait(t, m, j.ID, api.Done)
+	check(t, m.Action("", j.ID, "cancel", api.Answer{}))
+	wait(t, m, j.ID, api.Done)
+}

@@ -323,6 +323,11 @@ func (m *Manager) Close() {
 func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	m.mu.Lock()
 	t := m.find(owner, id)
+	// The last file can finish while cancellation is in flight.
+	if t != nil && action == "cancel" && t.Job.Finished != 0 {
+		m.mu.Unlock()
+		return nil
+	}
 	if t != nil && t.Remote != nil {
 		d, finished, spec, state := *t.Remote, t.Job.Finished != 0, t.Spec, t.Job.State
 		m.mu.Unlock()
