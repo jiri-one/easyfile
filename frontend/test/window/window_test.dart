@@ -242,9 +242,10 @@ void main() {
 
   testWidgets('unpacking is offered only for archives', (tester) async {
     final s = Screen();
-    s.client.entries = [file('a.TAR.GZ'), file('b.txt')];
+    s.client.entries = [file('a.TAR.GZ'), file('b.tar.xz'), file('c.txt')];
     await s.show(tester);
     for (final (key, found) in [
+      (LogicalKeyboardKey.arrowDown, findsOneWidget),
       (LogicalKeyboardKey.arrowDown, findsOneWidget),
       (LogicalKeyboardKey.end, findsNothing),
     ]) {

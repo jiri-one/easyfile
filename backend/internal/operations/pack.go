@@ -19,10 +19,9 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-func archiveName(name string) bool {
+func canPack(name string) bool {
 	name = strings.ToLower(name)
-	return strings.HasSuffix(name, ".zip") || strings.HasSuffix(name, ".tar.gz") ||
-		strings.HasSuffix(name, ".tar.zst")
+	return isZip(name) || strings.HasSuffix(name, ".tar.gz") || strings.HasSuffix(name, ".tar.zst")
 }
 
 func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
@@ -92,7 +91,7 @@ type archiveWriter struct {
 
 func newWriter(output io.Writer, name string) (*archiveWriter, error) {
 	name = strings.ToLower(name)
-	if strings.HasSuffix(name, ".zip") {
+	if isZip(name) {
 		return &archiveWriter{zip: zip.NewWriter(output)}, nil
 	}
 	var compressor io.WriteCloser

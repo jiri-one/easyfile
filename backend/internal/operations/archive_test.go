@@ -3,8 +3,12 @@ package operations
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
+	"encoding/base64"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,6 +79,36 @@ func TestArchiveSkipsEscapingAndCollidingPaths(t *testing.T) {
 	}
 	if len(run.errors) < 3 {
 		t.Fatal(run.errors)
+	}
+}
+
+func TestUnpackTarballsOfOtherPrograms(t *testing.T) {
+	decode := func(text string) []byte {
+		data, err := base64.StdEncoding.DecodeString(text)
+		must(t, err)
+		return data
+	}
+	bz2 := decode("QlpoOTFBWSZTWYokX10AAHH7gMkAAAFAAfeABAB2IZ5gCAggAFRCntUNGmho9QNPU2oJIpkAAAaB9KodCD2CEIvlhSUO0UCG" +
+		"THEbYChFwNJiKa2iKX6IsFS6AwAKb7sKdUb1qu8avKWpmZF+LuSKcKEhFEi+ug==")
+	plain, err := io.ReadAll(bzip2.NewReader(bytes.NewReader(bz2)))
+	must(t, err)
+	for ext, data := range map[string][]byte{
+		".tar": plain, ".tar.bz2": bz2, ".TBZ2": bz2,
+		".tar.xz": decode("/Td6WFoAAATm1rRGBMBzgFAhARwAAAAAAAAAAN3vzVTgJ/8Aa10AMhpKpyW/jDHQ7ZJE0Y5n/X8xKplN15m6aq0gFJiQ" +
+			"U2P4ks7X69sWy6sb6YiQmPEs4wOLKSH48tfhf5NnM8y8Q0beL9/8LiJuWD3McpC6zv0Uwe1iSQ1Ke7NPqrslu2FpvvEwaEVWFVGo6gAA" +
+			"AJBXS5y2A4KBAAGPAYBQAADrwzaQscRn+wIAAAAABFla"),
+	} {
+		dir := t.TempDir()
+		must(t, os.WriteFile(dir+"/data"+ext, data, 0600))
+		run := &testRun{disk: &local.FS{}}
+		_, err := Run(t.Context(), run, job(api.Unpack, dir, dir+"/data"+ext), run, Options{})
+		must(t, err)
+		if body, err := os.ReadFile(dir + "/dir/note.txt"); err != nil || string(body) != "body" || len(run.errors) > 0 {
+			t.Errorf("%s: %q, %v, %v", ext, body, err, run.errors)
+		}
+	}
+	if Validate(job(api.Pack, "/data.tar.bz2", "/dir")) == nil {
+		t.Error("nothing here writes bzip2")
 	}
 }
 

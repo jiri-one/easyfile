@@ -45,8 +45,12 @@ Future<bool> unpackFiles(
 ) => chooseTarget(context, archives, target, JobKind.unpack);
 
 const _archives = ['.zip', '.tar.gz', '.tar.zst'];
+final _readable = RegExp(
+  r'\.(zip|tar|tgz|tbz2|txz|tzst|tar\.(gz|bz2|xz|zst))$',
+  caseSensitive: false,
+);
 
-bool isArchive(String name) => _archives.any(name.toLowerCase().endsWith);
+bool isArchive(String name) => _readable.hasMatch(name);
 
 /// Whether the user started the job.
 Future<bool> chooseTarget(

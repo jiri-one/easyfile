@@ -21,7 +21,7 @@ Aplikace jen ukazuje průběh. Můžete ji zavřít nebo počítač vypnout a ko
 - **Vaše programy** otevřou soubory z jiných zařízení, jako by byly na vašem disku, takže se ve filmu na NASu dá přetáčet. **Otevřít pomocí…** umí změnit i výchozí program.
 - **Prohlížeč** obrázků a textů libovolné velikosti, F4 pro váš editor, F9 pro váš terminál ve složce.
 - **Hledání** podle názvu, textu, druhu, velikosti a data, i s regulárními výrazy. Běží na zařízení, které soubory má, a s výsledky se pracuje jako se složkou.
-- **Archivy**: zabalí a rozbalí `.zip`, `.tar.gz` a `.tar.zst`.
+- **Archivy**: zabalí a rozbalí `.zip`, `.tar.gz` a `.tar.zst`, rozbalí i `.tar`, `.tar.bz2` a `.tar.xz`.
 - **V telefonu** stejný správce s jedním panelem najednou a přístup k telefonu z ostatních zařízení.
 - Každou klávesovou zkratku jde změnit.
 

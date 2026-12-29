@@ -133,7 +133,7 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 | `copy`, `move` | `sources` go into the folder `dest`. `name` renames a single source. |
 | `trash`, `delete` | `sources` only. `trash` fails with `no_trash` where there is none. |
 | `pack` | `sources` into the archive `dest`; its extension gives the format: `.zip`, `.tar.gz`, `.tar.zst`. |
-| `unpack` | the archive `sources[0]` into the folder `dest`. |
+| `unpack` | the archive `sources[0]` into the folder `dest`. Also reads `.tar`, `.tar.bz2`, `.tar.xz` and the short names `.tgz`, `.tbz2`, `.txz`, `.tzst`. |
 
 `conflicts` says what happens to files that already exist: `ask`, `overwrite`, `newer` (overwrite older ones), `skip` or `rename` (keep both). Existing folders are merged.
 

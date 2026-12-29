@@ -3,6 +3,8 @@ package operations
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -14,7 +16,52 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz"
 )
+
+// Archives come from strangers, so none of them may choose how much memory it needs.
+const windowLimit = 64 << 20
+
+var tarballs = map[string]func(io.Reader) (io.ReadCloser, error){
+	".tar":     openTar,
+	".tar.gz":  openGzip,
+	".tgz":     openGzip,
+	".tar.bz2": openBzip2,
+	".tbz2":    openBzip2,
+	".tar.xz":  openXz,
+	".txz":     openXz,
+	".tar.zst": openZstd,
+	".tzst":    openZstd,
+}
+
+func openTar(in io.Reader) (io.ReadCloser, error)   { return io.NopCloser(in), nil }
+func openGzip(in io.Reader) (io.ReadCloser, error)  { return gzip.NewReader(in) }
+func openBzip2(in io.Reader) (io.ReadCloser, error) { return io.NopCloser(bzip2.NewReader(in)), nil }
+
+func openXz(in io.Reader) (io.ReadCloser, error) {
+	out, err := xz.ReaderConfig{DictCap: windowLimit}.NewReader(bufio.NewReader(in))
+	return io.NopCloser(out), err
+}
+
+func openZstd(in io.Reader) (io.ReadCloser, error) {
+	out, err := zstd.NewReader(in, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(windowLimit))
+	if err != nil {
+		return nil, err
+	}
+	return out.IOReadCloser(), nil
+}
+
+func tarball(name string) func(io.Reader) (io.ReadCloser, error) {
+	name = strings.ToLower(name)
+	for extension, open := range tarballs {
+		if strings.HasSuffix(name, extension) {
+			return open
+		}
+	}
+	return nil
+}
+
+func isZip(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".zip") }
 
 type archiveSource struct {
 	ctx     context.Context
@@ -36,7 +83,7 @@ func (a *archiveSource) ReadAt(buf []byte, offset int64) (int, error) {
 }
 
 func (a *archiveSource) walk(scan bool, visit visitor) error {
-	if strings.HasSuffix(strings.ToLower(a.name), ".zip") {
+	if isZip(a.name) {
 		var source io.ReaderAt = a
 		if _, ok := a.place.(*local.FS); ok {
 			file, err := a.place.Open(a.ctx, a.name, 0)
@@ -53,22 +100,11 @@ func (a *archiveSource) walk(scan bool, visit visitor) error {
 		return err
 	}
 	defer reader.Close()
-	var input io.Reader
-	if strings.HasSuffix(strings.ToLower(a.name), ".tar.gz") {
-		decoder, err := gzip.NewReader(reader)
-		if err != nil {
-			return err
-		}
-		defer decoder.Close()
-		input = decoder
-	} else {
-		decoder, err := zstd.NewReader(reader, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(32<<20))
-		if err != nil {
-			return err
-		}
-		defer decoder.Close()
-		input = decoder
+	input, err := tarball(a.name)(reader)
+	if err != nil {
+		return err
 	}
+	defer input.Close()
 	archive := tar.NewReader(input)
 	for {
 		if err := a.control.Check(); err != nil {

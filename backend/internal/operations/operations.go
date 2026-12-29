@@ -101,10 +101,10 @@ func Validate(spec api.JobSpec) error {
 	}
 	switch spec.Kind {
 	case api.Copy, api.Move, api.Pack, api.Unpack:
-		if spec.Kind == api.Unpack && (len(spec.Sources) != 1 || !archiveName(spec.Sources[0].Path)) {
+		if spec.Kind == api.Unpack && (len(spec.Sources) != 1 || !canUnpack(spec.Sources[0].Path)) {
 			return invalid("")
 		}
-		if spec.Kind == api.Pack && (spec.Dest == nil || !archiveName(spec.Dest.Path)) {
+		if spec.Kind == api.Pack && (spec.Dest == nil || !canPack(spec.Dest.Path)) {
 			return invalid("")
 		}
 		if (spec.Kind == api.Pack || spec.Kind == api.Unpack) && spec.Name != "" {

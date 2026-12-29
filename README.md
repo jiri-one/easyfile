@@ -21,7 +21,7 @@ The app only shows the progress. Close it or turn the computer off, and the copy
 - **Your programs** open files of other machines as if they were on your disk, so a player can seek in a film on the NAS. **Open with…** can also change the default program.
 - **A viewer** for images and for text of any size, F4 for your editor, F9 for your terminal in the folder.
 - **Search** by name, text, kind, size and date, with regular expressions. It runs on the machine that has the files, and the results work like a folder.
-- **Archives**: packs and unpacks `.zip`, `.tar.gz` and `.tar.zst`.
+- **Archives**: packs and unpacks `.zip`, `.tar.gz` and `.tar.zst`, unpacks also `.tar`, `.tar.bz2` and `.tar.xz`.
 - **On a phone** the same manager with one panel at a time, and access to the phone from your other machines.
 - Every shortcut can be changed.
 

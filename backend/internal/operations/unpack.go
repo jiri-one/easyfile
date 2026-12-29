@@ -30,6 +30,8 @@ type extraction struct {
 	root   *os.Root
 }
 
+func canUnpack(name string) bool { return isZip(name) || tarball(name) != nil }
+
 func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
 	source := spec.Sources[0]
 	input, err := resolver.Resolve(ctx, source)
