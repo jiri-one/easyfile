@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -120,30 +119,45 @@ func TestCopyOnSynchronousMount(t *testing.T) {
 		must(t, os.Remove(dst+"/data"))
 	})
 
-	t.Run("cancel", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		r := &diskProgress{testRun: &testRun{disk: disk}, step: func(int64) { cancel() }}
-		_, err := Run(ctx, r, spec, r, Options{})
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal(err, r.errors)
-		}
-		entries, err := os.ReadDir(dst)
-		must(t, err)
-		if len(entries) != 0 {
-			t.Fatal(entries)
-		}
-	})
+	for _, cause := range []error{context.Canceled, ErrStopping} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			ctx, stop := context.WithCancelCause(t.Context())
+			defer stop(nil)
+			r := &diskProgress{testRun: &testRun{disk: disk}, step: func(int64) { stop(cause) }}
+			_, err := Run(ctx, r, spec, r, Options{})
+			if !errors.Is(err, cause) {
+				t.Fatal(err, r.errors)
+			}
+			entries, err := os.ReadDir(dst)
+			must(t, err)
+			if cause == ErrStopping {
+				if len(entries) != 1 || entries[0].Name() == "data" {
+					t.Fatal(entries)
+				}
+				must(t, os.Remove(dst+"/"+entries[0].Name()))
+			} else if len(entries) != 0 {
+				t.Fatal(entries)
+			}
+		})
+	}
 
 	t.Run("source changed", func(t *testing.T) {
+		f, err := os.OpenFile(src, os.O_WRONLY, 0)
+		must(t, err)
+		defer f.Close()
+		info, err := f.Stat()
+		must(t, err)
 		r := &diskProgress{testRun: &testRun{disk: disk}}
 		r.step = func(int64) {
 			r.step = nil
-			if err := os.Chtimes(src, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+			if _, err := f.WriteAt([]byte{0}, 0); err != nil {
+				t.Error(err)
+			}
+			if err := os.Chtimes(src, info.ModTime(), info.ModTime()); err != nil {
 				t.Error(err)
 			}
 		}
-		_, err := Run(t.Context(), r, spec, r, Options{})
+		_, err = Run(t.Context(), r, spec, r, Options{})
 		must(t, err)
 		if len(r.errors) != 1 || files.CodeOf(r.errors[0]) != files.Invalid {
 			t.Fatal(r.errors)

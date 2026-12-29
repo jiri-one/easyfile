@@ -16,6 +16,23 @@ func (w writeAt) WriteAt(b []byte, offset int64) (int, error) {
 	return w(b, offset)
 }
 
+func TestSmallSynchronousWrite(t *testing.T) {
+	for _, size := range []int64{7, 64 << 10, 1 << 20} {
+		writes := 0
+		out := writeAt(func(b []byte, at int64) (int, error) {
+			writes++
+			if int64(len(b)) != size || at != 0 {
+				t.Error(size, len(b), at)
+			}
+			return len(b), nil
+		})
+		must(t, copySynchronous(t.Context(), bytes.NewReader(make([]byte, size)), out, 0, size, func(int64) error { return nil }))
+		if writes != 1 {
+			t.Error(size, writes)
+		}
+	}
+}
+
 func TestSynchronousWriteWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const size = 17<<20 + 53
