@@ -52,8 +52,8 @@ func (p *plan) restoreName(task *item) error {
 }
 
 func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
-	if p.options.Resume && len(p.options.Confirmed.Failed) > 0 {
-		task.failed = p.options.Confirmed.Failed[task.relative()] || task.parent != nil && task.parent.failed
+	if p.options.Resume && len(p.options.Confirmed.Except) > 0 {
+		task.failed = p.options.Confirmed.Except[task.relative()] || task.parent != nil && task.parent.failed
 	}
 	if p.options.Resume && len(p.options.Approved) > 0 {
 		if p.previous(task.relative()) == api.Skip {

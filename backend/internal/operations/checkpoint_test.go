@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -250,7 +251,7 @@ func TestCheckpointPassesFailedWriteAndRetriesIt(t *testing.T) {
 			opts := Options{Save: func(c Checkpoint) error { saved = c; return nil }}
 			_, err := Run(t.Context(), run, spec, run, opts)
 			must(t, err)
-			if !saved.Complete || !saved.Failed["a"] || len(run.errors) != 1 {
+			if !saved.Complete || !saved.Except["a"] || len(run.errors) != 1 {
 				t.Fatal(saved, run.errors)
 			}
 			_, err = os.Stat(from + "/a")
@@ -266,10 +267,59 @@ func TestCheckpointPassesFailedWriteAndRetriesIt(t *testing.T) {
 			must(t, err)
 			got, err := os.ReadFile(to + "/a")
 			must(t, err)
-			if string(got) != "a" || !slices.Equal(disk.names, []string{"a"}) || len(run.errors) != 0 || len(saved.Failed) != 0 {
+			if string(got) != "a" || !slices.Equal(disk.names, []string{"a"}) || len(run.errors) != 0 || len(saved.Except) != 0 {
 				t.Fatal(got, disk.names, run.errors)
 			}
 		})
+	}
+}
+
+type heldWrite struct{ *observedWrites }
+
+func (d heldWrite) Put(ctx context.Context, name string, in io.Reader, opts files.PutOptions) error {
+	if path.Base(name) == "a" {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return d.observedWrites.Put(ctx, name, in, opts)
+}
+
+func TestRestartKeepsFilesThatOvertookALargeOne(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	stamp := time.Unix(1, 0)
+	large := bytes.Repeat([]byte("a"), 64<<10)
+	for name, data := range map[string][]byte{from + "/a": large, from + "/b": nil, from + "/c": []byte("c"), to + "/a": make([]byte, len(large))} {
+		must(t, os.WriteFile(name, data, 0600))
+		must(t, os.Chtimes(name, stamp, stamp))
+	}
+	disk := &observedWrites{FS: &local.FS{}}
+	run := &testRun{disk: &local.FS{}, other: heldWrite{disk}, answer: api.Answer{Conflicts: api.Overwrite}}
+	spec := job(api.Copy, to, from+"/a", from+"/b", from+"/c")
+	spec.Dest.FS = "other"
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	var saved Checkpoint
+	paused := make(chan struct{}, 1)
+	paused <- struct{}{}
+	_, err := Run(ctx, run, spec, run, Options{Paused: paused, Save: func(c Checkpoint) error {
+		if saved = c; c.Count-len(c.Except) == 2 {
+			stop()
+		} else {
+			paused <- struct{}{}
+		}
+		return nil
+	}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+
+	run.other, disk.names = disk, nil
+	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: saved})
+	must(t, err)
+	got, err := os.ReadFile(to + "/a")
+	must(t, err)
+	if !bytes.Equal(got, large) || !slices.Equal(disk.names, []string{"a"}) || len(run.errors) > 0 {
+		t.Fatal(saved, disk.names, run.errors)
 	}
 }
 

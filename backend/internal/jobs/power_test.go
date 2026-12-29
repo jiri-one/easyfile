@@ -276,7 +276,7 @@ func surviveCuts(t *testing.T, seed uint64) {
 	for i := range 3 + rng.IntN(25) {
 		size := 10 + rng.IntN(3000)
 		if rng.IntN(8) == 0 {
-			size += 1 << 20
+			size += []int{64 << 10, 1 << 20}[rng.IntN(2)]
 		}
 		name := []string{"/tree/", "/tree/a/", "/tree/a/b/", "/tree/c/"}[rng.IntN(4)] + strconv.Itoa(i)
 		wanted[name] = strings.Repeat(fmt.Sprint(i, ";"), size)[:size]

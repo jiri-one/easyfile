@@ -113,6 +113,24 @@ func TestPauseConfirmsProgressBeforeNextTimer(t *testing.T) {
 	})
 }
 
+func TestHugeFileIsConfirmedAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		d := &flushDisk{flush: func() error { return nil }}
+		film := &item{entry: files.Entry{Kind: files.File, Size: 256 << 20}, paths: &paths{relative: "film"}}
+		var saved Checkpoint
+		p := &plan{ctx: ctx, opened: []files.Disk{d}, items: []*item{film, {paths: &paths{relative: "next"}}},
+			options: Options{Save: func(c Checkpoint) error { saved = c; return nil }}}
+		defer p.watch(cancel)()
+		p.recordWrite(film, nil)
+		synctest.Wait()
+		if d.calls != 1 || saved.Next != "next" {
+			t.Fatal(d.calls, saved)
+		}
+	})
+}
+
 func TestServerUploadsShareOneTimedRecord(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
@@ -174,19 +192,38 @@ func TestClosedPartKeepsItsPlace(t *testing.T) {
 	})
 }
 
+func TestPositionPassesOvertakenLargeFiles(t *testing.T) {
+	large := files.Entry{Kind: files.File, Size: 64 << 10}
+	p := &plan{progress: &progress{}, items: []*item{
+		{entry: large, paths: &paths{relative: "film"}}, {written: true}, {entry: large, paths: &paths{relative: "waiting"}},
+	}}
+	// A server cannot confirm its files, so the position is of no use there.
+	point, err := p.snapshot(t.Context())
+	must(t, err)
+	if point.Next != "film" || point.Count != 0 || len(point.Except) != 0 {
+		t.Fatal(point)
+	}
+	p.opened = []files.Disk{&flushDisk{}}
+	point, err = p.snapshot(t.Context())
+	must(t, err)
+	if point.Next != "waiting" || point.Count != 2 || len(point.Except) != 1 || !point.Except["film"] {
+		t.Fatal(point)
+	}
+}
+
 func TestCheckpointBoundsFailedPaths(t *testing.T) {
 	p := &plan{progress: &progress{}}
-	for i := range maxFailedPaths + 1 {
+	for i := range maxExceptions + 1 {
 		p.items = append(p.items, &item{paths: &paths{relative: strconv.Itoa(i)}, failed: true})
 	}
 	point, err := p.snapshot(t.Context())
 	must(t, err)
-	if len(point.Failed) != maxFailedPaths || point.Next != strconv.Itoa(maxFailedPaths) || point.Complete {
-		t.Fatal(len(point.Failed), point.Next, point.Complete)
+	if len(point.Except) != maxExceptions || point.Next != strconv.Itoa(maxExceptions) || point.Complete {
+		t.Fatal(len(point.Except), point.Next, point.Complete)
 	}
 
 	p = &plan{progress: &progress{}, options: Options{Resume: true, Confirmed: Checkpoint{Next: "here"}}}
-	for i := range maxFailedPaths + 1 {
+	for i := range maxExceptions + 1 {
 		p.lose(&item{paths: &paths{relative: strconv.Itoa(i)}})
 	}
 	point, err = p.snapshot(t.Context())
@@ -228,14 +265,14 @@ func TestPendingRetryKeepsLaterConfirmations(t *testing.T) {
 	for _, name := range []string{from + "/b", to + "/b"} {
 		must(t, os.Chtimes(name, stamp, stamp))
 	}
-	opts := Options{Retry: retry, Resume: true, Confirmed: Checkpoint{Count: 2, Complete: true, Failed: map[string]bool{"a": true}}}
+	opts := Options{Retry: retry, Resume: true, Confirmed: Checkpoint{Count: 2, Complete: true, Except: map[string]bool{"a": true}}}
 	p, err := scan(t.Context(), run, job(api.Copy, to, from+"/a", from+"/b"), run, opts)
 	must(t, err)
 	must(t, p.restoreCheckpoint())
 	p.progress = &progress{}
 	point, err := p.snapshot(t.Context())
 	must(t, err)
-	if !p.options.Confirmed.Complete || !point.Complete || !point.Failed["a"] {
+	if !p.options.Confirmed.Complete || !point.Complete || !point.Except["a"] {
 		t.Fatal(p.options.Confirmed, point)
 	}
 }

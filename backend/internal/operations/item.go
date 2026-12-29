@@ -52,6 +52,9 @@ func (t *item) size() int64 {
 	return 0
 }
 
+// Large files take turns, so the small ones overtake them.
+func (t *item) large() bool { return t.size() >= 64<<10 }
+
 func join(dir, name string) string {
 	if dir == "" || dir == "/" {
 		return dir + name

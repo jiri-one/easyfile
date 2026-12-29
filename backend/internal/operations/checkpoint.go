@@ -11,14 +11,15 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-const maxFailedPaths = 1000
+const maxExceptions = 1000
 
+// Checkpoint says that every item before Next is whole on the disk, except the listed ones.
 type Checkpoint struct {
 	Next     string           `json:",omitempty"`
 	Count    int              `json:",omitempty"`
 	Complete bool             `json:",omitempty"`
+	Except   map[string]bool  `json:",omitempty"`
 	Parts    map[string]int64 `json:",omitempty"`
-	Failed   map[string]bool  `json:",omitempty"`
 }
 
 type transfer struct {
@@ -30,10 +31,10 @@ type transfer struct {
 }
 
 type progress struct {
-	first   *item
-	started chan struct{}
-	mu      sync.Mutex
-	parts   map[string]*transfer
+	first *item
+	soon  chan struct{}
+	mu    sync.Mutex
+	parts map[string]*transfer
 }
 
 func (t *item) rewrite() {
@@ -227,33 +228,47 @@ func (p *plan) untrack(part string, done bool) {
 }
 
 func (p *plan) recordWrite(t *item, err error) {
-	if p.progress != nil {
-		p.progress.mu.Lock()
-		if t == p.progress.first && !t.written {
-			close(p.progress.started)
+	if p.progress == nil {
+		return
+	}
+	p.progress.mu.Lock()
+	t.written = true
+	t.failed = err != nil || t.skip && (t.failed || t.unproven)
+	p.progress.mu.Unlock()
+	if t == p.progress.first || t.size() >= 256<<20 {
+		// After an interruption before the next timer, a huge file would be written again.
+		select {
+		case p.progress.soon <- struct{}{}:
+		default:
 		}
-		t.written = true
-		t.failed = err != nil || t.skip && (t.failed || t.unproven)
-		p.progress.mu.Unlock()
 	}
 }
 
 func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
-	if len(p.lost) > maxFailedPaths {
+	if len(p.lost) > maxExceptions {
 		return p.options.Confirmed, nil
 	}
 	g := p.progress
 	g.mu.Lock()
-	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64), Failed: maps.Clone(p.lost)}
+	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64), Except: maps.Clone(p.lost)}
+	last := 0
+	if len(p.opened) > 0 {
+		for i, t := range p.items {
+			if t.written {
+				last = i
+			}
+		}
+	}
 	for i, t := range p.items {
 		if t.entry.Kind == files.Dir || t.written && !t.failed {
 			continue
 		}
-		if t.failed && len(point.Failed) < maxFailedPaths {
-			if point.Failed == nil {
-				point.Failed = make(map[string]bool)
+		// The files that overtake a large one must not be written again because of it.
+		if (t.failed || t.large() && i < last) && len(point.Except) < maxExceptions {
+			if point.Except == nil {
+				point.Except = make(map[string]bool)
 			}
-			point.Failed[t.relative()] = true
+			point.Except[t.relative()] = true
 			continue
 		}
 		point.Count, point.Next, point.Complete = i, t.relative(), false
@@ -318,7 +333,7 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	if p.options.Save == nil || len(p.opened) == 0 && (durable || p.dest == nil) {
 		return func() {}
 	}
-	p.progress = &progress{parts: make(map[string]*transfer)}
+	p.progress = &progress{soon: make(chan struct{}, 1), parts: make(map[string]*transfer)}
 	for part, n := range p.options.Confirmed.Parts {
 		p.progress.parts[part] = &transfer{confirmed: n}
 	}
@@ -326,7 +341,7 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	if p.options.Resume && len(p.items) > 1 {
 		for _, t := range p.items {
 			if !t.skip && !t.resumed && t.entry.Kind != files.Dir {
-				p.progress.first, p.progress.started = t, make(chan struct{})
+				p.progress.first = t
 				break
 			}
 		}
@@ -337,17 +352,15 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 		defer close(done)
 		// An upload that its target still holds from the last run starts again after a second.
 		delay := 1500 * time.Millisecond
-		started := p.progress.started
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-started:
+			case <-p.progress.soon:
 			case <-p.options.Paused:
 			case <-time.After(delay):
 				delay = min(delay*2, 16*time.Second)
 			}
-			started = nil
 			err := p.checkpoint(ctx)
 			if err != nil && !errors.Is(err, context.Canceled) && files.CodeOf(err) != files.Offline {
 				cancel(err)

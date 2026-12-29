@@ -70,7 +70,7 @@ func (p *plan) work(cancel context.CancelCauseFunc, remove bool) error {
 						err = p.remove(t)
 					case results != nil:
 						err = p.file(t, &results[i])
-					case t.size() < 64<<10:
+					case !t.large():
 						err = p.file(t, nil)
 					default:
 						select {
