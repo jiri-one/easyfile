@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,5 +172,63 @@ func TestCancelBeforeDispatch(t *testing.T) {
 	}
 	if pc.Jobs.Busy() || len(pc.Jobs.List("")) != 0 {
 		t.Fatal("cancelled job still pending")
+	}
+}
+
+func TestInterruptedDownload(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		pc, other := testServer(t), testServer(t)
+		defer pc.Jobs.Close()
+		defer pc.closeNetwork()
+		name := other.Dirs.Home + "/source"
+		data := bytes.Repeat([]byte("abcd"), 512<<10)
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		ordinary := other.Mux
+		other.Mux = http.NewServeMux()
+		other.Mux.Handle("/", ordinary)
+		var first, resumed atomic.Bool
+		other.Mux.HandleFunc("GET /v1/content", func(w http.ResponseWriter, r *http.Request) {
+			if first.Swap(true) {
+				resumed.Store(r.Header.Get("Range") == "bytes=1048576-")
+				ordinary.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Content-Length", "2097152")
+			w.Write(data[:1<<20])
+			if change {
+				if err := os.WriteFile(name, []byte("edited"), 0600); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		id := connectPeer(t, pc, other, "nas", true)
+		spec := api.JobSpec{
+			Kind: api.Copy, Sources: []api.Location{{FS: id, Path: name}}, Dest: &api.Location{Path: pc.Dirs.Home},
+		}
+		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitJob(t, pc, job.ID, api.Waiting)
+		done := waitJob(t, pc, job.ID, api.Done)
+		result, err := os.ReadFile(pc.Dirs.Home + "/source")
+		if change {
+			if done.ErrorCount != 1 || !os.IsNotExist(err) || resumed.Load() {
+				t.Fatal("mixed source versions", done)
+			}
+		} else if done.ErrorCount != 0 || err != nil || !bytes.Equal(result, data) || !resumed.Load() {
+			t.Fatal("failed to resume intact", done, err)
+		}
+		entries, err := os.ReadDir(pc.Dirs.Home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".part") {
+				t.Fatal("leftover partial file")
+			}
+		}
 	}
 }
