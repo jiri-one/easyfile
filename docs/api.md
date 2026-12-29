@@ -9,7 +9,20 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 ## Basics
 
-Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. A backend accepts up to 16 MiB per JSON request and reads up to 64 MiB per JSON reply from another machine. File contents and search streams have separate rules.
+Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. Each JSON request has a ten-second read deadline and a 16 MiB limit. With a transfer ticket the limit is 1 MiB. Pairing has its own smaller limit.
+
+A backend applies these limits while reading a JSON reply from another machine.
+
+| reply | maximum size | maximum items |
+|---|---|---|
+| folder or trash | 128 MiB | 1,048,576 entries |
+| job | 64 MiB | 1,048,576 sources, 1,000 conflicts and 101 errors |
+| `stats` | 16 MiB | 1,024 results |
+| places | 16 MiB | 16,384 places |
+| search | 1 MiB per line | |
+| other JSON object | 1 MiB | |
+
+File contents stream separately. A slow folder listing, size calculation or flush can take longer than the 30-second connection timeout. While it waits for the reply, the client checks every 15 seconds that the machine can answer an empty `stats` request.
 
 A **location** is a place and an absolute path in it:
 
@@ -104,7 +117,7 @@ An **entry**:
 
 For a remote folder opened through `localpath`, the Linux mount resolves decoded link targets within that connection. Opening an existing file for editing fails if its contents differ in length from its listed size. The mount reads at most one extra byte to check this.
 
-`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat.
+`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat. An upload that waits 30 seconds for more data releases the unfinished file. If three successive downloads of a file from a responsive backend break at the same byte within two minutes of each other, the job reports a read error for that file.
 
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.
@@ -185,7 +198,9 @@ A **job** has this form.
 | `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` job goes on where it stopped, with the answers it already has. A job that is `done` tries only its failed files or archive members again; a failed directory removal retries the empty directory alone and an unreadable directory is scanned again. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
-A job waiting for its machine before dispatch can be cancelled immediately. If the machine may have started it but the reply was lost, cancellation first revokes the transfer ticket. When there is no ticket to revoke, cancellation reports `offline` until the machine confirms the job.
+A job waiting for its machine before dispatch can be cancelled immediately. Cancellation of a direct transfer stops the local job, asks the runner to clean up and revokes the ticket even when the runner is away. An unavailable runner can leave an unfinished file. If a job without a ticket may have started but the reply was lost, cancellation reports `offline` until the machine confirms the job.
+
+The backend that started a job records its own start and finish times. A finished job can be forgotten here even if its machine is offline or the connection has been removed. The backend retries pending ticket removals separately, including after a restart or after the job was forgotten.
 
 ### Where a job runs
 
@@ -208,7 +223,7 @@ For a direct transfer the app’s backend sends one `peer` with the job. All loc
 }
 ```
 
-Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations.
+Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations. A backend following the job can add `follow=1` to `POST /v1/jobs` and `GET /v1/jobs/{id}` to receive an empty `sources` array. It already has the selection.
 
 `POST /v1/tickets` accepts `{"paths": ["/srv/data/a", "/srv/data/b"], "rights": "read"}` and returns `{"id", "token"}`. The issuing backend stores the paths, rights and optional names. The JWT identifies the ticket by `jti`, so its length is independent of the number of files. A ticket expires after seven days. `DELETE /v1/tickets/{id}` ends the ticket and interrupts open requests using it.
 
@@ -240,7 +255,7 @@ A running job is sent at most four times a second. The client sends the folders 
 {"watch": [{"fs": "local", "path": "/home/ann"}, {"fs": "nas", "path": "/srv"}]}
 ```
 
-`changed` then says that a folder should be read again.
+`changed` then says that a folder should be read again. The backend waits at least 50 ms between notifications from the same remote folder watch.
 
 ## Connections
 
@@ -256,7 +271,7 @@ Socket only. A **connection**:
 |---|---|
 | `GET /v1/connections` | |
 | `POST /v1/connections` | Adds one, without connecting. The id comes from the name. |
-| `PUT /v1/connections/{id}`, `DELETE /v1/connections/{id}` | |
+| `PUT /v1/connections/{id}`, `DELETE /v1/connections/{id}` | Removing a connection used by a running direct transfer returns `invalid`. Finish or cancel the transfer first. |
 | `POST /v1/connections/{id}/connect` | `{"code"}`, `{"password", "save"}` or `{"hostKey"}` answer the error of the previous attempt, all optional. |
 | `POST /v1/connections/{id}/disconnect` | |
 | `GET /v1/ssh-hosts` | The hosts of `~/.ssh/config`: `[{"alias", "address", "user", "keyFile"}]`. |
@@ -267,11 +282,13 @@ An unknown SSH key or an untrusted FTP certificate causes `unknown_host`. Send t
 
 FTP uses explicit TLS when the server offers it. An address beginning with `ftps://` requires TLS. Once the connection remembers a key, it also refuses a server that stops offering TLS. A replacement key is accepted when the new certificate validates for this host against the system trust store. Otherwise the connection reports `host_key_changed`. Changing the FTP address clears the remembered key.
 
+FTP and SFTP directory replies are limited to 32 MiB and 262,144 lines or names. A copy within one FTP server can use temporary space for the whole file on the disk that holds the backend state.
+
 ## Pairing
 
 The parts are common ones: TLS, a code that works like the join token of Docker Swarm, and a JWT for the machine that was let in.
 
-Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections. A pairing request has a 4 KiB body limit and a ten-second read deadline.
+Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections, with at most 64 per address awaiting authentication. A pairing request has a 4 KiB body limit and a ten-second read deadline.
 
 On the machine that lets in, over the socket:
 
@@ -287,13 +304,15 @@ The code encodes ten bytes in Base32. The first seven are from the server’s pu
 
 `POST /v1/pair` `{"machine", "name", "code"}` → `{"name", "token"}`
 
-`machine` is the client’s own `key` and becomes its device id. Pairing again replaces the existing entry and ends access with the previous device token. The device keeps its jobs. When the saved connection name still equals the address, the client adopts the returned name and adds `-2`, `-3` and so on for duplicates. Its connection id stays the same.
+`machine` is the client’s own `key` and becomes its device id. Pairing again replaces the existing entry, revokes the previous device token and all its tickets, and interrupts their open requests. The device keeps its jobs. When the saved connection name still equals the address, the client adopts the returned name and adds `-2`, `-3` and so on for duplicates. Its connection id stays the same.
 
-The client stores the server key and token and sends `Authorization: Bearer <token>` with each request. A changed server key causes `host_key_changed`. Connecting with a new pairing code verifies and replaces the stored key.
+The client saves the new token for every connection with the same server key before asking for machine details. It sends `Authorization: Bearer <token>` with each request. A changed server key causes `host_key_changed`. Connecting with a new pairing code verifies and replaces the stored key.
 
-The server signs its tokens with HS256. The JWT issuer is the server key and `sub` is the device id. A device token carries the pairing time in seconds (`iat`) and nanoseconds (`paired`). Both must match the stored time. Moving the clock back does not invalidate a pairing.
+The server signs its tokens with HS256. The JWT issuer is the server key and `sub` is the device id. A device token carries the pairing time in seconds (`iat`) and nanoseconds (`paired`). The server compares `paired` with the stored time. Moving the clock back does not invalidate a pairing.
 
-On a headless server, `easyfile-backend forget ID` revokes a single device. Use `easyfile-backend forget --all` to revoke all devices and change the key. Clients then need fresh codes.
+On a headless server, `easyfile-backend forget ID` revokes a single device. The id must be the full 52-character lowercase Base32 key. Use `easyfile-backend forget --all` to revoke all devices and change the key. Clients then need fresh codes.
+
+When revoking a device or ticket fails to save, its access still ends in memory. Repeat the request before restarting the backend to make the change permanent. If the reset of all devices fails to save, the previous machine key stays in use and all current sessions end.
 
 Case, spaces and dashes in a code do not matter. Its letters leave out I, O, 0 and 1.
 
