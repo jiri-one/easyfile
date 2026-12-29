@@ -68,9 +68,10 @@ Future<void> exercise() async {
     (await host.programsFor('text/plain')).first.id == program.id,
     'Default missing',
   );
-  final path = "$root/č ' #.txt";
+  final path = "$root/č ' #\u{10ffb4}.txt";
   await File(path).create();
-  final files = [Location(path)];
+  final encoded = path.replaceAll('\u{10ffb4}', '\u{10ff00}\u{10ffb4}');
+  final files = [Location(encoded)];
   await host.open(client, files, program);
   await host.copyFiles(client, (files: files, cut: true));
   check(
@@ -86,7 +87,7 @@ Future<void> exercise() async {
       check((await other.stdout.first).isNotEmpty, 'Clipboard owner failed');
       final pasted = await host.pasteFiles();
       check(
-        pasted?.cut == cut && pasted!.files.single.path == path,
+        pasted?.cut == cut && pasted!.files.single.path == encoded,
         'Other clipboard',
       );
     } finally {

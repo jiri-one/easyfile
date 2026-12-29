@@ -18,7 +18,9 @@ static void provide(GtkClipboard*, GtkSelectionData* data, guint type,
     auto* path = fl_value_get_list_value(paths, i);
     if (i) g_string_append(text, type == URIS ? "\r\n" : "\n");
     if (type == TEXT) {
-      g_string_append(text, fl_value_get_string(path));
+      g_autofree char* name = file_bytes(path);
+      g_autofree char* display = g_utf8_make_valid(name, -1);
+      g_string_append(text, display);
     } else {
       g_autofree char* uri = file_uri(path);
       if (uri) g_string_append(text, uri);

@@ -7,6 +7,7 @@ FlValue* file_path(const char* bytes) {
     if (c == (gunichar)-1 || c == (gunichar)-2) {
       c = 0x10ff00 + (guchar)*bytes++;
     } else {
+      if (c >= 0x10ff00) g_string_append_unichar(path, 0x10ff00);
       bytes = g_utf8_next_char(bytes);
     }
     g_string_append_unichar(path, c);
@@ -14,15 +15,26 @@ FlValue* file_path(const char* bytes) {
   return fl_value_new_string(path->str);
 }
 
-char* file_uri(FlValue* path) {
+char* file_bytes(FlValue* path) {
   g_autoptr(GString) bytes = g_string_new(nullptr);
+  bool quoted = false;
   for (auto* p = fl_value_get_string(path); *p; p = g_utf8_next_char(p)) {
     gunichar c = g_utf8_get_char(p);
-    if (c >= 0x10ff80 && c <= 0x10ffff) {
+    if (!quoted && c == 0x10ff00) {
+      quoted = true;
+      continue;
+    }
+    if (!quoted && c >= 0x10ff80 && c <= 0x10ffff) {
       g_string_append_c(bytes, c - 0x10ff00);
     } else {
       g_string_append_unichar(bytes, c);
     }
+    quoted = false;
   }
-  return g_filename_to_uri(bytes->str, nullptr, nullptr);
+  return g_string_free(g_steal_pointer(&bytes), FALSE);
+}
+
+char* file_uri(FlValue* path) {
+  g_autofree char* bytes = file_bytes(path);
+  return g_filename_to_uri(bytes, nullptr, nullptr);
 }
