@@ -25,7 +25,7 @@ func write(t *testing.T, name, text string) {
 	}
 }
 
-func collect(t *testing.T, disk *local.FS, q api.Search) ([]api.Found, api.SearchDone) {
+func collect(t *testing.T, disk files.FS, q api.Search) ([]api.Found, api.SearchDone) {
 	t.Helper()
 	results, err := Start(t.Context(), disk, q)
 	if err != nil {

@@ -36,7 +36,7 @@ type scan struct {
 	unreadable atomic.Int64
 }
 
-func Start(ctx context.Context, disk *local.FS, q api.Search) (<-chan Result, error) {
+func Start(ctx context.Context, place files.FS, q api.Search) (<-chan Result, error) {
 	if !local.ValidPath(q.Path) || q.Peer != nil || q.Kind != "" && q.Kind != files.Dir && q.Kind != files.File {
 		return nil, &files.Error{Code: files.Invalid}
 	}
@@ -60,14 +60,29 @@ func Start(ctx context.Context, disk *local.FS, q api.Search) (<-chan Result, er
 		s.extensions[strings.ToLower(ext)] = true
 	}
 
-	root, err := openDirectory(local.Decode(q.Path))
-	if err != nil {
-		return nil, files.Wrap(q.Path, err)
+	var walk func()
+	if disk, ok := place.(*local.FS); ok {
+		root, err := openDirectory(local.Decode(q.Path))
+		if err != nil {
+			return nil, files.Wrap(q.Path, err)
+		}
+		walk = func() {
+			s.mounts = mounts(disk.MountInfo)
+			s.walk(root, q.Path, nil)
+		}
+	} else {
+		root, err := place.Stat(ctx, q.Path)
+		if err != nil {
+			return nil, err
+		}
+		if root.Entry.Kind != files.Dir {
+			return nil, &files.Error{Code: files.Invalid, Path: q.Path}
+		}
+		walk = func() { s.walkFS(place, q.Path) }
 	}
 	go func() {
 		defer close(s.results)
-		s.mounts = mounts(disk.MountInfo)
-		s.walk(root, q.Path, nil)
+		walk()
 		s.workers.Wait()
 		s.send(Result{Done: &api.SearchDone{Files: s.files.Load(), Unreadable: s.unreadable.Load()}})
 	}()

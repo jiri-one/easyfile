@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
-	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/search"
 )
 
@@ -23,17 +25,20 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	root := path.Clean(query.Path)
+	query.Path = root
+	query.Location = s.MapNFS(ctx, query.Location)
 	place, err := s.Resolve(ctx, query.Location)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	disk, ok := place.(*local.FS)
-	if !ok {
-		writeError(w, &files.Error{Code: files.Unsupported})
-		return
+	var results <-chan search.Result
+	if peer, ok := place.(*remote.Client); ok {
+		results, err = peerSearch(ctx, peer, query, root)
+	} else {
+		results, err = search.Start(ctx, place, query)
 	}
-	results, err := search.Start(ctx, disk, query)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -57,10 +62,57 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 			}
 			pending = false
 		case result, ok := <-results:
-			if !ok || encoder.Encode(result) != nil {
+			if !ok {
+				if ctx.Err() != nil {
+					return
+				}
+				// A broken peer stream must not look like a completed search.
+				panic(http.ErrAbortHandler)
+			}
+			if encoder.Encode(result) != nil || result.Done != nil {
 				return
 			}
 			pending = true
 		}
 	}
+}
+
+func peerSearch(ctx context.Context, peer *remote.Client, q api.Search, root string) (
+	<-chan search.Result, error,
+) {
+	body, err := peer.Search(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	results := make(chan search.Result, 64)
+	go func() {
+		defer close(results)
+		defer body.Close()
+		prefix := strings.TrimSuffix(q.Path, "/") + "/"
+		decoder := json.NewDecoder(body)
+		for {
+			var item search.Result
+			if decoder.Decode(&item) != nil {
+				return
+			}
+			if item.Found != nil {
+				rel, ok := strings.CutPrefix(item.Path, prefix)
+				if !ok || rel == "" || !local.ValidPath(item.Path) || path.Base(item.Path) != item.Entry.Name {
+					return
+				}
+				item.Path = path.Join(root, rel)
+			} else if item.Done == nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case results <- item:
+			}
+			if item.Done != nil {
+				return
+			}
+		}
+	}()
+	return results, nil
 }
