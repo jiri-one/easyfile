@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/platform/host.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 void check(bool ok, String message) {
@@ -32,6 +33,19 @@ Future<void> exercise() async {
   check(
     host.font.value == (family: 'Liberation Sans', size: 24.0),
     'Wrong desktop font: ${host.font.value}',
+  );
+  final legacy = Location('$root/legacy-\u{10ffff}');
+  try {
+    await host.openTerminal(legacy, terminal: '$root/missing');
+    throw StateError('Missing terminal started');
+  } on PlatformException catch (error) {
+    check(error.code == 'not_found', 'Terminal fallback failed');
+  }
+  await host.openTerminal(legacy, terminal: '$root/terminal');
+  await host.openTerminal(
+    legacy,
+    terminal: '$root/terminal',
+    command: 'echo "a b"',
   );
   final folders = host.requestedFolders.take(3).toList();
   final socket = await host.startBackend();

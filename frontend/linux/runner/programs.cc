@@ -1,5 +1,7 @@
 #include <gio/gdesktopappinfo.h>
 
+#include <vector>
+
 #include "desktop.h"
 
 static void append_program(FlValue* list, GAppInfo* app) {
@@ -52,6 +54,23 @@ static void launch(GAppInfo* app, FlValue* paths, GError** error) {
   }
 }
 
+static void terminal(FlValue* args, GError** error) {
+  g_autoptr(GSubprocessLauncher) launcher =
+      g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+  if (auto* folder = fl_value_lookup_string(args, "folder")) {
+    g_autofree char* cwd = file_bytes(folder);
+    g_subprocess_launcher_set_cwd(launcher, cwd);
+  }
+  auto* list = fl_value_lookup_string(args, "argv");
+  std::vector<const char*> argv;
+  for (size_t i = 0; i < fl_value_get_length(list); ++i) {
+    argv.push_back(fl_value_get_string(fl_value_get_list_value(list, i)));
+  }
+  argv.push_back(nullptr);
+  if (auto* child = g_subprocess_launcher_spawnv(launcher, argv.data(), error))
+    g_object_unref(child);
+}
+
 static void run(GTask* task, gpointer source, gpointer, GCancellable*) {
   auto* call = FL_METHOD_CALL(source);
   auto* args = fl_method_call_get_args(call);
@@ -69,7 +88,9 @@ static void run(GTask* task, gpointer source, gpointer, GCancellable*) {
                             "Application not found");
     return;
   }
-  if (g_str_equal(name, "setDefault")) {
+  if (g_str_equal(name, "terminal")) {
+    terminal(args, &error);
+  } else if (g_str_equal(name, "setDefault")) {
     auto* mime = fl_value_lookup_string(args, "mime");
     g_app_info_set_as_default_for_type(G_APP_INFO(app),
                                        fl_value_get_string(mime), &error);
@@ -89,8 +110,10 @@ static void finish(GObject* source, GAsyncResult* result, gpointer) {
   g_autoptr(FlValue) value =
       static_cast<FlValue*>(g_task_propagate_pointer(G_TASK(result), &error));
   if (error) {
-    fl_method_call_respond_error(call, "program", error->message, nullptr,
-                                 nullptr);
+    const char* code = g_error_matches(error, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT)
+                           ? "not_found"
+                           : "program";
+    fl_method_call_respond_error(call, code, error->message, nullptr, nullptr);
   } else {
     fl_method_call_respond_success(call, value, nullptr);
   }

@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:flutter/services.dart';
 
 import '../backend/models.dart';
 
@@ -87,15 +87,14 @@ Future<void> launchTerminal(
       ],
     };
     try {
-      await Process.start(
-        executable,
-        args,
-        workingDirectory: folder.isLocal ? folder.path : null,
-        mode: ProcessStartMode.detached,
-      );
+      await const MethodChannel('easyfile/host')
+          .invokeMethod<void>('terminal', {
+            if (folder.isLocal) 'folder': folder.path,
+            'argv': [executable, ...args],
+          });
       return;
-    } on ProcessException catch (error) {
-      if (error.errorCode != 2 || executable == candidates.last) rethrow;
+    } on PlatformException catch (error) {
+      if (error.code != 'not_found' || executable == candidates.last) rethrow;
     }
   }
 }

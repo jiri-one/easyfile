@@ -26,6 +26,16 @@ cat >"$dir/record" <<'SH'
 #!/bin/sh
 printf '%s\n' "$@" > "$HOME/opened"
 SH
+mkdir "$dir"/$'legacy-\xff'
+cat >"$dir/terminal" <<'SH'
+#!/bin/sh
+test "$PWD" -ef "$HOME"/legacy-* || exit 1
+if [ "$#" = 0 ]; then
+  touch "$HOME/f9"
+else
+  printf '%s\n' "$@" > "$HOME/command"
+fi
+SH
 cat >"$dir/systemctl" <<'SH'
 #!/bin/sh
 test -f "$HOME/installed" || exit 1
@@ -38,7 +48,7 @@ case "$2" in
   *) exit 2 ;;
 esac
 SH
-chmod +x "$dir/launcher" "$dir/record" "$dir/systemctl"
+chmod +x "$dir/terminal" "$dir/launcher" "$dir/record" "$dir/systemctl"
 export PATH="$dir:$PATH"
 cat >"$dir/data/applications/record.desktop" <<EOF
 [Desktop Entry]
@@ -53,3 +63,5 @@ export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" XDG_RUNTIME_DIR
 export XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache" GDK_BACKEND=x11 NO_AT_BRIDGE=1
 timeout 35s xvfb-run -a dbus-run-session -- "${app[0]}" "$dir/first" "$dir/second"
 test "$(cat "$dir/config/easyfile/window")" = '850 620'
+test -f "$dir/f9"
+grep -Fxq 'echo "a b"' "$dir/command"

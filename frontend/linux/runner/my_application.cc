@@ -50,7 +50,7 @@ static void handle_call(FlMethodChannel*, FlMethodCall* call,
     self->ready = true;
     result = g_steal_pointer(&self->initial);
   } else if (g_str_equal(name, "programs") || g_str_equal(name, "setDefault") ||
-             g_str_equal(name, "open")) {
+             g_str_equal(name, "open") || g_str_equal(name, "terminal")) {
     programs(call);
     return;
   } else if (g_str_equal(name, "copy")) {
