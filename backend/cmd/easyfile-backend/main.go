@@ -5,9 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,27 +15,44 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
 
+const usage = `Usage: easyfile-backend COMMAND
+
+  serve       run the backend; --listen lets paired devices in
+  pair        show a one-time code for a new device
+  devices     list the devices that are let in
+  forget ID   stop letting a device in
+  version     show the version
+`
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		slog.Error("Backend stopped", "error", err)
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "easyfile-backend:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected serve, pair, devices or version")
+		args = []string{"help"}
 	}
-	switch args[0] {
+	command, args := args[0], args[1:]
+	switch command {
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
 	case "version", "--version":
 		fmt.Println(server.Version)
 		return nil
-	case "pair", "devices":
-		return devices(args[0], args[1:])
 	case "serve":
-		return serve(args[1:])
+		return serve(args)
+	case "pair":
+		return pair(args)
+	case "devices":
+		return devices(args)
+	case "forget":
+		return forget(args)
 	default:
-		return errors.New("unknown command")
+		return fmt.Errorf("unknown command %q, see easyfile-backend help", command)
 	}
 }
 
@@ -67,4 +84,13 @@ func serve(args []string) error {
 		timeout = time.Minute
 	}
 	return s.Serve(ctx, timeout)
+}
+
+func listenArgs(args []string) []string {
+	for i, arg := range args {
+		if (arg == "--listen" || arg == "-listen") && (i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
+			args[i] = "--listen=:13279"
+		}
+	}
+	return args
 }

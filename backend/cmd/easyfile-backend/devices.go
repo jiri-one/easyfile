@@ -8,71 +8,96 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-func devices(command string, args []string) error {
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	socket := flags.String("socket", config.Default().Socket, "Unix socket path")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if flags.NArg() != 0 {
-		return errors.New("unexpected argument")
-	}
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", *socket)
-	}}
-	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, Timeout: 10 * time.Second}
-	method, endpoint := "GET", "devices"
-	if command == "pair" {
-		method, endpoint = "POST", "pairing"
-	}
-	req, err := http.NewRequest(method, "http://localhost/v1/"+endpoint, nil)
+func pair(args []string) error {
+	socket, _, err := parse("pair", args, 0)
 	if err != nil {
 		return err
 	}
-	res, err := client.Do(req)
+	var p api.Pairing
+	err = ask(socket, "POST", "pairing", &p)
+	if files.CodeOf(err) == files.Offline {
+		return errors.New("the backend runs without --listen, so no device can reach it")
+	}
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s failed (%s)", command, res.Status)
-	}
-	d := json.NewDecoder(res.Body)
-	if command == "pair" {
-		var p api.Pairing
-		if err := d.Decode(&p); err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stdout, p.Code)
-		for _, addr := range p.Addresses {
-			fmt.Println(addr)
-		}
-	} else {
-		var devices []api.Device
-		if err := d.Decode(&devices); err != nil {
-			return err
-		}
-		for _, d := range devices {
-			fmt.Printf("%q\t%s\t%s\n", strings.TrimSpace(d.Name), d.ID, time.Unix(0, d.Seen).Format(time.RFC3339))
-		}
-	}
+	fmt.Printf("Code: %s (until %s)\n", p.Code, time.Unix(0, p.Expires).Format("15:04"))
+	fmt.Println("Address:", strings.Join(p.Addresses, " or "))
 	return nil
 }
 
-func listenArgs(args []string) []string {
-	for i, arg := range args {
-		if (arg == "--listen" || arg == "-listen") && (i+1 == len(args) || strings.HasPrefix(args[i+1], "-")) {
-			args[i] = "--listen=:13279"
-		}
+func devices(args []string) error {
+	socket, _, err := parse("devices", args, 0)
+	if err != nil {
+		return err
 	}
-	return args
+	var devices []api.Device
+	if err := ask(socket, "GET", "devices", &devices); err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	for _, d := range devices {
+		fmt.Fprintf(w, "%s\t%q\tlast seen %s\n", d.ID, d.Name, time.Unix(0, d.Seen).Format("2006-01-02 15:04"))
+	}
+	return w.Flush()
+}
+
+func forget(args []string) error {
+	socket, rest, err := parse("forget", args, 1)
+	if err != nil {
+		return err
+	}
+	return ask(socket, "DELETE", "devices/"+url.PathEscape(rest[0]), nil)
+}
+
+func parse(command string, args []string, want int) (socket string, rest []string, err error) {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	flags.StringVar(&socket, "socket", config.Default().Socket, "Unix socket path")
+	if err = flags.Parse(args); err != nil {
+		return "", nil, err
+	}
+	if flags.NArg() != want {
+		return "", nil, fmt.Errorf("wrong number of arguments, see easyfile-backend help")
+	}
+	return socket, flags.Args(), nil
+}
+
+// ask sends a request to the running backend of the same user.
+func ask(socket, method, path string, result any) error {
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequest(method, "http://localhost/v1/"+path, nil)
+	if err != nil {
+		return err
+	}
+	res, err := (&http.Client{Transport: transport, Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return fmt.Errorf("the backend does not run: %w", errors.Unwrap(err))
+	}
+	defer res.Body.Close()
+	body := json.NewDecoder(res.Body)
+	if res.StatusCode >= 300 {
+		var failure struct{ Error api.Error }
+		if err := body.Decode(&failure); err != nil {
+			return errors.New(res.Status)
+		}
+		return &files.Error{Code: failure.Error.Code, Err: errors.New(failure.Error.Message)}
+	}
+	if result == nil {
+		return nil
+	}
+	return body.Decode(result)
 }

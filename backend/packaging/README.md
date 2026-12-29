@@ -20,7 +20,8 @@ systemctl --user enable --now easyfile-backend
 ```
 
 Run the commands as the same user over SSH. The CLI uses the service's Unix
-socket in `$XDG_RUNTIME_DIR/easyfile`. After updating the executable, run
+socket in `$XDG_RUNTIME_DIR/easyfile`. `easyfile-backend forget ID` stops
+letting a device in. After updating the executable, run
 `systemctl --user restart easyfile-backend`. The service blocks privilege
 elevation, including setuid FUSE helpers. For desktop use, let the app start
 its own backend.
