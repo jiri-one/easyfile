@@ -22,6 +22,15 @@ type folderPair struct {
 }
 
 func (p *plan) distinct(t *item) error {
+	if t.parent != nil {
+		// Move roots exclude source mounts, so only a new target mount can join distinct folders.
+		_, mounts := t.place().(files.Syncer)
+		parent, child := t.parent.existing, t.existing
+		if t.entry.Kind != files.Dir || mounts && child.Device != 0 && child.Device == parent.Device &&
+			child.Mount == parent.Mount && (child.Mount != "" || child.Mounted == "") {
+			return nil
+		}
+	}
 	src, target := t.source(), t.target()
 	_, localSource := t.place().(*local.FS)
 	pair := folderPair{source: src, target: target}

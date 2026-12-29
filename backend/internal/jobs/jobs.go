@@ -60,6 +60,7 @@ type task struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wake      chan struct{}
+	paused    chan struct{}
 	pause     api.JobState
 	lastEvent time.Time
 	lastBytes int64
@@ -147,6 +148,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 func (t *task) launch() {
 	t.ctx, t.cancel = context.WithCancel(t.manager.ctx)
 	t.wake = make(chan struct{})
+	t.paused = make(chan struct{}, 1)
 	t.lastEvent = time.Now()
 	t.lastBytes = 0
 	t.emit()
@@ -171,7 +173,7 @@ func (t *task) run(input record) {
 			retry, err = m.retrySet(input)
 			options := operations.Options{
 				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
-				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing,
+				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing, Paused: t.paused,
 			}
 			if err == nil {
 				undo, err = t.execute(input.Spec, options)
@@ -452,6 +454,13 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 	}
 	if err := t.persist(next); err != nil {
 		return err
+	}
+	if action == "pause" && pause == api.Running {
+		// A paused transfer can be shut down long before the next checkpoint.
+		select {
+		case t.paused <- struct{}{}:
+		default:
+		}
 	}
 	t.pause = pause
 	close(t.wake)

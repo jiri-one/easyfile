@@ -24,7 +24,7 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	if source.Kind != dest.Kind || source.Kind == files.File && (dest.Size < 0 || source.Size < dest.Size) {
 		return false, nil
 	}
-	if p.spec.Kind == api.Move {
+	if p.spec.Kind == api.Move && task.versions == nil {
 		if err := p.unchanged(task); err != nil {
 			return false, err
 		}

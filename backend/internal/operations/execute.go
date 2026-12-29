@@ -417,16 +417,18 @@ func (p *plan) unchanged(task *item) error {
 	if err != nil {
 		return err
 	}
+	return task.rememberSource(info)
+}
+
+func (task *item) rememberSource(info files.Details) error {
 	if !sameEntry(info.Entry, task.entry) {
 		return changed(task.source().Path)
 	}
-	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
-		v := task.stamps()
-		if v.source != "" && !info.MatchesIdentity(v.source) {
-			return changed(task.source().Path)
-		}
-		v.source = info.Identity()
+	v := task.stamps()
+	if v.source != "" && !info.MatchesIdentity(v.source) {
+		return changed(task.source().Path)
 	}
+	v.source = info.Identity()
 	return nil
 }
 

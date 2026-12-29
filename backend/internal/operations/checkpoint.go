@@ -215,6 +215,7 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 			case <-ctx.Done():
 				return
 			case <-started:
+			case <-p.options.Paused:
 			case <-time.After(delay):
 				delay = min(delay*2, 16*time.Second)
 			}

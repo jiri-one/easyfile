@@ -108,6 +108,9 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 			}
 		}
 		t.entry, t.paths.inode = info.Entry, info.Inode
+		if p.options.Resume && (t.entry.Kind == files.File || t.entry.Kind == files.Link) {
+			t.stamps().source = info.Identity()
+		}
 		if dest := p.spec.Dest; dest != nil {
 			t.setTarget(path.Join(dest.Path, t.relative()))
 			if err := p.restoreName(t); err != nil {

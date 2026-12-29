@@ -77,6 +77,38 @@ func (p *walk) readFolders(ctx context.Context, group []folderScan) {
 	})
 }
 
+func (p *plan) resumeSources(tasks []*item, targets []files.StatResult) error {
+	var paths []string
+	var indices []int
+	for i, t := range tasks {
+		if targets[i].Err == nil && (t.entry.Kind == files.File || t.entry.Kind == files.Link) {
+			paths = append(paths, t.source().Path)
+			indices = append(indices, i)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	sources, err := p.stats(tasks[0].place(), paths)
+	if err != nil {
+		return err
+	}
+	for i, j := range indices {
+		err := sources[i].Err
+		if err == nil {
+			err = tasks[j].rememberSource(sources[i].Details)
+		}
+		if err != nil {
+			if files.CodeOf(err) == files.Offline {
+				return err
+			}
+			p.problem(tasks[j], err, false)
+			tasks[j].skip = true
+		}
+	}
+	return nil
+}
+
 func (p *plan) folders(tasks []*item, action string, done func(*item, *remote.BatchResult)) {
 	peer := remote.BatchPeer(p.dest)
 	if peer != nil {

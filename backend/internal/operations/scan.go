@@ -249,7 +249,16 @@ func (p *walk) inspectChildren(group []folderScan) error {
 		if err != nil {
 			return err
 		}
+		if p.options.Resume {
+			if err := p.resumeSources(tasks, found); err != nil {
+				return err
+			}
+		}
 		for i, t := range tasks {
+			if t.skip {
+				t.incomplete, t.entry.Kind = true, ""
+				continue
+			}
 			if err := p.add(t, &found[i], true); err != nil {
 				return err
 			}
@@ -278,7 +287,15 @@ func (p *walk) inspectChildren(group []folderScan) error {
 			}
 			child := &nodes[i]
 			child.parent, child.entry = parent, entry
-			if (batch || disk) && f.tree && child.mayExist() && len(p.options.Names) == 0 {
+			if (batch || disk) && f.tree && child.mayExist() {
+				if err := p.restoreName(child); err != nil {
+					return err
+				}
+				if p.options.Resume && len(tasks) > 0 && tasks[0].location().source.FS != child.location().source.FS {
+					if err := flush(); err != nil {
+						return err
+					}
+				}
 				targets = append(targets, child.target())
 				tasks = append(tasks, child)
 				if len(tasks) == files.MaxStats {
@@ -340,8 +357,6 @@ func sameEntry(a, b files.Entry) bool {
 }
 
 func (p *plan) decide(answer api.Answer) error {
-	var needed int64
-	var staged []int64
 	var chosen map[string]string
 	for _, item := range p.items {
 		if item.parent != nil {
@@ -383,22 +398,28 @@ func (p *plan) decide(answer api.Answer) error {
 				return &files.Error{Code: files.Exists, Path: item.target()}
 			}
 		}
-
-		if item.skip || p.dest == nil {
-			continue
+	}
+	if len(chosen) > 0 {
+		if err := p.control.RememberNames(chosen); err != nil {
+			return err
 		}
-		if item.location().direct {
+	}
+	return p.checkSpace(nil)
+}
+
+func (p *plan) checkSpace(parts []int64) error {
+	if p.dest == nil {
+		return nil
+	}
+	var needed int64
+	var staged []int64
+	for i, item := range p.items {
+		if item.skip || item.resumed || item.location().direct {
 			continue
 		}
 		n := item.size()
-		if n >= 1<<20 && (p.options.Resume || len(p.options.Retry) > 0) && p.spec.Kind != api.Unpack {
-			// Truncating an unconfirmed tail frees its space before rewriting it.
-			var offset int64
-			err := retry(p.control, func() error { var err error; offset, err = p.partial(item, p.partID(item)); return err })
-			if err != nil {
-				return err
-			}
-			n -= offset
+		if parts != nil {
+			n -= parts[i]
 		}
 		if item.repair && item.existing.Entry.Size > 0 {
 			reclaim := min(n, item.existing.Entry.Size)
@@ -410,11 +431,6 @@ func (p *plan) decide(answer api.Answer) error {
 		}
 		needed += n
 	}
-	if len(chosen) > 0 {
-		if err := p.control.RememberNames(chosen); err != nil {
-			return err
-		}
-	}
 	// A replacement occupies space beside its old version until the rename.
 	base := needed
 	slices.Sort(staged)
@@ -425,6 +441,31 @@ func (p *plan) decide(answer api.Answer) error {
 		needed += n
 	}
 	err := p.space(needed)
+	if parts == nil && files.CodeOf(err) == files.NoSpace && (p.options.Resume || len(p.options.Retry) > 0) &&
+		(p.spec.Kind == api.Copy || p.spec.Kind == api.Move) {
+		// Only a tight disk needs to count the space occupied by unfinished files.
+		parts = make([]int64, len(p.items))
+		var once sync.Once
+		var failure error
+		p.parallel(len(p.items), func(i int) {
+			t := p.items[i]
+			if t.skip || t.resumed || t.location().direct || t.size() < 1<<20 {
+				return
+			}
+			err := retry(p.control, func() error {
+				var err error
+				parts[i], err = p.partial(t, p.partID(t))
+				return err
+			})
+			if err != nil {
+				once.Do(func() { failure = err })
+			}
+		})
+		if failure != nil {
+			return failure
+		}
+		return p.checkSpace(parts)
+	}
 	if files.CodeOf(err) == files.NoSpace && base < needed && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move) && p.spec.Dest.FS != api.PeerFS {
 		p.lowSpace = true
 		return p.space(base)

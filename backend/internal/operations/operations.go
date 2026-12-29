@@ -27,6 +27,7 @@ type Control interface {
 }
 
 type Options struct {
+	Paused       <-chan struct{}
 	RetryFolders bool
 	Confirmed    Checkpoint
 	Save         func(Checkpoint) error
