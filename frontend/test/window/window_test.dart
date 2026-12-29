@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/panels/panel.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
@@ -236,4 +237,25 @@ void main() {
       expect(panel.editing, isNull);
     },
   );
+
+  testWidgets('a selected document keeps its icon gap and complete extension', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('budget.docx')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.space);
+    final check = tester.getTopRight(find.byIcon(Icons.check));
+    expect(
+      tester.getTopLeft(find.text('budget').first).dx - check.dx,
+      closeTo(6, .1),
+    );
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('docx').first)
+          .didExceedMaxLines,
+      isFalse,
+    );
+  });
 }

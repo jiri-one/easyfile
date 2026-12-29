@@ -132,6 +132,7 @@ class _InlineEditState extends State<InlineEdit> {
       child: TextField(
         focusNode: _focus,
         controller: _text,
+        selectAllOnFocus: _old == null,
         style: Theme.of(context).textTheme.bodyMedium,
         autocorrect: false,
         enableSuggestions: false,

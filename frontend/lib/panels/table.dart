@@ -103,13 +103,12 @@ class _FileTableState extends State<FileTable> {
     final selected = panel.selected.contains(id);
     final location = row == null ? null : panel.file(row).location;
     final path = row?.match == null ? null : location!.parent.path;
-    final relative = path == null
+    final prefix = panel.folder.isRoot ? '/' : '${panel.folder.path}/';
+    final relative = path == null || path == panel.folder.path
         ? null
-        : path == panel.folder.path
-        ? '.'
-        : path.substring(
-            panel.folder.isRoot ? 1 : panel.folder.path.length + 1,
-          );
+        : path.startsWith(prefix)
+        ? path.substring(prefix.length)
+        : path;
     final cursor = panel.cursor == i;
     final dark = widget.active && cursor;
     final color = dark ? Colors.white : ink;
@@ -122,10 +121,11 @@ class _FileTableState extends State<FileTable> {
         ? t.panelFolder
         : formats.size(row.bytes);
     final compact = widths.length == 1;
+    final icon = font.clamp(18.0, 30.0);
     final label = Row(
       children: [
-        SizedBox(
-          width: font * 1.35,
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 6),
           child: Icon(
             selected
                 ? Icons.check
@@ -133,7 +133,7 @@ class _FileTableState extends State<FileTable> {
                 ? Icons.keyboard_arrow_up
                 : fileIcon(row.entry, row.extension),
             color: color,
-            size: font.clamp(18, 30),
+            size: icon,
           ),
         ),
         Expanded(
@@ -164,7 +164,7 @@ class _FileTableState extends State<FileTable> {
             children: [
               label,
               Padding(
-                padding: EdgeInsets.only(left: font * 1.35, right: 6),
+                padding: EdgeInsets.only(left: icon + 10, right: 6),
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
                     fontSize: 12,
@@ -347,13 +347,41 @@ class _FileTableState extends State<FileTable> {
 
   List<double> _layout(double width, double font) {
     if (width < math.max(380, font * 18) || isPhone(context)) return [width];
-    final other = widget.tabs.widths ?? [font * 2.9, font * 5.45, font * 7.7];
+    double boldWidth(String label) =>
+        10 +
+        TextPainter.computeWidth(
+          text: TextSpan(
+            text: label,
+            style: Theme.of(context).textTheme.bodyMedium!
+                .copyWith(fontWeight: FontWeight.bold),
+          ),
+          textScaler: MediaQuery.textScalerOf(context),
+          textDirection: Directionality.of(context),
+        ).ceilToDouble();
+
+    final other =
+        widget.tabs.widths ??
+        [
+          math.max(boldWidth('docx'), font * 2.9),
+          math.max(
+            boldWidth(AppLocalizations.of(context).panelFolder),
+            boldWidth('999,9 GiB'),
+          ),
+          math.max(boldWidth('30.09.26 23:59'), font * 7.7),
+        ];
     final total = other.reduce((a, b) => a + b);
     final minimum = widget.tabs.widths == null
         ? math.max(96.0, width * .27)
         : 80.0;
-    final factor = math.min(1.0, (width - minimum) / total);
-    return [width - total * factor, for (final w in other) w * factor];
+    final ext = math.min(other.first, (width - minimum) * .4);
+    final rest = total - other.first;
+    final factor = math.min(1.0, (width - minimum - ext) / rest);
+    return [
+      width - ext - rest * factor,
+      ext,
+      other[1] * factor,
+      other[2] * factor,
+    ];
   }
 
   @override

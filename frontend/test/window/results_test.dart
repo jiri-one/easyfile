@@ -109,6 +109,7 @@ void main() {
       await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
       expect(s.client.queries, hasLength(1));
       expect(tabs.panel.current!.id, '/home/another.txt');
+      expect(find.text('another'), findsOneWidget);
     },
   );
 
