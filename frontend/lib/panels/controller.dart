@@ -206,6 +206,7 @@ class PanelController extends ChangeNotifier {
     if (offline) {
       _reset();
       notifyListeners();
+      backend.connectOnce(folder.fs);
       return;
     }
     final request = _request = Completer<void>();

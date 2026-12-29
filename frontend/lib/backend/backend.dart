@@ -14,6 +14,7 @@ class Backend extends ChangeNotifier {
   final _jobs = <String, Job>{};
   final _reported = <String, int>{};
   final _connections = <String, Connection>{};
+  final _tried = <String>{};
   final _changes = StreamController<Location>.broadcast();
   final _finished = StreamController<Job>.broadcast();
   final _paired = StreamController<Device>.broadcast();
@@ -29,6 +30,14 @@ class Backend extends ChangeNotifier {
       _jobs.values.toList()..sort((a, b) => a.started.compareTo(b.started));
   List<Connection> get connections => _connections.values.toList();
   Connection? connection(String id) => _connections[id];
+
+  /// Only once, so that a place the user disconnects stays disconnected.
+  void connectOnce(String id) {
+    if (connection(id)?.state == ConnectionState.offline && _tried.add(id)) {
+      client.connect(id).ignore();
+    }
+  }
+
   Stream<Location> get changes => _changes.stream;
   void refresh(Location folder) {
     if (!_closed) _changes.add(folder);
@@ -58,6 +67,7 @@ class Backend extends ChangeNotifier {
       _reported.removeWhere((id, _) => !_jobs.containsKey(id));
       _jobs.clear();
       _connections.clear();
+      _tried.clear();
       _watch();
       if (_reconnect) _watched.forEach(_changes.add);
       notifyListeners();
@@ -92,6 +102,9 @@ class Backend extends ChangeNotifier {
         _reported.remove(id);
       case ConnectionEvent(:final connection):
         _connections[connection.id] = connection;
+        if (connection.state != ConnectionState.offline) {
+          _tried.add(connection.id);
+        }
       case ConnectionRemoved(:final id):
         _connections.remove(id);
       case FolderChanged(:final location):

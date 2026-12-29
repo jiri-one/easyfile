@@ -176,24 +176,59 @@ void main() {
     },
   );
 
-  test(
-    'only visible folders watch, saved offline tab does not connect on its own',
-    () async {
-      final tabs = PanelTabs(backend, home, hidden: false);
-      addTearDown(tabs.dispose);
-      const remote = Location('/share', fs: 'nas');
-      tabs.add(remote);
-      expect(tabs.panel.offline, isTrue);
-      expect(client.requests, [home]);
-      final saved = tabs.toJson();
-      tabs.close();
-      backend.refresh(home);
-      await Future<void>.delayed(Duration.zero);
-      expect(client.requests.length, 3);
-      final restored = PanelTabs(backend, home, hidden: false, saved: saved);
-      addTearDown(restored.dispose);
-      expect(restored.panel.folder, remote);
-      expect(client.requests, isNot(contains(remote)));
-    },
-  );
+  test('only visible folders load and connect their place once', () async {
+    Connection nas(ConnectionState state) => Connection(
+      id: 'nas',
+      name: 'NAS',
+      kind: ConnectionKind.easyfile,
+      address: 'nas',
+      state: state,
+    );
+    const remote = Location('/share', fs: 'nas');
+    final tabs = PanelTabs(backend, home, hidden: false);
+    addTearDown(tabs.dispose);
+    tabs.add(remote);
+    expect(tabs.panel.offline, isTrue);
+    expect(client.requests, [home]);
+    tabs.show(0);
+    final hidden = tabs.toJson();
+    tabs.show(1);
+    final shown = tabs.toJson();
+
+    backend.peers['nas'] = nas(ConnectionState.offline);
+    final other = PanelTabs(backend, home, hidden: false, saved: hidden);
+    addTearDown(other.dispose);
+    expect(client.connected, isEmpty);
+    final restored = PanelTabs(backend, home, hidden: false, saved: shown);
+    addTearDown(restored.dispose);
+    expect(restored.panel.folder, remote);
+    expect(client.connected, ['nas']);
+    expect(client.requests, isNot(contains(remote)));
+
+    backend.peers['nas'] = nas(ConnectionState.online);
+    backend.notifyListeners();
+    expect(client.requests.where((folder) => folder == remote), hasLength(2));
+    backend.peers['nas'] = nas(ConnectionState.offline);
+    backend.notifyListeners();
+    expect(restored.panel.offline, isTrue);
+    expect(client.connected, ['nas']);
+  });
+
+  test('a place announced after the start connects too', () async {
+    final tabs = PanelTabs(
+      backend,
+      const Location('/share', fs: 'nas'),
+      hidden: false,
+    );
+    addTearDown(tabs.dispose);
+    expect(client.connected, isEmpty);
+    backend.peers['nas'] = const Connection(
+      id: 'nas',
+      name: 'NAS',
+      kind: ConnectionKind.easyfile,
+      address: 'nas',
+    );
+    backend.notifyListeners();
+    expect(client.connected, ['nas']);
+  });
 }

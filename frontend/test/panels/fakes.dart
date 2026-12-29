@@ -36,6 +36,7 @@ class TestBackend extends Backend {
 class TestClient extends Fake implements BackendClient {
   List<Entry> entries = [dir('Projects'), file('notes.txt'), file('data.csv')];
   final requests = <Location>[];
+  final connected = <String>[];
   final aborted = <Location>[];
   final delayed = <Location, Completer<Listing>>{};
   final errors = <Location, Object>{};
@@ -45,6 +46,18 @@ class TestClient extends Fake implements BackendClient {
   final queries = <SearchQuery>[];
   final reads = <int>[];
   Stream<Found> results = const Stream.empty();
+
+  @override
+  Future<Connection> connect(
+    String id, {
+    String? code,
+    String? password,
+    bool save = false,
+    String? hostKey,
+  }) async {
+    connected.add(id);
+    throw const BackendError(ErrorCode.offline, '');
+  }
 
   @override
   Future<Stream<Found>> search(SearchQuery query) async {

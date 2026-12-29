@@ -373,9 +373,13 @@ class PanelView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (panel.offline &&
-                connection?.state != ConnectionState.connecting) ...[
+            if (connection?.state == ConnectionState.connecting)
+              Text(t.connConnecting)
+            else if (panel.offline) ...[
               Text(t.panelOffline(connection?.name ?? panel.folder.fs)),
+              if (connection?.error case final error?
+                  when error.code != ErrorCode.offline)
+                Text(errorMessage(context, error), textAlign: TextAlign.center),
               const SizedBox(height: 8),
               FileButton(
                 t.panelConnect,
@@ -387,8 +391,7 @@ class PanelView extends StatelessWidget {
               ErrorMessage(error),
               const SizedBox(height: 8),
               FileButton(t.dialogRetry, panel.reload),
-            ] else if (panel.loading ||
-                connection?.state == ConnectionState.connecting) ...[
+            ] else if (panel.loading) ...[
               Text(t.dialogLoading),
               const SizedBox(height: 8),
               FileButton(t.dialogCancel, panel.cancel),

@@ -99,7 +99,11 @@ class PanelTabs extends ChangeNotifier {
     final current = backend.connections;
     if (listEquals(_connections, current)) return;
     _connections = current;
-    if (_offline != panel.offline) panel.reload();
+    if (_offline != panel.offline) {
+      panel.reload();
+    } else {
+      backend.connectOnce(panel.folder.fs);
+    }
     notifyListeners();
   }
 
