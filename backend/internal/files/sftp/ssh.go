@@ -256,7 +256,12 @@ func (f *FS) start() error {
 	if err := session.RequestSubsystem("sftp"); err != nil {
 		return err
 	}
-	go session.Wait()
+	done := make(chan struct{})
+	go func() {
+		session.Wait()
+		close(done)
+	}()
+	go f.keepAlive(done)
 	f.packets = &packets{in: bufio.NewReader(output), slot: make(chan struct{}, 1)}
 	f.client, err = sftp.NewClientPipe(f.packets, input,
 		sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
@@ -269,4 +274,23 @@ func (f *FS) start() error {
 	}
 	f.home = local.Encode(dir)
 	return nil
+}
+
+func (f *FS) keepAlive(done <-chan struct{}) {
+	ticker := time.NewTicker(remote.Timeout / 2)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			// Even a negative reply confirms the connection while SFTP waits for disk.
+			release := f.conn.Active()
+			_, _, err := f.ssh.SendRequest("keepalive@openssh.com", true, nil)
+			release()
+			if err != nil {
+				return
+			}
+		}
+	}
 }

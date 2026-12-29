@@ -17,9 +17,12 @@ import (
 	"syscall"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	sftp "github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -242,4 +245,39 @@ func TestLocalReadError(t *testing.T) {
 	if files.CodeOf(err) != files.Offline {
 		t.Fatal(err)
 	}
+}
+
+type keepaliveServer struct {
+	ssh.Conn
+	checks int
+}
+
+func (s *keepaliveServer) SendRequest(name string, reply bool, data []byte) (bool, []byte, error) {
+	if name == "keepalive@openssh.com" && reply {
+		s.checks++
+	}
+	return false, nil, nil
+}
+
+func TestKeepaliveEndsWithSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conn, other := net.Pipe()
+		defer conn.Close()
+		defer other.Close()
+		server := &keepaliveServer{}
+		f := &FS{ssh: &ssh.Client{Conn: server}, conn: remote.Bound(conn)}
+		done := make(chan struct{})
+		go f.keepAlive(done)
+		time.Sleep(31 * time.Second)
+		synctest.Wait()
+		if server.checks != 2 {
+			t.Error("keepalives during slow operation", server.checks)
+		}
+		close(done)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if server.checks != 2 {
+			t.Error("keepalives after close", server.checks)
+		}
+	})
 }
