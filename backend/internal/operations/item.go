@@ -35,6 +35,7 @@ type paths struct {
 	place                     files.FS
 	relative, target, trashID string
 	direct                    bool
+	level                     uint16
 	inode                     uint64
 }
 

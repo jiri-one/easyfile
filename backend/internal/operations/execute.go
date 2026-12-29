@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -15,10 +16,17 @@ import (
 )
 
 func (p *plan) execute(cancel context.CancelCauseFunc) error {
+	levels, err := p.prepareDirectories(cancel)
+	if err != nil {
+		return err
+	}
 	if err := p.work(cancel, p.file, func(pending chan<- *item) { p.schedule(pending, cancel) }); err != nil {
 		return err
 	}
-	p.finishDirectories()
+	p.bottomUp(levels, p.finishDirectory)
+	if err := context.Cause(p.ctx); err != nil {
+		return err
+	}
 	if err := p.flush(); err != nil {
 		return err
 	}
@@ -28,9 +36,9 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 		}
 	}
 	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
-		p.removeDirectories()
+		p.bottomUp(levels, p.removeDirectory)
 	}
-	return p.ctx.Err()
+	return context.Cause(p.ctx)
 }
 
 func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue func(chan<- *item)) error {
@@ -102,25 +110,137 @@ func (p *plan) checkTree(task *item) error {
 	})
 }
 
-func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
-	for i := 0; i < len(p.items); i++ {
-		if err := p.control.Check(); err != nil {
+type directories [][]*item
+
+func (levels *directories) add(items []*item) {
+	for _, t := range items {
+		if t.entry.Kind != files.Dir {
+			continue
+		}
+		if t.parent != nil {
+			t.paths.level = t.parent.paths.level + 1
+		}
+		level := int(t.paths.level)
+		if level == len(*levels) {
+			*levels = append(*levels, nil)
+		}
+		(*levels)[level] = append((*levels)[level], t)
+	}
+}
+
+func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, error) {
+	if p.spec.Kind == api.Trash {
+		return nil, nil
+	}
+	var levels directories
+	levels.add(p.items)
+	for i := 0; i < len(levels); i++ {
+		var create, check []*item
+		for _, t := range levels[i] {
+			if err := p.control.Check(); err != nil {
+				return nil, err
+			}
+			if !t.skip {
+				if err := p.checkTree(t); err != nil {
+					p.problem(t, err, true)
+					t.skip = true
+				}
+			}
+			switch {
+			case t.skip || t.parent != nil && t.parent.skip:
+				t.skip = true
+			case p.dest == nil:
+			case t.whole:
+				// A cross-device rename can add new descendants to the plan.
+				count := len(p.items)
+				p.prepare(t, cancel)
+				levels.add(p.items[count:])
+			case t.existing != nil:
+				check = append(check, t)
+			default:
+				create = append(create, t)
+			}
+		}
+		if _, ok := p.dest.(files.BatchStatter); ok && len(check) > 1 {
+			for group := range slices.Chunk(check, files.MaxStats) {
+				if err := p.checkFolders(group, cancel); err != nil {
+					return nil, err
+				}
+			}
+		} else {
+			create = append(create, check...)
+		}
+		p.parallel(len(create), func(i int) { p.prepare(create[i], cancel) })
+		if err := context.Cause(p.ctx); err != nil {
+			return nil, err
+		}
+	}
+	return levels, nil
+}
+
+func (p *plan) checkFolders(group []*item, cancel context.CancelCauseFunc) error {
+	paths := make([]string, len(group))
+	for i, t := range group {
+		paths[i] = t.target()
+	}
+	var found []files.StatResult
+	err := retry(p.control, func() error {
+		var err error
+		found, err = files.Stats(p.ctx, p.dest, paths)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for i, t := range group {
+		r := found[i]
+		if r.Err != nil {
+			p.prepare(t, cancel)
+			continue
+		}
+		if r.Details.Entry.Kind != files.Dir || r.Details.Inode != t.existing.Inode {
+			p.problem(t, changed(t.target()), true)
+			t.skip = true
+		}
+	}
+	return nil
+}
+
+func (p *plan) prepare(t *item, cancel context.CancelCauseFunc) {
+	if p.ctx.Err() != nil {
+		return
+	}
+	if err := p.write(t, p.directory); err != nil {
+		if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 			cancel(err)
 			return
 		}
-		current := p.items[i]
-		if !current.skip {
-			if err := p.checkTree(current); err != nil {
-				p.problem(current, err, true)
-				current.skip = true
-			}
+		if p.ctx.Err() == nil {
+			p.problem(t, err, true)
+		}
+		t.skip = true
+		return
+	}
+	if t.renamed || t.existing == nil {
+		p.control.Stored()
+	}
+	if t.renamed {
+		t.complete = true
+	}
+}
+
+func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
+	for _, current := range p.items {
+		if err := p.control.Check(); err != nil {
+			cancel(err)
+			return
 		}
 		if current.skip || current.parent != nil && current.parent.skip {
 			current.skip = true
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
-		if current.resumed {
+		if current.resumed || current.renamed {
 			current.complete = true
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
@@ -131,27 +251,6 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 			case <-p.ctx.Done():
 				return
 			}
-			continue
-		}
-		if p.dest == nil {
-			continue
-		}
-		err := p.write(current, p.directory)
-		if err != nil {
-			if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
-				cancel(err)
-				return
-			}
-			p.problem(current, err, true)
-			current.skip = true
-			continue
-		}
-		if current.renamed || current.existing == nil {
-			p.control.Stored()
-		}
-		if current.renamed {
-			current.complete = true
-			p.control.Advance(current.entry.Name, 1, 0)
 		}
 	}
 }
@@ -277,31 +376,41 @@ func (p *plan) unchanged(task *item) error {
 	return nil
 }
 
-func (p *plan) finishDirectories() {
-	for i := len(p.items) - 1; i >= 0; i-- {
-		task := p.items[i]
-		if task.renamed || p.spec.Kind == api.Trash {
-			continue
-		}
-		if task.skip || task.entry.Kind != files.Dir && !task.complete {
-			if task.parent != nil {
-				task.parent.incomplete = true
-			}
-			continue
-		}
-		if task.entry.Kind == files.Dir {
-			err := retry(p.control, func() error { return p.finishDir(task) })
-			if err != nil {
-				task.incomplete = true
-				p.problem(task, err, false)
-			}
-			task.complete = !task.incomplete
-			p.control.Advance(task.entry.Name, 1, 0)
-		}
-		if task.incomplete && task.parent != nil {
-			task.parent.incomplete = true
+func (p *plan) bottomUp(levels directories, do func(*item)) {
+	if len(levels) == 0 {
+		return
+	}
+	for _, t := range p.items {
+		if t.entry.Kind != files.Dir && !t.complete && t.parent != nil {
+			t.parent.incomplete = true
 		}
 	}
+	for _, level := range slices.Backward(levels) {
+		if p.ctx.Err() != nil {
+			return
+		}
+		p.parallel(len(level), func(i int) {
+			t := level[i]
+			if !t.skip && !t.renamed && p.ctx.Err() == nil {
+				do(t)
+			}
+		})
+		// Siblings must not update their shared parent concurrently.
+		for _, t := range level {
+			if (!t.complete || t.incomplete) && t.parent != nil {
+				t.parent.incomplete = true
+			}
+		}
+	}
+}
+
+func (p *plan) finishDirectory(t *item) {
+	if err := retry(p.control, func() error { return p.finishDir(t) }); err != nil {
+		t.incomplete = true
+		p.problem(t, err, false)
+	}
+	t.complete = !t.incomplete
+	p.control.Advance(t.entry.Name, 1, 0)
 }
 
 func (p *plan) originals(pending chan<- *item) {
@@ -357,21 +466,11 @@ func (p *plan) removeOriginal(task *item) error {
 	return task.place().Remove(p.ctx, task.source().Path)
 }
 
-func (p *plan) removeDirectories() {
-	for i := len(p.items) - 1; i >= 0; i-- {
-		task := p.items[i]
-		if task.renamed {
-			continue
-		}
-		if task.entry.Kind == files.Dir && task.complete && !task.incomplete {
-			err := p.remove(task)
-			if err != nil {
-				p.problem(task, err, false)
-				task.complete = false
-			}
-		}
-		if (!task.complete || task.incomplete) && task.parent != nil {
-			task.parent.incomplete = true
+func (p *plan) removeDirectory(t *item) {
+	if t.complete && !t.incomplete {
+		if err := p.remove(t); err != nil {
+			p.problem(t, err, false)
+			t.complete = false
 		}
 	}
 }
