@@ -76,7 +76,9 @@ func (d *disk) flush() error {
 		return files.ErrDiskChanged
 	}
 	defer dir.Close()
-	if e := unix.Fstat(int(dir.Fd()), &after); e != nil || before.Dev != after.Dev || before.Ino != after.Ino {
+	// Shared storage on Android can give the same folder another number after each lookup.
+	numbered := stableInodes(uint32(fs.Type))
+	if e := unix.Fstat(int(dir.Fd()), &after); e != nil || before.Dev != after.Dev || numbered && before.Ino != after.Ino {
 		return files.ErrDiskChanged
 	}
 	return files.Wrap(d.name, err)
