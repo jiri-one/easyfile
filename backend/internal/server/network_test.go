@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -488,5 +490,65 @@ func TestPairingUsesWelcomeName(t *testing.T) {
 	defer again.closeNetwork()
 	if got := again.net.connections.List(); len(got) != 3 || got[0].Name != "Desk" || got[1].Name != "Desk-2" {
 		t.Fatal(got)
+	}
+}
+
+func TestPairingKeepsTheJobUntilRemoval(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	address := startPeer(t, s)
+	ctx := t.Context()
+	target, err := pairDevice(t, s, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := s.Identity.Devices()[0].ID
+	dest := t.TempDir()
+	for _, dir := range []string{s.Dirs.Home, dest} {
+		if err := os.WriteFile(dir+"/file", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := remote.New(target)
+	defer c.Close()
+	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: s.Dirs.Home + "/file"}},
+		Dest: &api.Location{Path: dest}}
+	var job api.Job
+	if err := c.JSON(ctx, "POST", "jobs", nil, spec, &job); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, s, job.ID, api.Asking)
+	join := peer.Join{Machine: device, Name: "phone", Code: s.Identity.Begin(nil).Code}
+	target, _, err = peer.Pair(ctx, target, join)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	tr := &http.Transport{TLSClientConfig: peer.ClientTLS(target.Key)}
+	defer tr.CloseIdleConnections()
+	ws, _, err := websocket.Dial(ctx, "wss://"+address+"/v1/events", &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: tr},
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + target.Token}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	var event api.Event
+	if err := wsjson.Read(ctx, ws, &event); err != nil || event.Job == nil || event.Job.ID != job.ID {
+		t.Fatal("job was lost on pairing", err)
+	}
+	call(t, s, "DELETE", "devices/"+device, "", 204)
+	for {
+		if _, _, err := ws.Read(ctx); err != nil {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		t.Fatal("event stream stayed open after removal")
+	}
+	if len(s.Jobs.List("")) != 0 {
+		t.Fatal("forgotten device kept a job")
 	}
 }
