@@ -11,8 +11,8 @@ LockPersonality=yes
 RestrictRealtime=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-MemoryHigh=15%
-MemoryMax=25%
+# No memory limit: it would count the inodes of copied files, and a small server would stall or kill the job.
+OOMScoreAdjust=500
 CPUWeight=25
 IOWeight=25
 

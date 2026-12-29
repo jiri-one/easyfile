@@ -90,7 +90,7 @@ func serve(args []string) error {
 	return s.Serve(ctx, timeout)
 }
 
-// limitMemory keeps garbage below the MemoryHigh of the systemd unit.
+// limitMemory collects garbage earlier on a small server, where other services need the memory.
 func limitMemory() {
 	var system unix.Sysinfo_t
 	if os.Getenv("GOMEMLIMIT") == "" && unix.Sysinfo(&system) == nil {
