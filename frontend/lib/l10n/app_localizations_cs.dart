@@ -13,6 +13,276 @@ class AppLocalizationsCs extends AppLocalizations {
   String get appTitle => 'EasyFile';
 
   @override
+  String get cmdAccess => 'Přístup z jiných zařízení';
+
+  @override
+  String get cmdAddPattern => 'Vybrat podle masky';
+
+  @override
+  String get cmdAll => 'Vybrat vše';
+
+  @override
+  String get cmdBack => 'Zpět';
+
+  @override
+  String get cmdBin => 'Koš';
+
+  @override
+  String get cmdBookmark => 'Přidat nebo odebrat záložku';
+
+  @override
+  String get cmdBookmarks => 'Záložky';
+
+  @override
+  String get cmdCancel => 'Zrušit';
+
+  @override
+  String get cmdClipboard => 'Kopírovat do schránky';
+
+  @override
+  String get cmdCloseTab => 'Zavřít kartu';
+
+  @override
+  String get cmdCommandLine => 'Příkazový řádek';
+
+  @override
+  String get cmdConnections => 'Připojení';
+
+  @override
+  String get cmdCopy => 'Kopírovat';
+
+  @override
+  String get cmdCut => 'Vyjmout';
+
+  @override
+  String get cmdDelete => 'Smazat';
+
+  @override
+  String get cmdDown => 'O řádek níž';
+
+  @override
+  String get cmdEdit => 'Upravit';
+
+  @override
+  String get cmdEditPath => 'Upravit cestu';
+
+  @override
+  String get cmdFileMenu => 'Nabídka souboru';
+
+  @override
+  String get cmdFirst => 'První položka';
+
+  @override
+  String get cmdForward => 'Vpřed';
+
+  @override
+  String get cmdFunctions => 'Zobrazovat funkční klávesy';
+
+  @override
+  String get cmdHidden => 'Skryté soubory';
+
+  @override
+  String get cmdHistory => 'Historie';
+
+  @override
+  String get cmdHome => 'Domovská složka';
+
+  @override
+  String get cmdInsert => 'Vybrat a posunout dolů';
+
+  @override
+  String get cmdInsertName => 'Vložit název souboru';
+
+  @override
+  String get cmdInvert => 'Obrátit výběr';
+
+  @override
+  String get cmdJobs => 'Úlohy';
+
+  @override
+  String get cmdKeys => 'Klávesové zkratky';
+
+  @override
+  String get cmdLast => 'Poslední položka';
+
+  @override
+  String get cmdLine => 'Zobrazovat příkazový řádek';
+
+  @override
+  String get cmdMenu => 'Hlavní nabídka';
+
+  @override
+  String get cmdMkdir => 'Nová složka';
+
+  @override
+  String get cmdMove => 'Přesunout';
+
+  @override
+  String get cmdNewTab => 'Nová karta';
+
+  @override
+  String get cmdNewText => 'Nový textový soubor';
+
+  @override
+  String get cmdNextTab => 'Další karta';
+
+  @override
+  String get cmdNone => 'Zrušit výběr';
+
+  @override
+  String get cmdOpen => 'Otevřít';
+
+  @override
+  String get cmdOpenLeft => 'Otevřít vlevo';
+
+  @override
+  String get cmdOpenRight => 'Otevřít vpravo';
+
+  @override
+  String get cmdOpenWith => 'Otevřít pomocí…';
+
+  @override
+  String get cmdOther => 'Druhý panel';
+
+  @override
+  String get cmdPack => 'Zabalit';
+
+  @override
+  String get cmdPageDown => 'O stránku níž';
+
+  @override
+  String get cmdPageUp => 'O stránku výš';
+
+  @override
+  String get cmdParent => 'Nadřazená složka';
+
+  @override
+  String get cmdPaste => 'Vložit';
+
+  @override
+  String get cmdPermanent => 'Trvale smazat';
+
+  @override
+  String get cmdPin => 'Připnout nebo odepnout složku';
+
+  @override
+  String get cmdPin1 => 'Připnuté místo 1';
+
+  @override
+  String get cmdPin2 => 'Připnuté místo 2';
+
+  @override
+  String get cmdPin3 => 'Připnuté místo 3';
+
+  @override
+  String get cmdPin4 => 'Připnuté místo 4';
+
+  @override
+  String get cmdPin5 => 'Připnuté místo 5';
+
+  @override
+  String get cmdPin6 => 'Připnuté místo 6';
+
+  @override
+  String get cmdPin7 => 'Připnuté místo 7';
+
+  @override
+  String get cmdPin8 => 'Připnuté místo 8';
+
+  @override
+  String get cmdPin9 => 'Připnuté místo 9';
+
+  @override
+  String get cmdPlacesLeft => 'Místa vlevo';
+
+  @override
+  String get cmdPlacesRight => 'Místa vpravo';
+
+  @override
+  String get cmdPreviousTab => 'Předchozí karta';
+
+  @override
+  String get cmdProperties => 'Vlastnosti';
+
+  @override
+  String get cmdQuit => 'Konec';
+
+  @override
+  String get cmdRangeDown => 'Vybrat dolů';
+
+  @override
+  String get cmdRangeFirst => 'Vybrat po začátek';
+
+  @override
+  String get cmdRangeLast => 'Vybrat po konec';
+
+  @override
+  String get cmdRangePageDown => 'Vybrat stránku dolů';
+
+  @override
+  String get cmdRangePageUp => 'Vybrat stránku nahoru';
+
+  @override
+  String get cmdRangeUp => 'Vybrat nahoru';
+
+  @override
+  String get cmdReload => 'Obnovit';
+
+  @override
+  String get cmdRemovePattern => 'Odebrat podle masky';
+
+  @override
+  String get cmdRename => 'Přejmenovat';
+
+  @override
+  String get cmdRoot => 'Kořenová složka';
+
+  @override
+  String get cmdSearch => 'Hledat';
+
+  @override
+  String get cmdSelect => 'Vybrat a spočítat velikost složky';
+
+  @override
+  String get cmdSettings => 'Nastavení';
+
+  @override
+  String get cmdStatus => 'Zobrazovat stavový řádek';
+
+  @override
+  String get cmdSwap => 'Prohodit panely';
+
+  @override
+  String get cmdTabs => 'Zobrazovat karty';
+
+  @override
+  String get cmdTerminal => 'Terminál';
+
+  @override
+  String get cmdTrash => 'Přesunout do koše';
+
+  @override
+  String get cmdUndo => 'Zpět poslední operaci';
+
+  @override
+  String get cmdUnpack => 'Rozbalit';
+
+  @override
+  String get cmdUp => 'O řádek výš';
+
+  @override
+  String get cmdView => 'Prohlédnout';
+
+  @override
+  String get cmdZoomIn => 'Zvětšit text';
+
+  @override
+  String get cmdZoomOut => 'Zmenšit text';
+
+  @override
+  String get cmdZoomReset => 'Výchozí velikost textu';
+
+  @override
   String get dialogCancel => 'Zrušit';
 
   @override
@@ -82,6 +352,129 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get dialogWrongCode => 'Kód není správný nebo jeho platnost vypršela.';
+
+  @override
+  String get panelAccess => 'Povolit přístup k souborům';
+
+  @override
+  String get panelBadPath => 'Zadejte absolutní cestu nebo připojení a cestu.';
+
+  @override
+  String get panelChoose => 'Vybrat místo';
+
+  @override
+  String get panelConnect => 'Připojit';
+
+  @override
+  String get panelEmpty => 'Prázdná složka';
+
+  @override
+  String get panelExt => 'Příp.';
+
+  @override
+  String get panelFolder => '<SLOŽKA>';
+
+  @override
+  String get panelHistory => 'Historie příkazů';
+
+  @override
+  String get panelKeyAdd => 'Přidat zkratku';
+
+  @override
+  String get panelKeyAssign => 'Stiskněte novou zkratku';
+
+  @override
+  String get panelKeyFilter => 'Filtrovat příkazy nebo klávesy';
+
+  @override
+  String panelKeyRemove(Object key) {
+    return 'Odebrat $key';
+  }
+
+  @override
+  String get panelKeyReplace => 'Přiřadit';
+
+  @override
+  String get panelKeyReset => 'Obnovit výchozí';
+
+  @override
+  String panelKeyUse(Object keys, Object name) {
+    return 'Zkratka $keys je přiřazena příkazu „$name“. Přiřadit ji jinému příkazu?';
+  }
+
+  @override
+  String get panelLeft => 'Levý';
+
+  @override
+  String get panelMaximize => 'Maximalizovat';
+
+  @override
+  String get panelMinimize => 'Minimalizovat';
+
+  @override
+  String get panelModified => 'Změněno';
+
+  @override
+  String get panelMore => 'Další místa';
+
+  @override
+  String get panelName => 'Název';
+
+  @override
+  String get panelNoMatch => 'Nic nenalezeno';
+
+  @override
+  String get panelNoPlaces => 'Zatím žádná místa';
+
+  @override
+  String panelOffline(Object name) {
+    return '$name je odpojen';
+  }
+
+  @override
+  String get panelPath => 'Cesta';
+
+  @override
+  String get panelPattern => 'Maska názvu';
+
+  @override
+  String get panelPermission =>
+      'EasyFile potřebuje přístup ke všem souborům, abyste mohli procházet složky a kopírovat, přesouvat nebo mazat vybrané soubory.';
+
+  @override
+  String get panelResize => 'Změnit šířku sloupce';
+
+  @override
+  String get panelRestore => 'Obnovit';
+
+  @override
+  String get panelRight => 'Pravý';
+
+  @override
+  String panelSelected(
+    Object count,
+    Object selected,
+    Object size,
+    Object total,
+  ) {
+    return '$selected z $count, $size z $total';
+  }
+
+  @override
+  String panelShortSpace(Object free, Object percent) {
+    return 'Volno $free ($percent %)';
+  }
+
+  @override
+  String get panelSize => 'Velikost';
+
+  @override
+  String panelSpace(Object free, Object mount, Object percent, Object total) {
+    return '$free volných z $total ($percent %) na $mount';
+  }
+
+  @override
+  String get panelStart => 'Spustit backend';
 
   @override
   String get programEditor => 'Vyberte textový editor';

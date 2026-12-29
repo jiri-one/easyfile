@@ -101,6 +101,546 @@ abstract class AppLocalizations {
   /// **'EasyFile'**
   String get appTitle;
 
+  /// No description provided for @cmdAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Access from other machines'**
+  String get cmdAccess;
+
+  /// No description provided for @cmdAddPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Select by pattern'**
+  String get cmdAddPattern;
+
+  /// No description provided for @cmdAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get cmdAll;
+
+  /// No description provided for @cmdBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get cmdBack;
+
+  /// No description provided for @cmdBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash'**
+  String get cmdBin;
+
+  /// No description provided for @cmdBookmark.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle bookmark'**
+  String get cmdBookmark;
+
+  /// No description provided for @cmdBookmarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Bookmarks'**
+  String get cmdBookmarks;
+
+  /// No description provided for @cmdCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cmdCancel;
+
+  /// No description provided for @cmdClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy to clipboard'**
+  String get cmdClipboard;
+
+  /// No description provided for @cmdCloseTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Close tab'**
+  String get cmdCloseTab;
+
+  /// No description provided for @cmdCommandLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Command line'**
+  String get cmdCommandLine;
+
+  /// No description provided for @cmdConnections.
+  ///
+  /// In en, this message translates to:
+  /// **'Connections'**
+  String get cmdConnections;
+
+  /// No description provided for @cmdCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get cmdCopy;
+
+  /// No description provided for @cmdCut.
+  ///
+  /// In en, this message translates to:
+  /// **'Cut'**
+  String get cmdCut;
+
+  /// No description provided for @cmdDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get cmdDelete;
+
+  /// No description provided for @cmdDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get cmdDown;
+
+  /// No description provided for @cmdEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get cmdEdit;
+
+  /// No description provided for @cmdEditPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit path'**
+  String get cmdEditPath;
+
+  /// No description provided for @cmdFileMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'File menu'**
+  String get cmdFileMenu;
+
+  /// No description provided for @cmdFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'First entry'**
+  String get cmdFirst;
+
+  /// No description provided for @cmdForward.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward'**
+  String get cmdForward;
+
+  /// No description provided for @cmdFunctions.
+  ///
+  /// In en, this message translates to:
+  /// **'Show function keys'**
+  String get cmdFunctions;
+
+  /// No description provided for @cmdHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden files'**
+  String get cmdHidden;
+
+  /// No description provided for @cmdHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get cmdHistory;
+
+  /// No description provided for @cmdHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home folder'**
+  String get cmdHome;
+
+  /// No description provided for @cmdInsert.
+  ///
+  /// In en, this message translates to:
+  /// **'Select and move down'**
+  String get cmdInsert;
+
+  /// No description provided for @cmdInsertName.
+  ///
+  /// In en, this message translates to:
+  /// **'Insert file name'**
+  String get cmdInsertName;
+
+  /// No description provided for @cmdInvert.
+  ///
+  /// In en, this message translates to:
+  /// **'Invert selection'**
+  String get cmdInvert;
+
+  /// No description provided for @cmdJobs.
+  ///
+  /// In en, this message translates to:
+  /// **'Jobs'**
+  String get cmdJobs;
+
+  /// No description provided for @cmdKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcuts'**
+  String get cmdKeys;
+
+  /// No description provided for @cmdLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Last entry'**
+  String get cmdLast;
+
+  /// No description provided for @cmdLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Show command line'**
+  String get cmdLine;
+
+  /// No description provided for @cmdMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Main menu'**
+  String get cmdMenu;
+
+  /// No description provided for @cmdMkdir.
+  ///
+  /// In en, this message translates to:
+  /// **'New folder'**
+  String get cmdMkdir;
+
+  /// No description provided for @cmdMove.
+  ///
+  /// In en, this message translates to:
+  /// **'Move'**
+  String get cmdMove;
+
+  /// No description provided for @cmdNewTab.
+  ///
+  /// In en, this message translates to:
+  /// **'New tab'**
+  String get cmdNewTab;
+
+  /// No description provided for @cmdNewText.
+  ///
+  /// In en, this message translates to:
+  /// **'New text file'**
+  String get cmdNewText;
+
+  /// No description provided for @cmdNextTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Next tab'**
+  String get cmdNextTab;
+
+  /// No description provided for @cmdNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect all'**
+  String get cmdNone;
+
+  /// No description provided for @cmdOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get cmdOpen;
+
+  /// No description provided for @cmdOpenLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in left panel'**
+  String get cmdOpenLeft;
+
+  /// No description provided for @cmdOpenRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in right panel'**
+  String get cmdOpenRight;
+
+  /// No description provided for @cmdOpenWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Open with…'**
+  String get cmdOpenWith;
+
+  /// No description provided for @cmdOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch panels'**
+  String get cmdOther;
+
+  /// No description provided for @cmdPack.
+  ///
+  /// In en, this message translates to:
+  /// **'Pack'**
+  String get cmdPack;
+
+  /// No description provided for @cmdPageDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Page down'**
+  String get cmdPageDown;
+
+  /// No description provided for @cmdPageUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Page up'**
+  String get cmdPageUp;
+
+  /// No description provided for @cmdParent.
+  ///
+  /// In en, this message translates to:
+  /// **'Parent folder'**
+  String get cmdParent;
+
+  /// No description provided for @cmdPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get cmdPaste;
+
+  /// No description provided for @cmdPermanent.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get cmdPermanent;
+
+  /// No description provided for @cmdPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin or unpin folder'**
+  String get cmdPin;
+
+  /// No description provided for @cmdPin1.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 1'**
+  String get cmdPin1;
+
+  /// No description provided for @cmdPin2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 2'**
+  String get cmdPin2;
+
+  /// No description provided for @cmdPin3.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 3'**
+  String get cmdPin3;
+
+  /// No description provided for @cmdPin4.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 4'**
+  String get cmdPin4;
+
+  /// No description provided for @cmdPin5.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 5'**
+  String get cmdPin5;
+
+  /// No description provided for @cmdPin6.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 6'**
+  String get cmdPin6;
+
+  /// No description provided for @cmdPin7.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 7'**
+  String get cmdPin7;
+
+  /// No description provided for @cmdPin8.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 8'**
+  String get cmdPin8;
+
+  /// No description provided for @cmdPin9.
+  ///
+  /// In en, this message translates to:
+  /// **'Pinned place 9'**
+  String get cmdPin9;
+
+  /// No description provided for @cmdPlacesLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Places on the left'**
+  String get cmdPlacesLeft;
+
+  /// No description provided for @cmdPlacesRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Places on the right'**
+  String get cmdPlacesRight;
+
+  /// No description provided for @cmdPreviousTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous tab'**
+  String get cmdPreviousTab;
+
+  /// No description provided for @cmdProperties.
+  ///
+  /// In en, this message translates to:
+  /// **'Properties'**
+  String get cmdProperties;
+
+  /// No description provided for @cmdQuit.
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get cmdQuit;
+
+  /// No description provided for @cmdRangeDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Select down'**
+  String get cmdRangeDown;
+
+  /// No description provided for @cmdRangeFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Select to start'**
+  String get cmdRangeFirst;
+
+  /// No description provided for @cmdRangeLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Select to end'**
+  String get cmdRangeLast;
+
+  /// No description provided for @cmdRangePageDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a page down'**
+  String get cmdRangePageDown;
+
+  /// No description provided for @cmdRangePageUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a page up'**
+  String get cmdRangePageUp;
+
+  /// No description provided for @cmdRangeUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Select up'**
+  String get cmdRangeUp;
+
+  /// No description provided for @cmdReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get cmdReload;
+
+  /// No description provided for @cmdRemovePattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Deselect by pattern'**
+  String get cmdRemovePattern;
+
+  /// No description provided for @cmdRename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get cmdRename;
+
+  /// No description provided for @cmdRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Root folder'**
+  String get cmdRoot;
+
+  /// No description provided for @cmdSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get cmdSearch;
+
+  /// No description provided for @cmdSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select and count folder size'**
+  String get cmdSelect;
+
+  /// No description provided for @cmdSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get cmdSettings;
+
+  /// No description provided for @cmdStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Show status line'**
+  String get cmdStatus;
+
+  /// No description provided for @cmdSwap.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap panels'**
+  String get cmdSwap;
+
+  /// No description provided for @cmdTabs.
+  ///
+  /// In en, this message translates to:
+  /// **'Show tabs'**
+  String get cmdTabs;
+
+  /// No description provided for @cmdTerminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal'**
+  String get cmdTerminal;
+
+  /// No description provided for @cmdTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to trash'**
+  String get cmdTrash;
+
+  /// No description provided for @cmdUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get cmdUndo;
+
+  /// No description provided for @cmdUnpack.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpack'**
+  String get cmdUnpack;
+
+  /// No description provided for @cmdUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get cmdUp;
+
+  /// No description provided for @cmdView.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get cmdView;
+
+  /// No description provided for @cmdZoomIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Larger text'**
+  String get cmdZoomIn;
+
+  /// No description provided for @cmdZoomOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Smaller text'**
+  String get cmdZoomOut;
+
+  /// No description provided for @cmdZoomReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Default text size'**
+  String get cmdZoomReset;
+
   /// No description provided for @dialogCancel.
   ///
   /// In en, this message translates to:
@@ -238,6 +778,221 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The code is incorrect or has expired.'**
   String get dialogWrongCode;
+
+  /// No description provided for @panelAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow access to files'**
+  String get panelAccess;
+
+  /// No description provided for @panelBadPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an absolute path or a connection and path.'**
+  String get panelBadPath;
+
+  /// No description provided for @panelChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a place'**
+  String get panelChoose;
+
+  /// No description provided for @panelConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get panelConnect;
+
+  /// No description provided for @panelEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty folder'**
+  String get panelEmpty;
+
+  /// No description provided for @panelExt.
+  ///
+  /// In en, this message translates to:
+  /// **'Ext'**
+  String get panelExt;
+
+  /// No description provided for @panelFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'<DIR>'**
+  String get panelFolder;
+
+  /// No description provided for @panelHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Command history'**
+  String get panelHistory;
+
+  /// No description provided for @panelKeyAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add shortcut'**
+  String get panelKeyAdd;
+
+  /// No description provided for @panelKeyAssign.
+  ///
+  /// In en, this message translates to:
+  /// **'Press the new shortcut'**
+  String get panelKeyAssign;
+
+  /// No description provided for @panelKeyFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter commands or keys'**
+  String get panelKeyFilter;
+
+  /// No description provided for @panelKeyRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {key}'**
+  String panelKeyRemove(Object key);
+
+  /// No description provided for @panelKeyReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Reassign'**
+  String get panelKeyReplace;
+
+  /// No description provided for @panelKeyReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore defaults'**
+  String get panelKeyReset;
+
+  /// No description provided for @panelKeyUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{keys} is assigned to “{name}”. Reassign it?'**
+  String panelKeyUse(Object keys, Object name);
+
+  /// No description provided for @panelLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get panelLeft;
+
+  /// No description provided for @panelMaximize.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximize'**
+  String get panelMaximize;
+
+  /// No description provided for @panelMinimize.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get panelMinimize;
+
+  /// No description provided for @panelModified.
+  ///
+  /// In en, this message translates to:
+  /// **'Modified'**
+  String get panelModified;
+
+  /// No description provided for @panelMore.
+  ///
+  /// In en, this message translates to:
+  /// **'More places'**
+  String get panelMore;
+
+  /// No description provided for @panelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get panelName;
+
+  /// No description provided for @panelNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No match'**
+  String get panelNoMatch;
+
+  /// No description provided for @panelNoPlaces.
+  ///
+  /// In en, this message translates to:
+  /// **'No places yet'**
+  String get panelNoPlaces;
+
+  /// No description provided for @panelOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is offline'**
+  String panelOffline(Object name);
+
+  /// No description provided for @panelPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Path'**
+  String get panelPath;
+
+  /// No description provided for @panelPattern.
+  ///
+  /// In en, this message translates to:
+  /// **'File name pattern'**
+  String get panelPattern;
+
+  /// No description provided for @panelPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'EasyFile needs access to all files to browse folders and copy, move or delete files you choose.'**
+  String get panelPermission;
+
+  /// No description provided for @panelResize.
+  ///
+  /// In en, this message translates to:
+  /// **'Resize column'**
+  String get panelResize;
+
+  /// No description provided for @panelRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get panelRestore;
+
+  /// No description provided for @panelRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get panelRight;
+
+  /// No description provided for @panelSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{selected} out of {count}, {size} out of {total}'**
+  String panelSelected(
+    Object count,
+    Object selected,
+    Object size,
+    Object total,
+  );
+
+  /// No description provided for @panelShortSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{free} free ({percent}%)'**
+  String panelShortSpace(Object free, Object percent);
+
+  /// No description provided for @panelSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get panelSize;
+
+  /// No description provided for @panelSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{free} free out of {total} ({percent}%) on {mount}'**
+  String panelSpace(Object free, Object mount, Object percent, Object total);
+
+  /// No description provided for @panelStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start backend'**
+  String get panelStart;
 
   /// No description provided for @programEditor.
   ///

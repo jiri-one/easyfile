@@ -13,6 +13,276 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'EasyFile';
 
   @override
+  String get cmdAccess => 'Access from other machines';
+
+  @override
+  String get cmdAddPattern => 'Select by pattern';
+
+  @override
+  String get cmdAll => 'Select all';
+
+  @override
+  String get cmdBack => 'Back';
+
+  @override
+  String get cmdBin => 'Trash';
+
+  @override
+  String get cmdBookmark => 'Toggle bookmark';
+
+  @override
+  String get cmdBookmarks => 'Bookmarks';
+
+  @override
+  String get cmdCancel => 'Cancel';
+
+  @override
+  String get cmdClipboard => 'Copy to clipboard';
+
+  @override
+  String get cmdCloseTab => 'Close tab';
+
+  @override
+  String get cmdCommandLine => 'Command line';
+
+  @override
+  String get cmdConnections => 'Connections';
+
+  @override
+  String get cmdCopy => 'Copy';
+
+  @override
+  String get cmdCut => 'Cut';
+
+  @override
+  String get cmdDelete => 'Delete';
+
+  @override
+  String get cmdDown => 'Move down';
+
+  @override
+  String get cmdEdit => 'Edit';
+
+  @override
+  String get cmdEditPath => 'Edit path';
+
+  @override
+  String get cmdFileMenu => 'File menu';
+
+  @override
+  String get cmdFirst => 'First entry';
+
+  @override
+  String get cmdForward => 'Forward';
+
+  @override
+  String get cmdFunctions => 'Show function keys';
+
+  @override
+  String get cmdHidden => 'Hidden files';
+
+  @override
+  String get cmdHistory => 'History';
+
+  @override
+  String get cmdHome => 'Home folder';
+
+  @override
+  String get cmdInsert => 'Select and move down';
+
+  @override
+  String get cmdInsertName => 'Insert file name';
+
+  @override
+  String get cmdInvert => 'Invert selection';
+
+  @override
+  String get cmdJobs => 'Jobs';
+
+  @override
+  String get cmdKeys => 'Keyboard shortcuts';
+
+  @override
+  String get cmdLast => 'Last entry';
+
+  @override
+  String get cmdLine => 'Show command line';
+
+  @override
+  String get cmdMenu => 'Main menu';
+
+  @override
+  String get cmdMkdir => 'New folder';
+
+  @override
+  String get cmdMove => 'Move';
+
+  @override
+  String get cmdNewTab => 'New tab';
+
+  @override
+  String get cmdNewText => 'New text file';
+
+  @override
+  String get cmdNextTab => 'Next tab';
+
+  @override
+  String get cmdNone => 'Deselect all';
+
+  @override
+  String get cmdOpen => 'Open';
+
+  @override
+  String get cmdOpenLeft => 'Open in left panel';
+
+  @override
+  String get cmdOpenRight => 'Open in right panel';
+
+  @override
+  String get cmdOpenWith => 'Open with…';
+
+  @override
+  String get cmdOther => 'Switch panels';
+
+  @override
+  String get cmdPack => 'Pack';
+
+  @override
+  String get cmdPageDown => 'Page down';
+
+  @override
+  String get cmdPageUp => 'Page up';
+
+  @override
+  String get cmdParent => 'Parent folder';
+
+  @override
+  String get cmdPaste => 'Paste';
+
+  @override
+  String get cmdPermanent => 'Delete permanently';
+
+  @override
+  String get cmdPin => 'Pin or unpin folder';
+
+  @override
+  String get cmdPin1 => 'Pinned place 1';
+
+  @override
+  String get cmdPin2 => 'Pinned place 2';
+
+  @override
+  String get cmdPin3 => 'Pinned place 3';
+
+  @override
+  String get cmdPin4 => 'Pinned place 4';
+
+  @override
+  String get cmdPin5 => 'Pinned place 5';
+
+  @override
+  String get cmdPin6 => 'Pinned place 6';
+
+  @override
+  String get cmdPin7 => 'Pinned place 7';
+
+  @override
+  String get cmdPin8 => 'Pinned place 8';
+
+  @override
+  String get cmdPin9 => 'Pinned place 9';
+
+  @override
+  String get cmdPlacesLeft => 'Places on the left';
+
+  @override
+  String get cmdPlacesRight => 'Places on the right';
+
+  @override
+  String get cmdPreviousTab => 'Previous tab';
+
+  @override
+  String get cmdProperties => 'Properties';
+
+  @override
+  String get cmdQuit => 'Quit';
+
+  @override
+  String get cmdRangeDown => 'Select down';
+
+  @override
+  String get cmdRangeFirst => 'Select to start';
+
+  @override
+  String get cmdRangeLast => 'Select to end';
+
+  @override
+  String get cmdRangePageDown => 'Select a page down';
+
+  @override
+  String get cmdRangePageUp => 'Select a page up';
+
+  @override
+  String get cmdRangeUp => 'Select up';
+
+  @override
+  String get cmdReload => 'Reload';
+
+  @override
+  String get cmdRemovePattern => 'Deselect by pattern';
+
+  @override
+  String get cmdRename => 'Rename';
+
+  @override
+  String get cmdRoot => 'Root folder';
+
+  @override
+  String get cmdSearch => 'Search';
+
+  @override
+  String get cmdSelect => 'Select and count folder size';
+
+  @override
+  String get cmdSettings => 'Settings';
+
+  @override
+  String get cmdStatus => 'Show status line';
+
+  @override
+  String get cmdSwap => 'Swap panels';
+
+  @override
+  String get cmdTabs => 'Show tabs';
+
+  @override
+  String get cmdTerminal => 'Terminal';
+
+  @override
+  String get cmdTrash => 'Move to trash';
+
+  @override
+  String get cmdUndo => 'Undo';
+
+  @override
+  String get cmdUnpack => 'Unpack';
+
+  @override
+  String get cmdUp => 'Move up';
+
+  @override
+  String get cmdView => 'View';
+
+  @override
+  String get cmdZoomIn => 'Larger text';
+
+  @override
+  String get cmdZoomOut => 'Smaller text';
+
+  @override
+  String get cmdZoomReset => 'Default text size';
+
+  @override
   String get dialogCancel => 'Cancel';
 
   @override
@@ -83,6 +353,129 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dialogWrongCode => 'The code is incorrect or has expired.';
+
+  @override
+  String get panelAccess => 'Allow access to files';
+
+  @override
+  String get panelBadPath => 'Enter an absolute path or a connection and path.';
+
+  @override
+  String get panelChoose => 'Choose a place';
+
+  @override
+  String get panelConnect => 'Connect';
+
+  @override
+  String get panelEmpty => 'Empty folder';
+
+  @override
+  String get panelExt => 'Ext';
+
+  @override
+  String get panelFolder => '<DIR>';
+
+  @override
+  String get panelHistory => 'Command history';
+
+  @override
+  String get panelKeyAdd => 'Add shortcut';
+
+  @override
+  String get panelKeyAssign => 'Press the new shortcut';
+
+  @override
+  String get panelKeyFilter => 'Filter commands or keys';
+
+  @override
+  String panelKeyRemove(Object key) {
+    return 'Remove $key';
+  }
+
+  @override
+  String get panelKeyReplace => 'Reassign';
+
+  @override
+  String get panelKeyReset => 'Restore defaults';
+
+  @override
+  String panelKeyUse(Object keys, Object name) {
+    return '$keys is assigned to “$name”. Reassign it?';
+  }
+
+  @override
+  String get panelLeft => 'Left';
+
+  @override
+  String get panelMaximize => 'Maximize';
+
+  @override
+  String get panelMinimize => 'Minimize';
+
+  @override
+  String get panelModified => 'Modified';
+
+  @override
+  String get panelMore => 'More places';
+
+  @override
+  String get panelName => 'Name';
+
+  @override
+  String get panelNoMatch => 'No match';
+
+  @override
+  String get panelNoPlaces => 'No places yet';
+
+  @override
+  String panelOffline(Object name) {
+    return '$name is offline';
+  }
+
+  @override
+  String get panelPath => 'Path';
+
+  @override
+  String get panelPattern => 'File name pattern';
+
+  @override
+  String get panelPermission =>
+      'EasyFile needs access to all files to browse folders and copy, move or delete files you choose.';
+
+  @override
+  String get panelResize => 'Resize column';
+
+  @override
+  String get panelRestore => 'Restore';
+
+  @override
+  String get panelRight => 'Right';
+
+  @override
+  String panelSelected(
+    Object count,
+    Object selected,
+    Object size,
+    Object total,
+  ) {
+    return '$selected out of $count, $size out of $total';
+  }
+
+  @override
+  String panelShortSpace(Object free, Object percent) {
+    return '$free free ($percent%)';
+  }
+
+  @override
+  String get panelSize => 'Size';
+
+  @override
+  String panelSpace(Object free, Object mount, Object percent, Object total) {
+    return '$free free out of $total ($percent%) on $mount';
+  }
+
+  @override
+  String get panelStart => 'Start backend';
 
   @override
   String get programEditor => 'Choose a text editor';
