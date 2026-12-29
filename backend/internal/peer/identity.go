@@ -41,38 +41,58 @@ type state struct {
 func Load(dir string) (*Identity, error) {
 	id := &Identity{path: filepath.Join(dir, "identity.json"), sessions: make(map[sessionID]session)}
 	data, err := os.ReadFile(id.path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		id.state.Seed = make([]byte, ed25519.SeedSize)
-		id.state.Secret = make([]byte, 32)
-		rand.Read(id.state.Seed)
-		rand.Read(id.state.Secret)
-		if err := id.save(id.state); err != nil {
+	if errors.Is(err, os.ErrNotExist) {
+		if err := id.Reset(); err != nil {
 			return nil, err
 		}
-	case err != nil:
-		return nil, err
-	default:
-		if err := json.Unmarshal(data, &id.state); err != nil {
-			return nil, err
-		}
-		if len(id.state.Seed) != ed25519.SeedSize || len(id.state.Secret) != 32 {
-			return nil, errors.New("invalid machine key")
-		}
+		return id, nil
 	}
-	key := ed25519.NewKeyFromSeed(id.state.Seed)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &id.state); err != nil {
+		return nil, err
+	}
+	if len(id.state.Seed) != ed25519.SeedSize || len(id.state.Secret) != 32 {
+		return nil, errors.New("invalid machine key")
+	}
+	id.cert, id.digest, err = certificate(id.state.Seed)
+	if err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+func (id *Identity) Reset() error {
+	next := state{Seed: make([]byte, ed25519.SeedSize), Secret: make([]byte, 32)}
+	rand.Read(next.Seed)
+	rand.Read(next.Secret)
+	cert, digest, err := certificate(next.Seed)
+	if err != nil {
+		return err
+	}
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	if err := id.save(next); err != nil {
+		return err
+	}
+	id.cert, id.digest = cert, digest
+	id.pairing, id.attempts = api.Pairing{}, 0
+	for k := range id.sessions {
+		id.stop(k)
+	}
+	return nil
+}
+
+func certificate(seed []byte) (tls.Certificate, [32]byte, error) {
+	key := ed25519.NewKeyFromSeed(seed)
 	pub := key.Public().(ed25519.PublicKey)
-	id.digest = sha256.Sum256(pub)
 	cert := &x509.Certificate{
 		SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(10, 0, 0),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, pub, key)
-	if err != nil {
-		return nil, err
-	}
-	id.cert = tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
-	return id, nil
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, sha256.Sum256(pub), err
 }
 
 func (id *Identity) save(next state) error {
@@ -86,10 +106,19 @@ func (id *Identity) save(next state) error {
 func key(hash [32]byte) string {
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(hash[:]))
 }
-func (id *Identity) Key() string { return key(id.digest) }
+
+func (id *Identity) Key() string {
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	return key(id.digest)
+}
 
 func (id *Identity) ServerTLS() *tls.Config {
-	return &tls.Config{Certificates: []tls.Certificate{id.cert}, MinVersion: tls.VersionTLS13}
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	return &tls.Config{
+		Certificates: []tls.Certificate{id.cert}, MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true,
+	}
 }
 
 func ClientTLS(pin string) *tls.Config {

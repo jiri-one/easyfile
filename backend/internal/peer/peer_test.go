@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -196,5 +197,47 @@ func TestDeviceClockMovesBack(t *testing.T) {
 	}
 	if _, err := id.Authorize(token); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestResetEndsGrantsAfterSaving(t *testing.T) {
+	dir := t.TempDir()
+	id := load(t, dir)
+	machine := otherKey(t)
+	token, d, err := id.Accept(Join{Name: "pc", Machine: machine, Code: id.Begin(nil).Code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, err := id.Issue(d.ID, api.TicketRequest{Paths: []string{"/shared"}, Rights: api.Read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := id.Authorize(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := id.Authorize(ticket.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := id.Begin(nil).Code
+	before, secret, path := id.Key(), id.state.Secret, id.path
+	id.path = dir
+	if err := id.Reset(); err == nil || id.Key() != before || device.Context.Err() != nil || grant.Context.Err() != nil {
+		t.Fatal("failed reset affected access", err)
+	}
+	id.path = path
+	if err := id.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if device.Context.Err() == nil || grant.Context.Err() == nil {
+		t.Fatal("reset left sessions active")
+	}
+	if _, _, err := id.Accept(Join{Name: "pc", Machine: machine, Code: code}); err == nil {
+		t.Fatal("old pairing code accepted")
+	}
+	after := load(t, dir)
+	if bytes.Equal(secret, after.state.Secret) || after.Key() == before || len(after.state.Tickets) != 0 {
+		t.Fatal("reset did not persist")
 	}
 }

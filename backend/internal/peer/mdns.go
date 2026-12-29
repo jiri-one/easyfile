@@ -69,8 +69,6 @@ func (id *Identity) answer(ctx context.Context, c *net.UDPConn, port uint16) {
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	defer c.Close()
-	name := dns.MustNewName(service(id.Key()))
-	target := dns.MustNewName(id.Key() + ".local.")
 	var buf [1500]byte
 	for {
 		n, source, err := c.ReadFromUDP(buf[:])
@@ -82,15 +80,21 @@ func (id *Identity) answer(ctx context.Context, c *net.UDPConn, port uint16) {
 			continue
 		}
 		question := q.Questions[0]
-		if question.Class != unicast || question.Type != dns.TypeSRV || question.Name != name {
+		if question.Class != unicast || question.Type != dns.TypeSRV {
 			continue
 		}
 		id.mu.Lock()
-		paired := len(id.state.Devices) > 0
+		paired, digest := len(id.state.Devices) > 0, id.digest
 		id.mu.Unlock()
 		if !paired {
 			continue
 		}
+		machine := key(digest)
+		name := dns.MustNewName(service(machine))
+		if question.Name != name {
+			continue
+		}
+		target := dns.MustNewName(machine + ".local.")
 		m := dns.Message{
 			Header:    dns.Header{ID: q.ID, Response: true, Authoritative: true},
 			Questions: q.Questions,

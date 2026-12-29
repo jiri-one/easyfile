@@ -58,14 +58,24 @@ func forget(args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(rest) == 0 {
+		return ask(socket, "DELETE", "devices", nil)
+	}
 	return ask(socket, "DELETE", "devices/"+url.PathEscape(rest[0]), nil)
 }
 
 func parse(command string, args []string, want int) (socket string, rest []string, err error) {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.StringVar(&socket, "socket", config.Default().Socket, "Unix socket path")
+	var all bool
+	if command == "forget" {
+		flags.BoolVar(&all, "all", false, "forget all devices and generate a new machine key")
+	}
 	if err = flags.Parse(args); err != nil {
 		return "", nil, err
+	}
+	if all {
+		want = 0
 	}
 	if flags.NArg() != want {
 		return "", nil, fmt.Errorf("wrong number of arguments, see easyfile-backend help")
@@ -73,7 +83,6 @@ func parse(command string, args []string, want int) (socket string, rest []strin
 	return socket, flags.Args(), nil
 }
 
-// ask sends a request to the running backend of the same user.
 func ask(socket, method, path string, result any) error {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)

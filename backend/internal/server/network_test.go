@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -417,6 +419,37 @@ func TestPairingAgainReplacesDevice(t *testing.T) {
 		t.Fatal("previous pairing still active", err)
 	}
 	if _, err := current.Stat(t.Context(), s.Dirs.Home); err != nil {
+		t.Fatal(err)
+	}
+
+	oldKey := s.Identity.Key()
+	idle, err := tls.Dial("tcp", addr, peer.ClientTLS(oldKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idle.Close()
+	err = current.(*remote.Client).JSON(t.Context(), "DELETE", "devices", nil, nil, nil)
+	if files.CodeOf(err) != files.Unauthorized {
+		t.Fatal("remote identity reset", err)
+	}
+	call(t, s, "DELETE", "devices", "", 204)
+	idle.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := idle.Read(make([]byte, 1)); err == nil {
+		t.Fatal("idle connection stayed open")
+	} else if e, ok := err.(net.Error); ok && e.Timeout() {
+		t.Fatal(err)
+	}
+	saved, err := peer.Load(s.Dirs.State)
+	if err != nil || len(saved.Devices()) != 0 || saved.Key() == oldKey || saved.Key() != s.Identity.Key() {
+		t.Fatal("reset did not persist", err)
+	}
+	if err := m.Disconnect(conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Connect(t.Context(), conn.ID, api.Connect{}); files.CodeOf(err) != files.HostKeyChanged {
+		t.Fatal("old pin still works", err)
+	}
+	if _, err := pair().Stat(t.Context(), s.Dirs.Home); err != nil {
 		t.Fatal(err)
 	}
 }

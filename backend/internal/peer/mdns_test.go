@@ -39,4 +39,14 @@ func TestUnicastDiscovery(t *testing.T) {
 	if addr := lookup(id.Key()); addr != "" {
 		t.Fatal("forgotten server answered")
 	}
+	old := id.Key()
+	if err := id.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := id.Accept(Join{Name: "pc", Machine: device.ID, Code: id.Begin(nil).Code}); err != nil {
+		t.Fatal(err)
+	}
+	if lookup(old) != "" || lookup(id.Key()) != "127.0.0.1:13279" {
+		t.Fatal("discovery did not switch keys")
+	}
 }

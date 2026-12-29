@@ -22,6 +22,7 @@ type connectionKey struct{}
 
 type network struct {
 	mu          sync.Mutex
+	open        sync.Map
 	connections *connections.Manager
 	address     string
 	listener    net.Listener
@@ -51,7 +52,8 @@ func (s *Server) registerNetwork() error {
 		s.Mux.HandleFunc(route, s.connection)
 	}
 	for _, route := range []string{
-		"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices", "DELETE /v1/devices/{id}",
+		"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices",
+		"DELETE /v1/devices", "DELETE /v1/devices/{id}",
 	} {
 		s.Mux.HandleFunc(route, s.devices)
 	}
@@ -90,12 +92,25 @@ func (s *Server) setListen(enabled bool) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
-	n.listener = tls.NewListener(netutil.LimitListener(ln, 256), s.Identity.ServerTLS())
+	n.listener = tls.NewListener(netutil.LimitListener(ln, 256), &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			return s.Identity.ServerTLS(), nil
+		},
+	})
 	s.Identity.Respond(ctx, ln.Addr())
 	n.server = &http.Server{
 		Handler: http.HandlerFunc(s.authenticated), ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx },
+		ConnState: func(conn net.Conn, state http.ConnState) {
+			switch state {
+			case http.StateNew:
+				n.open.Store(conn, struct{}{})
+			case http.StateClosed, http.StateHijacked:
+				n.open.Delete(conn)
+			}
+		},
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, connectionKey{}, conn)
 		},
@@ -190,6 +205,19 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.Identity.Devices())
 	case r.URL.Path == "/v1/pairing":
 		s.Identity.End()
+		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/v1/devices":
+		s.net.mu.Lock()
+		defer s.net.mu.Unlock()
+		if err := s.Identity.Reset(); err != nil {
+			writeError(w, err)
+			return
+		}
+		s.net.open.Range(func(conn, _ any) bool {
+			conn.(net.Conn).Close()
+			return true
+		})
+		s.Jobs.End("")
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		id := r.PathValue("id")

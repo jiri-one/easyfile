@@ -162,17 +162,20 @@ func (id *Identity) Revoke(device, tid string) error {
 
 func (id *Identity) Authorize(token string) (*Access, error) {
 	id.mu.Lock()
-	secret := id.state.Secret
+	secret, digest := id.state.Secret, id.digest
 	id.mu.Unlock()
 	var a claims
 	_, err := jwt.ParseWithClaims(token, &a, func(*jwt.Token) (any, error) { return secret, nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(id.Key()))
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(key(digest)))
 	denied := &files.Error{Code: files.Unauthorized}
 	if err != nil || a.IssuedAt == nil || a.Subject == "" {
 		return nil, denied
 	}
 	id.mu.Lock()
 	defer id.mu.Unlock()
+	if digest != id.digest {
+		return nil, denied
+	}
 	access := Access{Subject: a.Subject}
 	if a.ID != "" {
 		i := slices.IndexFunc(id.state.Tickets, func(g grant) bool {
