@@ -124,6 +124,7 @@ class _ProgramsState extends State<_Programs> {
 
           final programs = matching(_filter.text).toList();
           return Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               FileField(
                 t.programFilter,
@@ -137,8 +138,10 @@ class _ProgramsState extends State<_Programs> {
               ),
               const SizedBox(height: 8),
               if (programs.isEmpty) Text(t.programNone),
-              Expanded(
+              Flexible(
+                fit: isPhone(context) ? FlexFit.tight : FlexFit.loose,
                 child: ListView.builder(
+                  shrinkWrap: !isPhone(context),
                   itemCount: programs.length,
                   itemBuilder: (context, i) {
                     final p = programs[i];

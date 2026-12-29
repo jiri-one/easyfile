@@ -138,7 +138,7 @@ class _AccessState extends State<_Access> {
     final settings = _settings;
     final fmt = Formats.of(context);
     return FileDialog(
-      title: t.cmdAccess,
+      title: isPhone(context) ? t.connAccessShort : t.cmdAccess,
       width: 760,
       actions: [
         if (settings == null && _error != null)
@@ -156,21 +156,24 @@ class _AccessState extends State<_Access> {
           if (_error != null) ErrorMessage(_error!),
           if (settings == null && _busy) Text(t.dialogLoading),
           if (settings != null) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: FileField(
-                    t.connName,
-                    controller: _name,
-                    onSubmitted: (_) => _save(settings.listen),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FileField(
+                      t.connName,
+                      controller: _name,
+                      onSubmitted: (_) => _save(settings.listen),
+                    ),
                   ),
-                ),
-                ToolButton(
-                  Icons.save_outlined,
-                  t.opSave,
-                  _busy ? null : () => _save(settings.listen),
-                ),
-              ],
+                  ToolButton(
+                    Icons.save_outlined,
+                    t.opSave,
+                    _busy ? null : () => _save(settings.listen),
+                  ),
+                ],
+              ),
             ),
             CheckRow(
               t.connAccess,
@@ -248,13 +251,23 @@ class _AccessState extends State<_Access> {
               spacing: 16,
               runSpacing: 4,
               children: [
-                for (final group in parts)
-                  Text(
-                    group,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 2,
+                for (var start = 0; start < parts.length; start += 2)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 16,
+                      children: [
+                        for (final group in parts.skip(start).take(2))
+                          Text(
+                            group,
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
               ],

@@ -181,30 +181,45 @@ class _PropertiesState extends State<_Properties> {
     );
   }
 
-  Widget _field(String label, String value) => Text.rich(
-    TextSpan(
-      children: [
-        TextSpan(
-          text: '$label  ',
-          style: const TextStyle(color: secondaryInk),
-        ),
-        TextSpan(text: value),
-      ],
-    ),
-  );
+  Widget _field(String label, String value) {
+    if (!isPhone(context)) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(label, style: const TextStyle(color: secondaryInk)),
+          ),
+          Expanded(flex: 7, child: Text(value)),
+        ],
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label  ',
+            style: const TextStyle(color: secondaryInk),
+          ),
+          TextSpan(text: value),
+        ],
+      ),
+    );
+  }
 
   Widget _permissions(AppLocalizations t) {
     final roles = [t.opOwner, t.opGroup, t.opOthers];
     final permissions = [t.opRead, t.opWrite, t.opExecute];
-    final extent = isPhone(context) ? 48.0 : 42.0;
+    final compact = isPhone(context);
+    final headings = compact ? ['r', 'w', 'x'] : permissions;
     return Table(
-      columnWidths: {for (int i = 1; i <= 3; i++) i: FixedColumnWidth(extent)},
+      columnWidths: {0: FractionColumnWidth(compact ? .44 : .30)},
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: [
         TableRow(
           children: [
             const SizedBox.shrink(),
-            for (final (i, letter) in ['r', 'w', 'x'].indexed)
+            for (final (i, letter) in headings.indexed)
               Tooltip(
                 message: permissions[i],
                 child: Text(letter, textAlign: TextAlign.center),

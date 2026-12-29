@@ -123,7 +123,7 @@ class _ConflictsState extends State<_Conflicts> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final fmt = Formats.of(context);
-    final compact = isPhone(context);
+    final compact = isPhone(context) || MediaQuery.sizeOf(context).width < 700;
     final height = MediaQuery.textScalerOf(context).scale(14) * 1.3;
     _extent = height * (compact ? 6 : 3) + 18;
     const keys = [
@@ -156,8 +156,18 @@ class _ConflictsState extends State<_Conflicts> {
       child: Focus(
         autofocus: true,
         focusNode: _focus,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          final n = int.tryParse(event.character ?? '');
+          if (n == null || n < 1 || n > _choices.length) {
+            return KeyEventResult.ignored;
+          }
+          _set(_choices[n - 1], all: HardwareKeyboard.instance.isShiftPressed);
+          return KeyEventResult.handled;
+        },
         child: FileDialog(
-          title: '${t.jobAnswer} (${fmt.number(_items.length)})',
+          title:
+              '${compact ? t.jobConflicts : t.jobAnswer} (${fmt.number(_items.length)})',
           width: 940,
           scrollable: false,
           actions: [
@@ -174,11 +184,15 @@ class _ConflictsState extends State<_Conflicts> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,
             children: [
+              if (!compact) Text(t.jobInstructions),
               Text(
-                '${t.jobAll} · ${t.jobException(fmt.number(_exceptions.length))}',
+                _exceptions.isEmpty
+                    ? t.jobAll
+                    : '${t.jobAll} · ${t.jobException(fmt.number(_exceptions.length))}',
               ),
               Wrap(
                 spacing: 5,
+                alignment: compact ? WrapAlignment.center : WrapAlignment.start,
                 runSpacing: 5,
                 children: [
                   for (final (i, r) in _choices.indexed)
@@ -201,11 +215,14 @@ class _ConflictsState extends State<_Conflicts> {
                   itemBuilder: (context, index) {
                     final c = _items[index];
                     final choice = _exceptions[c.path] ?? _all;
-                    final name = Text(
-                      c.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    final name = Tooltip(
+                      message: c.path,
+                      child: Text(
+                        c.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     );
                     final decision = Text(
                       '${_exceptions.containsKey(c.path) ? '✓ ' : ''}${_label(t, choice)}',
@@ -224,11 +241,12 @@ class _ConflictsState extends State<_Conflicts> {
                             Row(
                               children: [
                                 Expanded(child: name),
+                                const SizedBox(width: 16),
                                 decision,
                               ],
                             ),
-                          _details(t.jobSource, c.source, c.dest, fmt),
-                          _details(t.jobDest, c.dest, c.source, fmt),
+                          _details(t.jobSource, c.source, c.dest, fmt, compact),
+                          _details(t.jobDest, c.dest, c.source, fmt, compact),
                         ],
                       ),
                     );
@@ -242,22 +260,42 @@ class _ConflictsState extends State<_Conflicts> {
     );
   }
 
-  Widget _details(String label, Entry file, Entry other, Formats fmt) {
-    TextSpan mark(String text, bool larger) => TextSpan(
-      text: larger ? '▲ $text' : text,
+  Widget _details(
+    String label,
+    Entry file,
+    Entry other,
+    Formats fmt,
+    bool compact,
+  ) {
+    Widget mark(String value, bool larger) => Text(
+      larger ? '▲ $value' : value,
       style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
     );
-    return Text.rich(
-      TextSpan(
+    final size = mark(fmt.size(file.size), file.size > other.size);
+    final date = mark(
+      fmt.date(file.modifiedTime),
+      file.modified > other.modified,
+    );
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextSpan(text: '$label  '),
-          mark(fmt.size(file.size), file.size > other.size),
-          const TextSpan(text: '  '),
-          mark(fmt.date(file.modifiedTime), file.modified > other.modified),
+          Row(
+            children: [
+              Expanded(child: Text(label)),
+              size,
+            ],
+          ),
+          Align(alignment: Alignment.centerRight, child: date),
         ],
-      ),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
+      );
+    }
+    return Row(
+      children: [
+        Expanded(flex: 3, child: Text(label)),
+        Expanded(flex: 4, child: size),
+        Expanded(flex: 6, child: date),
+      ],
     );
   }
 }

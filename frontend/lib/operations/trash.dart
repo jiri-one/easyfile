@@ -89,7 +89,14 @@ class _TrashState extends State<_Trash> {
                 t.opEmptyBin,
                 _busy ? null : () => _act(items, empty: true),
               ),
-              FileButton(t.cmdPermanent, enabled ? () => _act(items) : null),
+              if (isPhone(context))
+                ToolButton(
+                  Icons.delete_forever_outlined,
+                  t.cmdPermanent,
+                  enabled ? () => _act(items) : null,
+                )
+              else
+                FileButton(t.cmdPermanent, enabled ? () => _act(items) : null),
               FileButton(
                 t.opRestore,
                 enabled ? () => _act(items, restore: true) : null,
@@ -142,7 +149,11 @@ class _TrashState extends State<_Trash> {
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                Text(item.path),
+                                Text(
+                                  item.path.endsWith('/${item.name}')
+                                      ? Location(item.path).parent.path
+                                      : item.path,
+                                ),
                                 Text(
                                   '${t.opDeleted} $deleted · ${fmt.size(item.size)}',
                                 ),

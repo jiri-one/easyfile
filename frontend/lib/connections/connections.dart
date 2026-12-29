@@ -97,6 +97,7 @@ class _Connections extends StatelessWidget {
           child: items.isEmpty
               ? Text(t.connEmpty)
               : ListView.separated(
+                  shrinkWrap: !isPhone(context),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(),
                   itemBuilder: (_, i) {
@@ -112,21 +113,24 @@ class _Connections extends StatelessWidget {
                         FileRow(
                           autofocus: i == 0,
                           onPressed: () => _open(context, c),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                c.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  c.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                '${protocol(c.kind)} · ${c.address} · $state',
-                              ),
-                              if (c.error case final error?)
-                                Text(errorMessage(context, error)),
-                            ],
+                                Text(
+                                  '${protocol(c.kind)} · ${c.address} · $state',
+                                ),
+                                if (c.error case final error?)
+                                  Text(errorMessage(context, error)),
+                              ],
+                            ),
                           ),
                         ),
                         Wrap(

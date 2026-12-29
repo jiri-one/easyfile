@@ -253,13 +253,21 @@ class _TargetState extends State<_Target> {
         ),
       ),
     );
-    if (folder != null && mounted) _path.text = displayPath(_backend, folder);
+    if (folder != null && mounted) {
+      setState(() => _path.text = displayPath(_backend, folder));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final title = operation(t, widget.kind);
+    final dest = _parse(_backend, _path.text, widget.target);
+    final machine = dest == null
+        ? null
+        : dest.isLocal
+        ? t.opLocal
+        : _backend.connection(dest.fs)?.name ?? dest.fs;
     return FileDialog(
       title: title,
       width: 760,
@@ -271,13 +279,18 @@ class _TargetState extends State<_Target> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 14,
         children: [
-          Text(selection(context, widget.files)),
+          Text(
+            selection(context, widget.files),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          Text('${t.jobTo}  ${machine ?? '—'}'),
           Row(
             children: [
               Expanded(
                 child: FileField(
                   t.opTarget,
                   controller: _path,
+                  onChanged: (_) => setState(() => _error = null),
                   autofocus: true,
                   onSubmitted: (_) => _start(),
                 ),
