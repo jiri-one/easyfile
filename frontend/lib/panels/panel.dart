@@ -359,12 +359,7 @@ class _TabBarState extends State<_TabBar> {
                   final left = width * tabs.active;
                   final right = left + width - constraints.maxWidth;
                   if (left < _scroll.offset || right > _scroll.offset) {
-                    _scroll.jumpTo(
-                      (left < _scroll.offset ? left : right).clamp(
-                        0,
-                        _scroll.position.maxScrollExtent,
-                      ),
-                    );
+                    _scroll.jumpTo(left < _scroll.offset ? left : right);
                   }
                 });
               }

@@ -61,6 +61,12 @@ class _InlineEditState extends State<InlineEdit> {
   bool _busy = false;
 
   @override
+  void initState() {
+    super.initState();
+    _focus.requestFocus();
+  }
+
+  @override
   void dispose() {
     _focus.dispose();
     _text.dispose();
@@ -118,7 +124,6 @@ class _InlineEditState extends State<InlineEdit> {
     child: ColoredBox(
       color: Colors.white,
       child: TextField(
-        autofocus: true,
         focusNode: _focus,
         controller: _text,
         style: Theme.of(context).textTheme.bodyMedium,

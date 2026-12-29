@@ -162,4 +162,41 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );
+
+  testWidgets(
+    'F2 and Ctrl+L accept typing immediately, Escape returns keys to the panel',
+    (tester) async {
+      final s = Screen();
+      await s.show(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.f2);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.testTextInput.editingState?['selectionExtent'], 5);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(TextField), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.keyL, ctrl: true);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.testTextInput.editingState?['text'], '/home');
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.keyD, character: 'd');
+      expect(find.text('d'), findsOneWidget);
+    },
+  );
+
+  testWidgets('adding a tab after hidden tabs reveals the selected tab', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.panels = [
+      {
+        'index': 2,
+        'tabs': [for (var i = 1; i <= 6; i++) Location('/folder$i').toJson()],
+      },
+    ];
+    await s.show(tester);
+    final tabs = tester.widget<PanelView>(find.byType(PanelView).first).tabs;
+    tabs.add(const Location('/visible'));
+    await tester.pumpAndSettle();
+    expect(find.text('visible').hitTestable(), findsNWidgets(2));
+  });
 }
