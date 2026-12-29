@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
 	"math"
@@ -188,7 +189,11 @@ func (x *extraction) atParent(task *item, run func(*item) error) error {
 	pinned := *task
 	dirPath := "/proc/self/fd/" + strconv.Itoa(int(dir.Fd()))
 	pinned.paths = &paths{target: dirPath + "/" + local.Encode(path.Base(rel))}
-	return run(&pinned)
+	err = run(&pinned)
+	if coded, ok := errors.AsType[*files.Error](err); ok {
+		return &files.Error{Code: coded.Code, Path: task.target(), Err: coded.Err}
+	}
+	return files.Wrap(task.target(), err)
 }
 
 func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error {
@@ -221,10 +226,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 			Size:       entry.Size, Replace: file.replace, Sync: perFileSync(x.dest, file.replace),
 		}
 		reader := &memberReader{input: in, control: x.control, name: task.target()}
-		if err := x.dest.Put(x.writeContext(file), file.target(), reader, options); err != nil {
-			return err
-		}
-		return x.specialMode(file)
+		return x.dest.Put(x.writeContext(file), file.target(), reader, options)
 	})
 	if err != nil {
 		if files.CodeOf(err) == files.NoSpace || x.ctx.Err() != nil {
@@ -244,18 +246,7 @@ func (x *extraction) setDirectory(task *item) error {
 	if task.entry.Modified != 0 {
 		attrs.Modified = &task.entry.Modified
 	}
-	if err := local.MetadataError(x.dest.SetAttributes(x.ctx, task.target(), attrs)); err != nil {
-		return err
-	}
-	return x.specialMode(task)
-}
-
-func (x *extraction) specialMode(task *item) error {
-	if x.root == nil || task.entry.Mode&07000 == 0 || os.Geteuid() == 0 {
-		return nil
-	}
-	err := unix.Fchmodat(unix.AT_FDCWD, local.Decode(task.target()), task.entry.Mode, unix.AT_SYMLINK_NOFOLLOW)
-	return local.MetadataError(err)
+	return local.MetadataError(x.dest.SetAttributes(x.ctx, task.target(), attrs))
 }
 
 type memberReader struct {

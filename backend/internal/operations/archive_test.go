@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,5 +105,37 @@ func TestTarLinkLimitBeforeExtraction(t *testing.T) {
 	}
 	if _, err := os.Lstat(out + "/first"); !os.IsNotExist(err) {
 		t.Fatal("started extracting an invalid archive")
+	}
+}
+
+func TestUnpackOnlyRestoresPermissions(t *testing.T) {
+	archive := writeTar(t, tar.Header{Name: "sub/", Typeflag: tar.TypeDir, Mode: 07750},
+		tar.Header{Name: "sub/item", Typeflag: tar.TypeReg, Mode: 06750})
+	out := t.TempDir()
+	run := &testRun{disk: &local.FS{}}
+	_, err := Run(t.Context(), run, job(api.Unpack, out, archive), run, Options{})
+	must(t, err)
+	for _, name := range []string{"/sub", "/sub/item"} {
+		info, err := os.Stat(out + name)
+		must(t, err)
+		if info.Mode()&^os.ModeDir != 0750 {
+			t.Fatalf("%s has mode %v", name, info.Mode())
+		}
+	}
+}
+
+func TestUnpackReportsDestination(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	must(t, err)
+	defer root.Close()
+	x := extraction{plan: &plan{spec: job(api.Unpack, dir, "/test.tar.gz")}, root: root}
+	task := item{paths: &paths{target: dir + "/item"}}
+	err = x.atParent(&task, func(file *item) error {
+		return files.Wrap(file.target(), os.ErrPermission)
+	})
+	e, ok := errors.AsType[*files.Error](err)
+	if !ok || e.Code != files.Denied || e.Path != dir+"/item" || strings.Contains(err.Error(), "/proc/self") {
+		t.Fatal(err)
 	}
 }

@@ -111,15 +111,6 @@ func archiveEntry(name string, info os.FileInfo) files.Entry {
 	case mode&os.ModeSymlink != 0:
 		entry.Kind = files.Link
 	}
-	if mode&os.ModeSetuid != 0 {
-		entry.Mode |= 04000
-	}
-	if mode&os.ModeSetgid != 0 {
-		entry.Mode |= 02000
-	}
-	if mode&os.ModeSticky != 0 {
-		entry.Mode |= 01000
-	}
 	return entry
 }
 

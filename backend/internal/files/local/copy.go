@@ -182,6 +182,13 @@ func bufferedCopy(in, out *os.File, size int64, advance func(int64) error) error
 	return nil
 }
 
+func copyMode(mode os.FileMode, owner uint32) os.FileMode {
+	if owner != uint32(os.Geteuid()) {
+		mode &^= os.ModeSetuid | os.ModeSetgid
+	}
+	return mode
+}
+
 func metadata(in, out *os.File, info os.FileInfo) error {
 	st := info.Sys().(*syscall.Stat_t)
 	if os.Geteuid() == 0 {
@@ -192,7 +199,7 @@ func metadata(in, out *os.File, info os.FileInfo) error {
 	if err := MetadataError(copyXattrs(int(in.Fd()), int(out.Fd()))); err != nil {
 		return err
 	}
-	if err := MetadataError(out.Chmod(info.Mode())); err != nil {
+	if err := MetadataError(out.Chmod(copyMode(info.Mode(), st.Uid))); err != nil {
 		return err
 	}
 	err := unix.UtimesNanoAt(int(out.Fd()), "", []unix.Timespec{

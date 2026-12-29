@@ -111,3 +111,11 @@ func TestActivePartCannotBeDroppedOrSwapped(t *testing.T) {
 		t.Fatal("published a different part")
 	}
 }
+
+func TestCopyModeRespectsOwner(t *testing.T) {
+	uid := uint32(os.Geteuid())
+	const mode = 0750 | os.ModeSetuid | os.ModeSetgid
+	if copyMode(mode, uid) != mode || copyMode(mode, uid+1) != 0750 {
+		t.Fatal("wrong special bits")
+	}
+}
