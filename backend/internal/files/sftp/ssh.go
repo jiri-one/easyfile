@@ -259,7 +259,7 @@ func (f *FS) start() error {
 	go f.keepAlive()
 	f.packets = &packets{in: bufio.NewReader(output), slot: make(chan struct{}, 1)}
 	f.client, err = sftp.NewClientPipe(f.packets, input,
-		sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
+		sftp.UseConcurrentWrites(true), sftp.UseFstat(true))
 	if err != nil {
 		return err
 	}

@@ -155,15 +155,20 @@ func (f *FS) Stats(ctx context.Context, paths []string) ([]files.StatResult, err
 }
 
 type reader struct {
-	*sftp.File
-	conn *remote.Conn
-	ctx  context.Context
-	path string
+	file  *sftp.File
+	ahead *io.PipeReader
+	full  bool
+	conn  *remote.Conn
+	ctx   context.Context
+	path  string
 }
 
 func (r *reader) Close() error {
 	defer r.conn.Active()()
-	return r.File.Close()
+	if r.ahead != nil {
+		r.ahead.Close()
+	}
+	return r.file.Close()
 }
 
 func (r *reader) Read(buf []byte) (int, error) {
@@ -171,11 +176,31 @@ func (r *reader) Read(buf []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	n, err := r.File.Read(buf)
+	if r.full && r.ahead == nil {
+		r.readAhead()
+	}
+	var n int
+	var err error
+	if r.ahead != nil {
+		n, err = r.ahead.Read(buf)
+	} else {
+		n, err = r.file.Read(buf)
+		r.full = n == len(buf)
+	}
 	if err != io.EOF {
 		err = wrap(r.path, err)
 	}
 	return n, err
+}
+
+// Without it every read of a small buffer costs a round trip. Files read at once do not need it.
+func (r *reader) readAhead() {
+	in, out := io.Pipe()
+	r.ahead = in
+	go func() {
+		_, err := r.file.WriteTo(out)
+		out.CloseWithError(err)
+	}()
 }
 
 func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
@@ -192,7 +217,7 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 		r.Close()
 		return nil, wrap(p, err)
 	}
-	return &reader{r, f.conn, ctx, p}, nil
+	return &reader{file: r, conn: f.conn, ctx: ctx, path: p}, nil
 }
 
 func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
@@ -237,36 +262,69 @@ func (f *FS) DropPartial(ctx context.Context, p, part string) error {
 
 const window = 1 << 20
 
+// Two windows travel at once and may arrive in any order, so a broken connection leaves holes only in the last two.
 func prefix(size int64) int64 {
-	if size <= 32768 {
-		return size
-	}
-	// A broken connection can leave holes in the last batch of concurrent writes.
-	return (size - 1) / window * window
+	return max(0, (size-1)/window-1) * window
 }
 
-func upload(ctx context.Context, out *sftp.File, r io.Reader, size int64) (int64, error) {
-	buf := make([]byte, window)
+type batch struct {
+	data  []byte
+	reply chan error
+}
+
+func (b *batch) send(out *sftp.File, n int, offset int64) {
+	b.reply = make(chan error, 1)
+	go func() {
+		_, err := out.WriteAt(b.data[:n], offset)
+		b.reply <- err
+	}()
+}
+
+func (b *batch) wait() error {
+	if b.reply == nil {
+		return nil
+	}
+	err := <-b.reply
+	b.reply = nil
+	return err
+}
+
+func upload(ctx context.Context, out *sftp.File, r io.Reader, offset, size int64) (int64, error) {
+	length := int64(window)
+	if size >= 0 {
+		length = min(length, size+1)
+	}
 	var total int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return total, err
+	var err error
+	next, last := &batch{}, &batch{}
+	for err == nil {
+		if err = ctx.Err(); err != nil {
+			break
 		}
-		n, err := io.ReadFull(r, buf)
+		if next.data == nil {
+			next.data = make([]byte, length)
+		}
+		var n int
+		n, err = io.ReadFull(r, next.data)
 		if n > 0 {
-			wrote, e := out.Write(buf[:n])
-			total += int64(wrote)
-			if e != nil {
-				return total, e
-			}
+			next.send(out, n, offset+total)
+			total += int64(n)
 		}
-		if err == io.EOF || err == io.ErrUnexpectedEOF && (size < 0 || total == size) {
-			return total, nil
+		if err == io.ErrUnexpectedEOF && (size < 0 || total == size) {
+			err = io.EOF
 		}
-		if err != nil {
-			return total, err
+		next, last = last, next
+		if e := next.wait(); e != nil {
+			err = e
 		}
 	}
+	if e := last.wait(); e != nil && err == io.EOF {
+		err = e
+	}
+	if err == io.EOF {
+		err = nil
+	}
+	return total, err
 }
 
 func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
@@ -306,13 +364,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	if o.Part == "" {
 		defer f.client.Remove(tmp)
 	}
-	if o.Offset > 0 {
-		_, err = out.Seek(o.Offset, io.SeekStart)
-	}
-	var n int64
-	if err == nil {
-		n, err = upload(ctx, out, remote.UploadReader{Reader: r}, o.Size-o.Offset)
-	}
+	n, err := upload(ctx, out, remote.UploadReader{Reader: r}, o.Offset, o.Size-o.Offset)
 	if err == nil && o.Size >= 0 && n+o.Offset != o.Size {
 		err = io.ErrUnexpectedEOF
 	}

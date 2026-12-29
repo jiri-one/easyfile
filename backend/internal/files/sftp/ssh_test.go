@@ -150,11 +150,10 @@ func TestSSH(t *testing.T) {
 	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("published short file")
 	}
-	o.Offset, err = f.Partial(ctx, p, o.Part)
-	if err != nil || o.Offset != 3 {
-		t.Fatal(o.Offset, err)
+	if offset, err := f.Partial(ctx, p, o.Part); err != nil || offset != 0 {
+		t.Fatal(offset, err)
 	}
-	if err = f.Put(ctx, p, strings.NewReader("def"), o); err != nil {
+	if err = f.Put(ctx, p, strings.NewReader("abcdef"), o); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(p); err != nil || string(b) != "abcdef" {
@@ -233,7 +232,7 @@ func TestKnownAlgorithmAndPartialWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	data := bytes.Repeat([]byte{0x71}, 2*window)
+	data := bytes.Repeat([]byte("easyfile"), 3*window/8)
 	partial := bytes.Clone(data)
 	clear(partial[window : window+32768])
 	if err = os.WriteFile(dir+"/.upload.id.part", partial, 0600); err != nil {
@@ -250,6 +249,26 @@ func TestKnownAlgorithmAndPartialWindow(t *testing.T) {
 	}
 	if got, err := os.ReadFile(p); err != nil || !bytes.Equal(got, data) {
 		t.Fatal("incomplete resumed batch", err)
+	}
+	r, err := f.Open(ctx, p, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	// A buffer smaller than a packet starts reading ahead.
+	var got bytes.Buffer
+	if _, err := io.CopyBuffer(&got, struct{ io.Reader }{r}, make([]byte, 9000)); err != nil || !bytes.Equal(got.Bytes(), data[7:]) {
+		t.Fatal("wrong contents", got.Len(), err)
+	}
+	early, err := f.Open(ctx, p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(early, make([]byte, 100_000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := early.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
