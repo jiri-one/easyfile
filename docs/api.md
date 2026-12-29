@@ -79,7 +79,7 @@ An **entry**:
 {"name": "film.mkv", "kind": "file", "size": 7945689088, "modified": 1735459200000000000, "mode": 420}
 ```
 
-`kind` is `file`, `dir`, `link` or `other`. `mode` holds the permission bits. A link also has `target`, the text of the link, and `targetKind`, which is missing when the link is broken.
+`kind` is `file`, `dir`, `link` or `other`. `mode` holds the permission bits; set-user-ID and the like do not travel between machines. A link also has `target`, the text of the link, and `targetKind`, which is missing when the link is broken.
 
 | request | |
 |---|---|
@@ -236,6 +236,10 @@ Socket only. A **connection**:
 | `GET /v1/ssh-hosts` | The hosts of `~/.ssh/config`: `[{"alias", "address", "user", "keyFile"}]`. |
 
 A request to an offline connection connects first. Passwords are stored only on request, in a file that only the user can read. The API never returns them.
+
+An SSH server with an unknown key, or an FTP server whose certificate the system does not trust, ends the attempt with `unknown_host` and its fingerprint in the message; `hostKey` confirms it. A different key later means `host_key_changed`. SSH keys are kept in `~/.ssh/known_hosts`.
+
+FTP is encrypted when the server offers it. An address that begins with `ftps://` insists on it.
 
 ## Pairing
 
