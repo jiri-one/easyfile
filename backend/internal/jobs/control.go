@@ -40,6 +40,7 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 		return api.Answer{}, err
 	}
 	next := t.record
+	next.Restarts = 0
 	next.Job.Files = api.Progress{Total: count}
 	next.Job.Bytes = api.Progress{Total: bytes}
 	if next.Answer.Conflicts == "" {

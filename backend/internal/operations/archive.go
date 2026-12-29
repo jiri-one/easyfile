@@ -87,6 +87,9 @@ func (a *archiveSource) walk(scan bool, visit visitor) error {
 		if header.Typeflag == tar.TypeLink {
 			entry.Kind = files.Other
 		}
+		if len(header.Linkname) > 4096 {
+			return invalid(name)
+		}
 		entry.Target = local.Encode(header.Linkname)
 		if err := visit(name, entry, archive); err != nil {
 			return err

@@ -88,6 +88,26 @@ func (m *Manager) End(owner string) {
 	}
 }
 
+func (t *task) clearRestarts() {
+	if t.Restarts != 0 {
+		t.Restarts = 0
+		if err := t.save(); err != nil {
+			slog.Warn("Could not clear the job restart counter")
+		}
+	}
+}
+
+func (t *task) restart() error {
+	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) {
+		return errors.New("interrupted by restart")
+	}
+	t.Restarts++
+	if t.Restarts >= 3 {
+		return errors.New("job stopped after three interruptions without progress")
+	}
+	return t.save()
+}
+
 func (m *Manager) Restart() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -96,16 +116,16 @@ func (m *Manager) Restart() {
 		if t.Job.Finished != 0 || t.ctx != nil {
 			continue
 		}
-		if t.Remote != nil {
-			t.launch(true)
-			continue
-		}
-		if t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil {
+		if err := t.restart(); err != nil {
 			t.Job.State = api.Failed
 			t.Job.Finished = time.Now().UnixNano()
-			t.addError(api.Location{}, errors.New("interrupted by restart"))
+			t.addError(api.Location{}, err)
 			t.save()
 			t.emit()
+			continue
+		}
+		if t.Remote != nil {
+			t.launch(true)
 			continue
 		}
 		resume := t.Job.State == api.Running || t.Job.State == api.Waiting || t.Job.State == api.Paused

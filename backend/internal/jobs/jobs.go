@@ -30,6 +30,7 @@ type Manager struct {
 }
 
 type record struct {
+	Restarts int     `json:",omitempty"`
 	Request  string  `json:",omitempty"`
 	Remote   *mirror `json:",omitempty"`
 	Job      api.Job
@@ -177,6 +178,7 @@ func (t *task) run(resume bool, input record) {
 			m.remember(undo)
 		}
 	}
+	t.Restarts = 0
 	t.Job.Finished = time.Now().UnixNano()
 	t.Job.Speed = 0
 	t.Job.Current = ""
@@ -253,6 +255,11 @@ func (m *Manager) Close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cancel()
+	for _, t := range m.jobs {
+		if t.ctx != nil && t.Job.Finished == 0 {
+			t.clearRestarts()
+		}
+	}
 }
 
 func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
@@ -282,6 +289,7 @@ func (t *task) retry(next record) error {
 	if next.Job.ErrorCount == 0 || next.Undo != nil || next.Overflow.Incomplete {
 		return invalid
 	}
+	next.Restarts = 0
 	next.Job.Started = time.Now().UnixNano()
 	next.Job.Finished = 0
 	next.Job.Files = api.Progress{}

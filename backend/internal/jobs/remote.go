@@ -129,6 +129,9 @@ func (t *task) rememberRemote(d mirror) error {
 		return err
 	}
 	next := t.record
+	if d.ID != "" {
+		next.Restarts = 0
+	}
 	next.Remote = &d
 	next.Job.Machine = d.Machine
 	return t.persist(next)
@@ -221,11 +224,14 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.Job = job
 		}
 		if done {
+			t.Restarts = 0
 			t.Remote = &d
 			if e := t.save(); e != nil {
 				t.addError(api.Location{}, e)
 			}
 			t.cancel()
+		} else if err == nil && d.ID != "" {
+			t.clearRestarts()
 		}
 		t.emit()
 		if done {

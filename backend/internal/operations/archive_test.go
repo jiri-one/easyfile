@@ -1,12 +1,16 @@
 package operations
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
@@ -70,5 +74,35 @@ func TestArchiveSkipsEscapingAndCollidingPaths(t *testing.T) {
 	}
 	if len(run.errors) < 3 {
 		t.Fatal(run.errors)
+	}
+}
+
+func writeTar(t *testing.T, headers ...tar.Header) string {
+	t.Helper()
+	name := t.TempDir() + "/test.tar.gz"
+	out, err := os.Create(name)
+	must(t, err)
+	compressed := gzip.NewWriter(out)
+	writer := tar.NewWriter(compressed)
+	for _, h := range headers {
+		must(t, writer.WriteHeader(&h))
+	}
+	must(t, writer.Close())
+	must(t, compressed.Close())
+	must(t, out.Close())
+	return name
+}
+
+func TestTarLinkLimitBeforeExtraction(t *testing.T) {
+	archive := writeTar(t, tar.Header{Name: "first", Typeflag: tar.TypeReg},
+		tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: strings.Repeat("x", 4097)})
+	run := &testRun{disk: &local.FS{}}
+	out := t.TempDir()
+	_, err := Run(t.Context(), run, job(api.Unpack, out, archive), run, Options{})
+	if files.CodeOf(err) != files.Invalid {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(out + "/first"); !os.IsNotExist(err) {
+		t.Fatal("started extracting an invalid archive")
 	}
 }

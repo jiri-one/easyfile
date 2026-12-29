@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -506,4 +507,41 @@ func TestRemovedDeviceLosesJobsBeforeAndAfterRestart(t *testing.T) {
 	if _, err := m.Start("stale", spec); files.CodeOf(err) != files.Unauthorized {
 		t.Fatal(err)
 	}
+}
+
+func TestConsecutiveInterruptedRestarts(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	check(t, os.WriteFile(dir+"/in", nil, 0600))
+	rec := record{
+		Job: api.Job{ID: "paused", Kind: api.Copy, State: api.Paused},
+		Spec: api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/in"}},
+			Dest: &api.Location{Path: out}},
+	}
+	check(t, config.Save(filepath.Join(dir, "jobs", "paused.json"), rec))
+	for i := range 6 {
+		m, err := New(dir, resolver{&local.FS{Home: dir}}, nil)
+		check(t, err)
+		t.Cleanup(m.cancel)
+		m.Restart()
+		got, err := m.Get("", "paused")
+		check(t, err)
+		if i == 5 {
+			if got.State != api.Failed || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Message, "three interruptions") {
+				t.Fatal(got)
+			}
+			check(t, m.Action("", "paused", "retry", api.Answer{}))
+			wait(t, m, "paused", api.Done)
+			break
+		}
+		if got.State != api.Paused {
+			t.Fatal(got.State)
+		}
+		if i < 3 {
+			m.Close()
+		} else {
+			m.cancel()
+		}
+	}
+	_, err := os.Stat(out + "/in")
+	check(t, err)
 }
