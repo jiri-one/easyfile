@@ -39,6 +39,10 @@ func entry(i *ftp.Entry) files.Entry {
 	return e
 }
 
+func validName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\r\n\x00")
+}
+
 func list(c *ftp.ServerConn, dir string) ([]*ftp.Entry, error) {
 	entries, err := c.List(dir)
 	if err != nil || c.IsTimePreciseInList() || !c.IsGetTimeSupported() {
@@ -46,7 +50,7 @@ func list(c *ftp.ServerConn, dir string) ([]*ftp.Entry, error) {
 	}
 	// LIST sometimes uses local time, but MDTM always uses UTC.
 	for _, e := range entries {
-		if e.Type != ftp.EntryTypeFile || e.Time.IsZero() || strings.ContainsAny(e.Name, "/\r\n") {
+		if e.Type != ftp.EntryTypeFile || e.Time.IsZero() || !validName(e.Name) {
 			continue
 		}
 		utc, err := c.GetTime(path.Join(dir, e.Name))
@@ -75,7 +79,7 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 			if i.Name == "." || i.Name == ".." {
 				continue
 			}
-			if i.Name == "" || strings.ContainsAny(i.Name, "/\r\n\x00") {
+			if !validName(i.Name) {
 				return &files.Error{Code: files.Invalid}
 			}
 			out = append(out, entry(i))

@@ -7,11 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
 var _ files.FS = (*Client)(nil)
@@ -19,10 +21,25 @@ var _ files.FS = (*Client)(nil)
 func query(path string) url.Values { return url.Values{"path": {path}} }
 func number(n int64) string        { return strconv.FormatInt(n, 10) }
 
+func validName(name string) bool {
+	return name != "" && name != "." && !strings.Contains(name, "/") && local.ValidPath("/"+name)
+}
+
+func validStat(p, name string) bool {
+	return validName(name) || name == "/" && path.Clean(p) == "/"
+}
+
 func (c *Client) Listing(ctx context.Context, path string) (api.Listing, error) {
 	var l api.Listing
-	err := c.JSON(ctx, "GET", "list", query(path), nil, &l)
-	return l, err
+	if err := c.JSON(ctx, "GET", "list", query(path), nil, &l); err != nil {
+		return api.Listing{}, err
+	}
+	for _, entry := range l.Entries {
+		if !validName(entry.Name) {
+			return api.Listing{}, &files.Error{Code: files.Invalid, Path: path}
+		}
+	}
+	return l, nil
 }
 
 func (c *Client) List(ctx context.Context, path string) ([]files.Entry, error) {
@@ -43,6 +60,9 @@ func (c *Client) Sync(ctx context.Context, path string) error {
 func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
 	var d files.Details
 	err := c.JSON(ctx, "GET", "stat", query(path), nil, &d)
+	if err == nil && !validStat(path, d.Entry.Name) {
+		return files.Details{}, &files.Error{Code: files.Invalid, Path: path}
+	}
 	return d, err
 }
 
@@ -58,7 +78,7 @@ func (c *Client) Stats(ctx context.Context, paths []string) ([]files.StatResult,
 	for i, item := range reply {
 		if e := item.Error; e != nil && e.Code != "" && item.Details == nil {
 			out[i].Err = &files.Error{Code: e.Code, Path: e.Path, Err: errors.New(e.Message)}
-		} else if item.Details != nil && item.Error == nil {
+		} else if item.Details != nil && item.Error == nil && validStat(paths[i], item.Details.Entry.Name) {
 			out[i].Details = *item.Details
 		} else {
 			return nil, &files.Error{Code: files.Invalid}

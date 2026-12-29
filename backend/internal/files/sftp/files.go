@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -108,10 +109,11 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if path.Base(i.Name()) != i.Name() || i.Name() == "." || i.Name() == ".." {
+		name := i.Name()
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			return nil, &files.Error{Code: files.Invalid}
 		}
-		out = append(out, f.entry(path.Join(dir, i.Name()), i))
+		out = append(out, f.entry(path.Join(dir, name), i))
 	}
 	return out, nil
 }

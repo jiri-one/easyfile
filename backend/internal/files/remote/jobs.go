@@ -14,8 +14,15 @@ func (c *Client) WithTicket(ticket api.Ticket) *api.Peer {
 
 func (c *Client) ListTrash(ctx context.Context) ([]api.Trashed, error) {
 	var list []api.Trashed
-	err := c.JSON(ctx, "GET", "trash", nil, nil, &list)
-	return list, err
+	if err := c.JSON(ctx, "GET", "trash", nil, nil, &list); err != nil {
+		return nil, err
+	}
+	for _, item := range list {
+		if !validName(item.Name) {
+			return nil, &files.Error{Code: files.Invalid}
+		}
+	}
+	return list, nil
 }
 
 func (c *Client) Restore(ctx context.Context, ids []string) error {

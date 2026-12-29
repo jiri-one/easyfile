@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -115,5 +116,58 @@ func TestEarlyRefusal(t *testing.T) {
 	err := c.Put(t.Context(), "/file", strings.NewReader(data), files.PutOptions{Size: int64(len(data))})
 	if files.CodeOf(err) != files.Denied {
 		t.Fatal(err)
+	}
+}
+
+func TestListingAcceptsOnlySingleNames(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "a/b", "a\x00b", "\U0010ff00.", "good", "a\U0010ffff"} {
+		c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			entry := files.Entry{Name: name, Kind: files.Dir}
+			detail := files.Details{Entry: entry}
+			switch r.URL.Path {
+			case "/v1/list":
+				json.NewEncoder(w).Encode(api.Listing{Path: "/box", Entries: []files.Entry{entry}})
+			case "/v1/stat":
+				json.NewEncoder(w).Encode(detail)
+			case "/v1/stats":
+				json.NewEncoder(w).Encode([]api.StatResult{{Details: &detail}})
+			case "/v1/trash":
+				json.NewEncoder(w).Encode([]api.Trashed{{Name: name}})
+			}
+		})
+		ctx := t.Context()
+		list, a := c.Listing(ctx, "/box")
+		_, b := c.Stat(ctx, "/box/file")
+		_, d := c.Stats(ctx, []string{"/box/file"})
+		_, e := c.ListTrash(ctx)
+		valid := name == "good" || name == "a\U0010ffff"
+		for _, err := range []error{a, b, d, e} {
+			if valid && err != nil || !valid && files.CodeOf(err) != files.Invalid {
+				t.Fatalf("name %q, error %v", name, err)
+			}
+		}
+		if !valid && len(list.Entries) != 0 {
+			t.Fatal("returned bad entries")
+		}
+	}
+}
+
+func TestOversizedReply(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "67108865")
+		fmt.Fprint(w, `{"path":"/box","entries":[]}`)
+	})
+	if _, err := c.Listing(t.Context(), "/box"); files.CodeOf(err) != files.Invalid {
+		t.Fatal(err)
+	}
+}
+
+func TestChunkedReplyLimit(t *testing.T) {
+	for _, body := range []string{"{ }", "{ } ", "    {}"} {
+		resp := &http.Response{Body: io.NopCloser(strings.NewReader(body)), ContentLength: -1}
+		err := decodeReply(resp, &api.Listing{}, 3)
+		if len(body) == 3 && err != nil || len(body) > 3 && files.CodeOf(err) != files.Invalid {
+			t.Fatalf("reply %q, error %v", body, err)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -112,6 +113,19 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	return nil, &files.Error{Code: e.Error.Code, Path: e.Error.Path, Err: errors.New(e.Error.Message)}
 }
 
+func decodeReply(resp *http.Response, out any, limit int64) error {
+	large := &files.Error{Code: files.Invalid, Err: errors.New("JSON reply too large")}
+	if resp.ContentLength > limit {
+		return large
+	}
+	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
+	err := jsonv2.UnmarshalRead(body, out)
+	if body.N == 0 {
+		return large
+	}
+	return err
+}
+
 func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -129,7 +143,7 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 	if out == nil {
 		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
 	} else {
-		err = json.NewDecoder(resp.Body).Decode(out)
+		err = decodeReply(resp, out, 64<<20)
 	}
 	if err != nil {
 		return offline(ctx, err)
