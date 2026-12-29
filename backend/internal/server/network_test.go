@@ -701,6 +701,28 @@ func TestPendingConnectionsPerAddress(t *testing.T) {
 	}
 }
 
+func TestTicketsLeaveRoomForDevices(t *testing.T) {
+	var n network
+	open := func(i int, a *peer.Access) *testConn {
+		c := &testConn{addr: net.IPv4(192, 0, 2, byte(i))}
+		n.track(c, http.StateNew)
+		if !n.authorized(c, a) {
+			c.Close()
+		}
+		return c
+	}
+	var last *testConn
+	ticket := &peer.Access{ID: "ticket"}
+	for i := range 192 {
+		if last = open(i, ticket); last.closed {
+			t.Fatal("ticket refused under the limit")
+		}
+	}
+	if !open(200, ticket).closed || !n.authorized(last, ticket) || open(201, &peer.Access{}).closed {
+		t.Fatal("tickets took the place of a device")
+	}
+}
+
 func TestOldestUnconfirmedConnectionMakesRoom(t *testing.T) {
 	var n network
 	var conns []*testConn

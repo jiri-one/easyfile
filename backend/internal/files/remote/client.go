@@ -146,8 +146,20 @@ func limitItems[T any](limit int64) *jsonv2.Unmarshalers {
 	})
 }
 
-var replyLimits = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
-	limitItems[files.Entry](1<<20),
+// Entries shorter than any real one would fill the memory with little traffic.
+func limitEntries() *jsonv2.Unmarshalers {
+	const shortest = 48
+	var n int64
+	return jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, _ *files.Entry) error {
+		if n >= 1<<20 || d.InputOffset() < n*shortest {
+			return &files.Error{Code: files.Invalid, Err: errors.New("too many items in reply")}
+		}
+		n++
+		return errors.ErrUnsupported
+	})
+}
+
+var replyLimits = jsonv2.JoinUnmarshalers(
 	limitItems[api.Trashed](1<<20),
 	limitItems[api.Place](1<<14),
 	limitItems[api.StatResult](files.MaxStats),
@@ -155,7 +167,7 @@ var replyLimits = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
 	limitItems[api.Location](1<<20),
 	limitItems[api.Conflict](1000),
 	limitItems[api.Error](101),
-))
+)
 
 // The decoder buffers an entire unfinished string, even in an unknown field.
 type valueReader struct {
@@ -179,17 +191,15 @@ func decodeReply(resp *http.Response, out any, limit int64) error {
 	if resp.ContentLength > limit {
 		return large
 	}
-	opts := replyLimits
-	// Up to 3 MiB, even an array of empty objects cannot reach the entry limit.
-	if list, ok := out.(*api.Listing); ok && resp.ContentLength > 0 && resp.ContentLength <= 3<<20 {
+	if list, ok := out.(*api.Listing); ok && resp.ContentLength > 0 {
 		const typicalEntryBytes = 80
 		list.Entries = make([]files.Entry, 0, min(1<<14, resp.ContentLength/typicalEntryBytes))
-		opts = nil
 	}
 	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
 	reader := &valueReader{Reader: body}
 	reader.decoder = jsontext.NewDecoder(reader, jsontext.AllowDuplicateNames(true))
-	err := jsonv2.UnmarshalDecode(reader.decoder, out, opts)
+	err := jsonv2.UnmarshalDecode(reader.decoder, out,
+		jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(limitEntries(), replyLimits)))
 	if err == nil {
 		if _, end := reader.decoder.ReadToken(); end != io.EOF {
 			err = &files.Error{Code: files.Invalid, Err: errors.New("data after JSON reply")}

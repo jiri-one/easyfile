@@ -11,7 +11,7 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to ten seconds for more data while reading a JSON request. The body limit is 16 MiB, or 256 KiB with a transfer ticket. Pairing has its own limits.
 
-When reading a JSON reply from another machine, the backend buffers at most 1 MiB of an unfinished value. The following limits apply to the whole reply.
+When reading a JSON reply from another machine, the backend buffers at most 1 MiB of an unfinished value. The following limits apply to the whole reply. File entries must also take at least 48 bytes each on average.
 
 | reply | maximum size | maximum items |
 |---|---|---|
@@ -157,7 +157,7 @@ Copy, move and pack number repeated source names in selection order, for example
 
 After a restart the job waits for the planned source and destination folders, comparing the mount point, file system type and stable inode when available. Device numbers can change across boots. Retry accepts a recreated folder on the same mount. Retrying a finished job plans its failed items afresh. An absent move source counts as moved only if its target exists. Otherwise the job reports `not_found`. Merged folders keep their permissions.
 
-For copies, moves and archives, the backend opens each destination disk before writing. A paired backend holds up to 32 handles per owner and 128 in total. Handles belong to the issuing device or ticket and expire after five minutes of inactivity or when access ends. A missing or replaced disk handle returns `not_found` and the job resumes from its last checkpoint. A disk write error fails the job. The backend waits for the final flush before reporting success or deleting copied originals. A job reports `"flushing": true` while it waits for this flush.
+For copies, moves and archives, the backend opens each destination disk before writing. A paired backend holds up to 32 handles per owner and 128 in total. When none is free, opening returns `offline` and the job waits. Handles belong to the issuing device or ticket and expire five minutes after their last flush or when access ends. A missing or replaced disk handle returns `not_found` and the job resumes from its last checkpoint. A disk write error fails the job. The backend waits for the final flush before reporting success or deleting copied originals. A job reports `"flushing": true` while it waits for this flush.
 
 A checkpoint saves the first unfinished item and the contiguous bytes written to each active part, after flushing all destination disks. The interval grows from one second to 16 seconds. Pausing requests an immediate checkpoint. A resumed transfer can also checkpoint its first new file. Folder entries are ordered by name and archive members follow archive order. Before the checkpoint, a matching size and modification time identify a finished copy. When both files have reliable change times, the backend copies the file again if the source changed after the target. This comparison depends on the clocks of the two machines. When the saved item disappears, the job discards the position. A fully flushed move keeps its confirmation while it removes originals.
 
@@ -317,7 +317,7 @@ FTP and SFTP directory replies are limited to 32 MiB and 262,144 lines or names.
 
 The parts are common ones: TLS, a code that works like the join token of Docker Swarm, and a JWT for the machine that was let in.
 
-Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections. At most 64 from one address may be open without a device token, including connections with a transfer ticket. At either limit the oldest connection without any verified token in that group makes room for the next one. If every connection in the group has a verified token, the listener refuses the new one. A pairing request has a 4 KiB body limit and a ten-second read deadline.
+Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections. At most 64 from one address may be open without a device token, including connections with a transfer ticket. Tickets can hold at most 192 connections altogether, and the listener closes further ones. At either limit the oldest connection without any verified token in that group makes room for the next one. If every connection in the group has a verified token, the listener refuses the new one. A pairing request has a 4 KiB body limit and a ten-second read deadline.
 
 On the machine that lets in, over the socket:
 

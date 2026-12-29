@@ -23,6 +23,7 @@ type connectionKey struct{}
 type incoming struct {
 	conn         net.Conn
 	host, device string
+	ticket       bool
 }
 
 type network struct {
@@ -164,19 +165,30 @@ func (n *network) admit(conn net.Conn) net.Conn {
 	return drop
 }
 
-func (n *network) authorized(conn net.Conn, a *peer.Access) {
+func (n *network) authorized(conn net.Conn, a *peer.Access) bool {
 	n.openMu.Lock()
 	defer n.openMu.Unlock()
-	for i := range n.open {
-		c := &n.open[i]
+	own, tickets := -1, 0
+	for i, c := range n.open {
 		if c.conn == conn {
-			c.device = a.Subject
-			if a.ID == "" {
-				c.host = ""
-			}
-			return
+			own = i
+		} else if c.ticket {
+			tickets++
 		}
 	}
+	if own < 0 {
+		return false
+	}
+	c := &n.open[own]
+	// A machine with many addresses must leave room for the devices that can take its ticket away.
+	if a.ID != "" && !c.ticket && tickets >= 192 {
+		return false
+	}
+	c.device, c.ticket = a.Subject, a.ID != ""
+	if !c.ticket {
+		c.host = ""
+	}
+	return true
 }
 
 func (n *network) closeDevice(id string) {
@@ -248,8 +260,9 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	conn, _ := ctx.Value(connectionKey{}).(net.Conn)
-	if conn != nil {
-		s.net.authorized(conn, a)
+	if conn != nil && !s.net.authorized(conn, a) {
+		conn.Close()
+		return
 	}
 	stop := context.AfterFunc(a.Context, func() {
 		cancel()

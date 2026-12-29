@@ -200,6 +200,21 @@ func TestReplyItemLimits(t *testing.T) {
 	}
 }
 
+func TestEntriesNeedTraffic(t *testing.T) {
+	const entry = `{"name":"a","kind":"","size":0,"modified":0,"mode":0}`
+	for _, item := range []string{entry, "{}"} {
+		list := `{"entries":[` + strings.Repeat(item+",", 9999) + item + `]}`
+		for body, reply := range map[string]any{list: &api.Listing{}, `[{"data":"QQ=="},` + list + `]`: &[]BatchResult{}} {
+			for _, size := range []int64{-1, int64(len(body))} {
+				resp := &http.Response{Body: io.NopCloser(strings.NewReader(body)), ContentLength: size}
+				if err := decodeReply(resp, reply, 1<<20); (err == nil) != (item == entry) {
+					t.Errorf("%T of %s with length %d: %v", reply, item, size, err)
+				}
+			}
+		}
+	}
+}
+
 func TestSmallReplyLimit(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, strings.Repeat(" ", 1<<20)+"{}")

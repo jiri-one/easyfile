@@ -20,6 +20,7 @@ type heldDisk struct {
 	disk    files.Disk
 	owner   string
 	session context.Context
+	flushes int
 	expiry  *time.Timer
 	stop    func() bool
 }
@@ -31,9 +32,9 @@ type diskTable struct {
 
 const diskLifetime = 5 * time.Minute
 
-func (t *diskTable) drop(id string, d *heldDisk) {
+func (t *diskTable) drop(id string, d *heldDisk, unused bool) {
 	t.mu.Lock()
-	if t.held[id] != d {
+	if t.held[id] != d || unused && d.flushes > 0 {
 		t.mu.Unlock()
 		return
 	}
@@ -69,16 +70,15 @@ func (t *diskTable) keep(session context.Context, owner string, disk files.Disk)
 	}
 	if count >= 32 || len(t.held) >= 128 {
 		disk.Close()
-		return nil, &files.Error{Code: files.Invalid, Err: errors.New("too many open disks")}
+		return nil, &files.Error{Code: files.Offline, Err: errors.New("too many open disks")}
 	}
 	if t.held == nil {
 		t.held = make(map[string]*heldDisk)
 	}
 	id := rand.Text()
 	d := &heldDisk{disk: disk, session: session, owner: owner}
-	expire := func() { t.drop(id, d) }
-	d.stop = context.AfterFunc(session, expire)
-	d.expiry = time.AfterFunc(diskLifetime, expire)
+	d.stop = context.AfterFunc(session, func() { t.drop(id, d, false) })
+	d.expiry = time.AfterFunc(diskLifetime, func() { t.drop(id, d, true) })
 	t.held[id] = d
 	return map[string]string{"id": id}, nil
 }
@@ -110,14 +110,19 @@ func (s *Server) syncFolder(w http.ResponseWriter, r *http.Request) {
 			writeError(w, &files.Error{Code: files.NotFound})
 			return
 		}
-		d.expiry.Reset(diskLifetime)
-		s.disks.mu.Unlock()
 		if req.Close {
-			s.disks.drop(req.ID, d)
+			s.disks.mu.Unlock()
+			s.disks.drop(req.ID, d, false)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		d.flushes++
+		s.disks.mu.Unlock()
 		err := d.disk.Flush(ctx)
+		s.disks.mu.Lock()
+		d.flushes--
+		d.expiry.Reset(diskLifetime)
+		s.disks.mu.Unlock()
 		if errors.Is(err, files.ErrDiskChanged) {
 			err = &files.Error{Code: files.NotFound}
 		}
