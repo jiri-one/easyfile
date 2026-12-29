@@ -265,7 +265,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdTrash => 'Přesunout do koše';
 
   @override
-  String get cmdUndo => 'Zpět poslední operaci';
+  String get cmdUndo => 'Vrátit poslední operaci';
 
   @override
   String get cmdUnpack => 'Rozbalit';
@@ -286,7 +286,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdZoomReset => 'Výchozí velikost textu';
 
   @override
-  String get connAccess => 'Povolit spárovaným počítačům přístup k souborům';
+  String get connAccess => 'Povolit spárovaným zařízením přístup k souborům';
 
   @override
   String get connAccessShort => 'Vzdálený přístup';
@@ -302,7 +302,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get connCodeHint =>
-      'Nechte toto okno otevřené a zadejte kód na druhém počítači.';
+      'Nechte toto okno otevřené a zadejte kód na druhém zařízení.';
 
   @override
   String get connConnecting => 'Připojování…';
@@ -314,7 +314,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connCopy => 'Kopírovat kód';
 
   @override
-  String get connDevices => 'Spárované počítače';
+  String get connDevices => 'Spárovaná zařízení';
 
   @override
   String get connDisconnect => 'Odpojit';
@@ -349,7 +349,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connLastSeen => 'Poslední připojení';
 
   @override
-  String get connName => 'Název počítače';
+  String get connName => 'Název zařízení';
 
   @override
   String get connNewCode => 'Zobrazit párovací kód';
@@ -358,7 +358,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connNoAddress => 'Zadejte adresu.';
 
   @override
-  String get connNoDevices => 'Žádné spárované počítače';
+  String get connNoDevices => 'Žádná spárovaná zařízení';
 
   @override
   String get connNoHosts => 'Žádné servery SSH nenalezeny';
@@ -371,7 +371,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get connPairHint =>
-      'Na druhém počítači spusťte easyfile-backend pair nebo otevřete EasyFile → Přístup z jiných počítačů.';
+      'Na druhém zařízení spusťte easyfile-backend pair nebo otevřete EasyFile → Přístup z jiných zařízení.';
 
   @override
   String get connPaired => 'Spárováno';
@@ -392,7 +392,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String connRevokeQuestion(Object name) {
-    return 'Odebrat přístup počítači „$name“?';
+    return 'Odebrat přístup zařízení „$name“?';
   }
 
   @override
@@ -463,7 +463,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogOK => 'OK';
 
   @override
-  String get dialogOffline => 'Druhý počítač není dostupný.';
+  String get dialogOffline => 'Druhé zařízení není dostupné.';
 
   @override
   String get dialogPassword => 'Zadejte heslo.';
@@ -472,7 +472,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogRetry => 'Zkusit znovu';
 
   @override
-  String get dialogUnauthorized => 'Nejprve tento počítač spárujte.';
+  String get dialogUnauthorized => 'Nejprve toto zařízení spárujte.';
 
   @override
   String get dialogUnknownHost => 'Před připojením ověřte otisk klíče serveru.';
@@ -482,11 +482,11 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get dialogUpdate =>
-      'Počítače potřebují vzájemně kompatibilní verze EasyFile.';
+      'Verze EasyFile na obou zařízeních k sobě nepasují. Aktualizujte starší z nich.';
 
   @override
   String get dialogWrongCode =>
-      'Kód je nesprávný, jeho platnost vypršela nebo patří jinému počítači. Ověřte adresu a kód.';
+      'Kód je nesprávný, jeho platnost vypršela nebo patří jinému zařízení. Ověřte adresu a kód.';
 
   @override
   String get jobAll => 'Pro všechny';
@@ -666,7 +666,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get opLink => 'Cíl odkazu';
 
   @override
-  String get opLocal => 'Tento počítač';
+  String get opLocal => 'Toto zařízení';
 
   @override
   String get opName => 'Název';
@@ -804,7 +804,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String panelOffline(Object name) {
-    return '$name je odpojen';
+    return '$name není k dispozici';
   }
 
   @override
