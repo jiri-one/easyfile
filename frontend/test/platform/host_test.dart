@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:easyfile/app.dart';
@@ -13,9 +14,11 @@ import 'package:material_ui/material_ui.dart';
 class _Client extends BackendClient {
   _Client() : super('unused');
 
+  Completer<String>? exporting;
+
   @override
   Future<String> localPath(Location file) async =>
-      '/mount/${file.fs}${file.path}';
+      exporting?.future ?? '/mount/${file.fs}${file.path}';
 }
 
 void main() {
@@ -126,6 +129,27 @@ void main() {
     final next = await host.pasteFiles();
     expect(next!.cut, isFalse);
     expect(next.files, [const Location('/other')]);
+  });
+
+  test('a delayed remote Cut cannot replace a newer Copy', () async {
+    final client = _Client()..exporting = Completer<String>();
+    addTearDown(client.close);
+    final writes = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'paste') return {'owned': true};
+      writes.add(call.arguments['cut'] as bool);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final host = NativeHost('/config');
+    final cut = host.copyFiles(client, (files: [remote], cut: true));
+    await host.copyFiles(client, (files: [localFile], cut: false));
+    client.exporting!.complete('/mount/one.txt');
+    await cut;
+    expect(writes, [false]);
+    final paste = await host.pasteFiles();
+    expect(paste!.files, [localFile]);
+    expect(paste.cut, isFalse);
   });
 
   test('Android gives the provider the original location and checks storage access', () async {

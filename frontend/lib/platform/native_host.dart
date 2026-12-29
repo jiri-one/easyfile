@@ -154,26 +154,36 @@ class NativeHost implements Host {
     await launchTerminal(folder, connection, command, terminal);
   }
 
-  ClipboardFiles? _copied;
+  int _copyRequest = 0;
+  Future<ClipboardFiles?> _copied = Future.value();
 
   @override
   Future<void> copyFiles(BackendClient client, ClipboardFiles files) async {
+    final request = ++_copyRequest;
     final copy = (
       files: List<Location>.unmodifiable(files.files),
       cut: files.cut,
     );
-    await _channel.invokeMethod('copy', {
-      ...await _files(client, copy.files),
+    final data = await _files(client, copy.files);
+    if (request != _copyRequest) return;
+    final write = _channel.invokeMethod<void>('copy', {
+      ...data,
       'cut': copy.cut,
     });
-    _copied = copy;
+    // Channel calls are ordered, but their replies may arrive out of order.
+    _copied = write.then<ClipboardFiles?>(
+      (_) => copy,
+      onError: (Object _) => null,
+    );
+    await write;
   }
 
   @override
   Future<ClipboardFiles?> pasteFiles() async {
+    final copied = _copied;
     final data = await _channel.invokeMapMethod<String, dynamic>('paste');
     if (data == null) return null;
-    if (data['owned'] == true) return _copied;
+    if (data['owned'] == true) return copied;
     final paths = (data['paths'] as List).cast<String>();
     return (files: paths.map(Location.new).toList(), cut: data['cut'] as bool);
   }
