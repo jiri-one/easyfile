@@ -37,17 +37,24 @@ func partName(path, part string) (string, error) {
 
 // A mount can map every new file to a different uid.
 func checkOwner(dir string, info fs.FileInfo) error {
-	probe, err := os.CreateTemp(dir, ".owner-*")
-	if err != nil {
-		return err
+	uid := info.Sys().(*syscall.Stat_t).Uid
+	if uid == uint32(os.Geteuid()) {
+		return nil
 	}
-	defer os.Remove(probe.Name())
+	probe, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, 0600)
+	if err != nil {
+		probe, err = os.CreateTemp(dir, ".owner-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(probe.Name())
+	}
 	defer probe.Close()
 	sample, err := probe.Stat()
 	if err != nil {
 		return err
 	}
-	if info.Sys().(*syscall.Stat_t).Uid != sample.Sys().(*syscall.Stat_t).Uid {
+	if uid != sample.Sys().(*syscall.Stat_t).Uid {
 		return unix.EPERM
 	}
 	return nil

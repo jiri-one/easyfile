@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"golang.org/x/sys/unix"
 )
 
 func TestCopyDuringMetadataChange(t *testing.T) {
@@ -117,5 +119,36 @@ func TestCopyModeRespectsOwner(t *testing.T) {
 	const mode = 0750 | os.ModeSetuid | os.ModeSetgid
 	if copyMode(mode, uid) != mode || copyMode(mode, uid+1) != 0750 {
 		t.Fatal("wrong special bits")
+	}
+}
+
+func TestOwnerCheckDoesNotCreateDirectoryEntries(t *testing.T) {
+	dir := t.TempDir()
+	info, err := os.Stat(dir)
+	must(t, err)
+	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
+	must(t, err)
+	defer unix.Close(fd)
+	_, err = unix.InotifyAddWatch(fd, dir, unix.IN_CREATE|unix.IN_OPEN)
+	must(t, err)
+	must(t, checkOwner(dir, info))
+	var events [512]byte
+	if n, err := unix.Read(fd, events[:]); err != unix.EAGAIN {
+		t.Fatalf("probe for own file: %d bytes, %v", n, err)
+	}
+
+	_, err = unix.InotifyAddWatch(fd, dir, unix.IN_CREATE)
+	must(t, err)
+	file, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	must(t, file.Close())
+	info.Sys().(*syscall.Stat_t).Uid++
+	if err := checkOwner(dir, info); !errors.Is(err, unix.EPERM) {
+		t.Fatal(err)
+	}
+	if n, err := unix.Read(fd, events[:]); err != unix.EAGAIN {
+		t.Fatalf("named probe for another owner: %d bytes, %v", n, err)
 	}
 }
