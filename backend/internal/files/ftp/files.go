@@ -250,6 +250,22 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	if err != nil {
 		return err
 	}
+	// A same-server copy must finish RETR before it can borrow the only connection for STOR.
+	if len(f.download) != 0 {
+		spool, err := os.CreateTemp("", "easyfile-ftp-*")
+		if err != nil {
+			return files.Wrap(p, err)
+		}
+		defer spool.Close()
+		if err := os.Remove(spool.Name()); err != nil {
+			return files.Wrap(p, err)
+		}
+		n, err := io.Copy(spool, r)
+		if err != nil {
+			return files.Wrap(p, err)
+		}
+		r = io.NewSectionReader(spool, 0, n)
+	}
 	return f.do(ctx, p, func(c *ftp.ServerConn) error {
 		if o.Part != "" {
 			n, err := partial(c, tmp)

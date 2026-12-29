@@ -2,6 +2,7 @@ package ftp
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -189,6 +191,20 @@ func TestFTP(t *testing.T) {
 	}
 	if err = f.Put(ctx, "/data", strings.NewReader(""), files.PutOptions{}); files.CodeOf(err) != files.Exists {
 		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	original, err := f.Open(limited, "/data", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	if err = f.Put(limited, "/copy", original, files.PutOptions{Size: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := root.ReadFile("copy"); err != nil || string(b) != "abcdef" {
+		t.Fatal("same-server copy", err)
 	}
 	if err = f.Remove(ctx, "/data"); err != nil {
 		t.Fatal(err)

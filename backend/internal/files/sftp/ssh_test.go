@@ -1,8 +1,11 @@
 package sftp
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -17,9 +20,10 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	sftp "github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-func serve(t *testing.T, dir string) (string, string) {
+func serve(t *testing.T, dir string, extra ...ssh.Signer) (string, string) {
 	t.Helper()
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	signer, _ := ssh.NewSignerFromKey(key)
@@ -30,6 +34,9 @@ func serve(t *testing.T, dir string) (string, string) {
 		return nil, errors.New("bad login")
 	}}
 	cfg.AddHostKey(signer)
+	for _, k := range extra {
+		cfg.AddHostKey(k)
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -159,5 +166,51 @@ func TestSSH(t *testing.T) {
 	f.Wait()
 	if err = f.Remove(ctx, p); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestKnownAlgorithmAndPartialWindow(t *testing.T) {
+	dir := t.TempDir()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, _ := serve(t, dir, signer)
+	cfg := Config{Home: t.TempDir()}
+	if err = os.Mkdir(cfg.Home+"/.ssh", 0700); err != nil {
+		t.Fatal(err)
+	}
+	line := knownhosts.Line([]string{addr}, signer.PublicKey()) + "\n"
+	if err = os.WriteFile(cfg.Home+"/.ssh/known_hosts", []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	conn := api.Connection{Address: addr, User: "test"}
+	f, err := cfg.Dial(ctx, conn, api.Connect{Password: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	data := bytes.Repeat([]byte{0x71}, 2*window)
+	partial := bytes.Clone(data)
+	clear(partial[window : window+32768])
+	if err = os.WriteFile(dir+"/.upload.id.part", partial, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := dir + "/upload"
+	start, err := f.Partial(ctx, p, "id")
+	if err != nil || start != window {
+		t.Fatal(start, err)
+	}
+	options := files.PutOptions{Size: int64(len(data)), Part: "id", Offset: start}
+	if err = f.Put(ctx, p, bytes.NewReader(data[start:]), options); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(p); err != nil || !bytes.Equal(got, data) {
+		t.Fatal("incomplete resumed batch", err)
 	}
 }
