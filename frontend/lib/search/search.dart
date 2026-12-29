@@ -276,7 +276,7 @@ class _SearchState extends State<_Search> {
               _field(t.searchSizeFrom, _min, hint: '500 k'),
               _field(t.searchSizeTo, _max, hint: '2 GiB'),
             ),
-            if (_error != null) ErrorMessage(_error!),
+            if (_error != null) Revealed(child: ErrorMessage(_error!)),
           ],
         ),
       ),

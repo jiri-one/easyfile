@@ -201,6 +201,60 @@ void main() {
     expect(panel.selected, isEmpty);
   });
 
+  testWidgets('a phone names its storage and copies without a keyboard', (
+    tester,
+  ) async {
+    const storage = Location('/storage/emulated/0');
+    const card = Location('/storage/12AB-34CD');
+    final s = Screen();
+    s.client.placeList = [
+      for (final place in [storage, card])
+        Place.fromJson({'kind': 'storage', 'path': place.path}),
+    ];
+    s.settings.panels = [
+      {
+        'tabs': [storage.child('Trip').toJson()],
+      },
+      {
+        'tabs': [storage.toJson()],
+      },
+    ];
+    await s.show(tester, size: const Size(384, 832), scale: 1.2);
+    expect(find.text('Trip'), findsNWidgets(2));
+    expect(find.text('Storage'), findsNWidgets(2));
+    expect(find.text('emulated'), findsNothing);
+    await tester.longPress(find.text('notes.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.file_copy_outlined));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(s.client.lastJob?.dest, storage);
+    await tester.tap(find.byIcon(Icons.storage_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Storage').hitTestable(), findsOneWidget);
+    await tester.tap(find.text(card.name));
+    await tester.pumpAndSettle();
+    expect(s.backend.folders, contains(card));
+    expect(find.text('..'), findsOneWidget);
+  });
+
+  testWidgets('unpacking is offered only for archives', (tester) async {
+    final s = Screen();
+    s.client.entries = [file('a.TAR.GZ'), file('b.txt')];
+    await s.show(tester);
+    for (final (key, found) in [
+      (LogicalKeyboardKey.arrowDown, findsOneWidget),
+      (LogicalKeyboardKey.end, findsNothing),
+    ]) {
+      await press(tester, key);
+      await press(tester, LogicalKeyboardKey.f10, shift: true);
+      expect(find.text('Pack'), findsOneWidget);
+      expect(find.text('Unpack'), found);
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+  });
+
   testWidgets('the command line shows the end of a long path', (tester) async {
     final s = Screen();
     s.settings.panels = [

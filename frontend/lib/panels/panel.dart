@@ -16,9 +16,10 @@ import 'edit.dart';
 import 'table.dart';
 import 'tabs.dart';
 
-String panelTitle(BuildContext context, PanelController panel) => panel.results
-    ? AppLocalizations.of(context).panelResults
-    : panel.backend.title(panel.folder);
+String panelTitle(BuildContext context, PanelController panel) {
+  final t = AppLocalizations.of(context);
+  return panel.results ? t.panelResults : panel.backend.title(t, panel.folder);
+}
 
 class PanelView extends StatelessWidget {
   const PanelView({
@@ -26,12 +27,14 @@ class PanelView extends StatelessWidget {
     required this.tabs,
     required this.active,
     required this.activate,
+    required this.places,
     required this.run,
     required this.save,
   });
   final PanelTabs tabs;
   final bool active;
   final VoidCallback activate;
+  final Command places;
   final ValueChanged<Command> run;
   final VoidCallback save;
 
@@ -75,66 +78,75 @@ class PanelView extends StatelessWidget {
               if (settings.showTabs && !phone && !short)
                 SizedBox(height: line, child: _TabBar(tabs, run)),
               if (!phone && !short)
-                _line(
-                  bg,
-                  font,
-                  Row(
-                    children: [
-                      Icon(
-                        panel.results
-                            ? Icons.folder_open_outlined
-                            : folder.isLocal
-                            ? Icons.storage_outlined
-                            : Icons.computer_outlined,
-                        size: 19,
-                      ),
-                      const SizedBox(width: 6),
-                      if (machine != null) ...[
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: constraints.maxWidth / 3,
-                          ),
-                          child: Tooltip(
-                            message: machine,
-                            child: Text(
-                              machine,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
+                Tooltip(
+                  message: places.tooltip(context, settings),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: () => run(places),
+                      child: _line(
+                        bg,
+                        font,
+                        Row(
+                          children: [
+                            Icon(
+                              panel.results
+                                  ? Icons.folder_open_outlined
+                                  : folder.isLocal
+                                  ? Icons.storage_outlined
+                                  : Icons.computer_outlined,
+                              size: 19,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: panel.results
-                            ? ValueListenableBuilder<int>(
-                                valueListenable: panel.position,
-                                builder: (context, _, _) {
-                                  final row = panel.current;
-                                  return _fit(
-                                    panel.backend.address(
-                                      row == null
-                                          ? folder
-                                          : panel.file(row).location,
+                            const SizedBox(width: 6),
+                            if (machine != null) ...[
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth / 3,
+                                ),
+                                child: Tooltip(
+                                  message: machine,
+                                  child: Text(
+                                    machine,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                  );
-                                },
-                              )
-                            : _fit(
-                                space == null
-                                    ? folder.path
-                                    : t.panelSpace(
-                                        formats.size(space.free),
-                                        '${space.mount} [${space.type}]',
-                                        percent,
-                                        formats.size(space.total),
-                                      ),
+                                  ),
+                                ),
                               ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: panel.results
+                                  ? ValueListenableBuilder<int>(
+                                      valueListenable: panel.position,
+                                      builder: (context, _, _) {
+                                        final row = panel.current;
+                                        return _fit(
+                                          panel.backend.address(
+                                            row == null
+                                                ? folder
+                                                : panel.file(row).location,
+                                          ),
+                                        );
+                                      },
+                                    )
+                                  : _fit(
+                                      space == null
+                                          ? folder.path
+                                          : t.panelSpace(
+                                              formats.size(space.free),
+                                              '${space.mount} [${space.type}]',
+                                              percent,
+                                              formats.size(space.total),
+                                            ),
+                                    ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               if (constraints.maxHeight >= line)
@@ -170,16 +182,20 @@ class PanelView extends StatelessWidget {
                         if (panel.noMatch)
                           Flexible(child: _fit(t.panelNoMatch)),
                       ] else ...[
-                        Expanded(child: _fit(selection)),
-                        if (phone && space != null && panel.selected.isEmpty)
-                          Flexible(
-                            child: _fit(
-                              t.panelShortSpace(
-                                formats.size(space.free),
-                                percent,
-                              ),
-                            ),
+                        Expanded(
+                          child: _fit(
+                            [
+                              selection,
+                              if (phone &&
+                                  space != null &&
+                                  panel.selected.isEmpty)
+                                t.panelShortSpace(
+                                  formats.size(space.free),
+                                  percent,
+                                ),
+                            ].join(' · '),
                           ),
+                        ),
                       ],
                     ],
                   ),
@@ -204,6 +220,7 @@ class PanelView extends StatelessWidget {
   );
 
   Widget _path(BuildContext context, double extent) {
+    final t = AppLocalizations.of(context);
     final settings = Services.of(context).settings;
     final folder = panel.folder;
     Widget step(Command command) => SizedBox.square(
@@ -224,7 +241,6 @@ class PanelView extends StatelessWidget {
     );
 
     if (panel.results) {
-      final t = AppLocalizations.of(context);
       final query = panel.query!;
       return ColoredBox(
         color: wash,
@@ -264,7 +280,8 @@ class PanelView extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final compact = box.maxWidth < extent * 7 || isPhone(context);
+        final phone = isPhone(context);
+        final compact = box.maxWidth < extent * 7 || phone;
         return Row(
           children: [
             Expanded(
@@ -296,8 +313,10 @@ class PanelView extends StatelessWidget {
                               ),
                               constraints: BoxConstraints(minWidth: extent),
                               child: Text(
-                                item.isRoot
+                                item.path == '/'
                                     ? panel.backend.address(item)
+                                    : item.isRoot
+                                    ? panel.backend.title(t, item)
                                     : item.name,
                                 style: TextStyle(
                                   color: active ? ink : secondaryInk,
@@ -320,7 +339,7 @@ class PanelView extends StatelessWidget {
               if (!compact) step(Command.root),
               for (final cmd in [
                 if (!compact) Command.history,
-                Command.bookmarks,
+                phone ? places : Command.bookmarks,
               ])
                 SizedBox.square(
                   dimension: extent,

@@ -38,6 +38,7 @@ void main() {
                 tabs: tabs,
                 active: true,
                 activate: () {},
+                places: Command.placesLeft,
                 run: commands.add,
                 save: () {},
               ),

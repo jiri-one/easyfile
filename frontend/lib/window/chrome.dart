@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
+import '../connections/places.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/operations.dart';
 import '../panels/controller.dart';
@@ -12,7 +13,6 @@ import '../panels/panel.dart';
 import '../platform/host.dart';
 import '../services.dart';
 import '../ui/ui.dart';
-import 'choices.dart';
 
 typedef ActionFor = VoidCallback? Function(Command);
 
@@ -110,7 +110,7 @@ class WindowHeader extends StatelessWidget {
                     for (final pin in pins)
                       math.min(
                         260.0,
-                        boldWidth(context, backend.title(pin)) + 20,
+                        boldWidth(context, backend.title(t, pin)) + 20,
                       ),
                   ];
                   var n = 0;
@@ -148,7 +148,7 @@ class WindowHeader extends StatelessWidget {
                               ),
                               onPressed: () => go(pins[i]),
                               child: Text(
-                                backend.title(pins[i]),
+                                backend.title(t, pins[i]),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

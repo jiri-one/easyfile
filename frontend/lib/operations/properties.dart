@@ -226,7 +226,7 @@ class _PropertiesState extends State<_Properties> {
               ),
             ],
           ],
-          if (_error != null) ErrorMessage(_error!),
+          if (_error != null) Revealed(child: ErrorMessage(_error!)),
         ],
       ),
     );

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../backend/address.dart';
 import '../backend/models.dart';
+import '../connections/places.dart';
 import '../l10n/app_localizations.dart';
 import '../services.dart';
 import '../ui/ui.dart';
@@ -42,6 +43,10 @@ Future<bool> unpackFiles(
   List<FileRef> archives,
   Location target,
 ) => chooseTarget(context, archives, target, JobKind.unpack);
+
+const _archives = ['.zip', '.tar.gz', '.tar.zst'];
+
+bool isArchive(String name) => _archives.any(name.toLowerCase().endsWith);
 
 /// Whether the user started the job.
 Future<bool> chooseTarget(
@@ -148,7 +153,6 @@ class _Target extends StatefulWidget {
 }
 
 class _TargetState extends State<_Target> {
-  static const _formats = ['.zip', '.tar.gz', '.tar.zst'];
   late final _backend = Services.of(context).backend;
   late Location _base = widget.target;
   late String _baseAddress = _backend.address(_base);
@@ -160,7 +164,7 @@ class _TargetState extends State<_Target> {
   String? _error;
 
   bool get _pack => widget.kind == JobKind.pack;
-  String? get _format => _formats.where(_name.text.endsWith).firstOrNull;
+  String? get _format => _archives.where(_name.text.endsWith).firstOrNull;
   bool get _rename =>
       _pack || widget.files.length == 1 && widget.kind != JobKind.unpack;
 
@@ -205,46 +209,22 @@ class _TargetState extends State<_Target> {
   }
 
   Future<void> _choose() async {
-    final t = AppLocalizations.of(context);
-    final places = [
-      (name: t.opLocal, folder: const Location('/')),
-      for (final c in _backend.connections)
-        (
-          name: c.name,
-          folder: Location(c.path.isEmpty ? '/' : c.path, fs: c.id),
-        ),
-    ];
-    final folder = await showSheet<Location>(
-      context,
-      (context) => FileDialog(
-        title: t.opChoose,
-        child: Column(
-          children: [
-            for (final p in places)
-              FileRow(
-                autofocus: p.folder.fs == _base.fs,
-                child: Text(p.name),
-                onPressed: () => Navigator.pop(context, p.folder),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (folder != null && mounted) {
-      setState(() {
-        _base = folder;
-        _destination = folder;
-        _baseAddress = _backend.address(folder);
-        _path.text = _baseAddress;
-        _error = null;
-      });
-    }
+    final folder = await chooseStart(context);
+    if (folder == null || !mounted) return;
+    setState(() {
+      _base = folder;
+      _destination = folder;
+      _baseAddress = _backend.address(folder);
+      _path.text = _baseAddress;
+      _error = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final title = operation(t, widget.kind);
+    final touch = usesTouch(context);
     final dest = _destination;
     final machine = dest == null
         ? null
@@ -256,7 +236,7 @@ class _TargetState extends State<_Target> {
       width: 760,
       actions: [
         FileButton(t.dialogCancel, () => Navigator.pop(context)),
-        FileButton(title, _start, primary: true),
+        FileButton(title, _start, primary: true, autofocus: touch),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -279,11 +259,11 @@ class _TargetState extends State<_Target> {
                         : _backend.locate(text, _base);
                     _error = null;
                   }),
-                  autofocus: true,
+                  autofocus: !touch,
                   onSubmitted: (_) => _start(),
                 ),
               ),
-              ToolButton(Icons.storage_outlined, t.opChoose, _choose),
+              ToolButton(Icons.storage_outlined, t.panelChoose, _choose),
             ],
           ),
           if (_rename)
@@ -298,7 +278,7 @@ class _TargetState extends State<_Target> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final ext in _formats)
+                for (final ext in _archives)
                   FileButton(
                     ext,
                     () => _selectFormat(ext),
@@ -306,7 +286,7 @@ class _TargetState extends State<_Target> {
                   ),
               ],
             ),
-          if (_error != null) Text(_error!),
+          if (_error != null) Revealed(child: Text(_error!)),
         ],
       ),
     );

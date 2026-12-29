@@ -11,6 +11,7 @@ import '../commands/bindings.dart';
 import '../commands/command.dart';
 import '../commands/keys.dart';
 import '../connections/connections.dart';
+import '../connections/places.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
 import '../operations/operations.dart';
@@ -285,6 +286,7 @@ class _FileWindowState extends State<FileWindow> {
     tabs: sides[i],
     active: side == i,
     activate: () => activatePanel(i),
+    places: i == 0 ? Command.placesLeft : Command.placesRight,
     run: run,
     save: _save,
   );

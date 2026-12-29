@@ -355,7 +355,12 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connNewCode => 'Zobrazit párovací kód';
 
   @override
-  String get connNoAddress => 'Zadejte adresu.';
+  String get connNewKey =>
+      'Zařízení má nový klíč. Pokud jste ho tam změnili, zadejte nový párovací kód. Jinak může jít o cizí zařízení.';
+
+  @override
+  String get connNoAddress =>
+      'Zadejte adresu, například nas.local nebo 192.168.1.20.';
 
   @override
   String get connNoDevices => 'Žádná spárovaná zařízení';
@@ -389,6 +394,13 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get connRevoke => 'Odebrat přístup';
+
+  @override
+  String get connRevokeAll => 'Odebrat všechna a změnit klíč';
+
+  @override
+  String get connRevokeAllQuestion =>
+      'Všechna zařízení ztratí přístup a toto zařízení dostane nový klíč. Hodí se, když se některé z nich ztratilo nebo ho někdo ukradl. Ostatní pak spárujte znovu.';
 
   @override
   String connRevokeQuestion(Object name) {
@@ -619,9 +631,6 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get opChange => 'Změnit';
-
-  @override
-  String get opChoose => 'Vybrat umístění';
 
   @override
   String get opContents => 'Obsah';
@@ -857,6 +866,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get panelStart => 'Spustit backend';
+
+  @override
+  String get panelStorage => 'Úložiště';
 
   @override
   String get prefChooseEditor => 'Zeptat se při prvním použití';

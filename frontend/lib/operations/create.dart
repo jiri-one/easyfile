@@ -89,7 +89,7 @@ class _CreateState extends State<_Create> {
             autofocus: true,
             onSubmitted: (_) => _create(),
           ),
-          if (_error != null) ErrorMessage(_error!),
+          if (_error != null) Revealed(child: ErrorMessage(_error!)),
         ],
       ),
     );

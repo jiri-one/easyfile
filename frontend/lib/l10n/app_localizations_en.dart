@@ -355,7 +355,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connNewCode => 'Show pairing code';
 
   @override
-  String get connNoAddress => 'Enter an address.';
+  String get connNewKey =>
+      'The machine has a new key. If you changed it there, enter a new pairing code. Otherwise it may be a different machine.';
+
+  @override
+  String get connNoAddress =>
+      'Enter an address such as nas.local or 192.168.1.20.';
 
   @override
   String get connNoDevices => 'No machines paired';
@@ -389,6 +394,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connRevoke => 'Revoke access';
+
+  @override
+  String get connRevokeAll => 'Revoke all and change the key';
+
+  @override
+  String get connRevokeAllQuestion =>
+      'All machines lose access and this one gets a new key. Use it when one of them was lost or stolen. Then pair the others again.';
 
   @override
   String connRevokeQuestion(Object name) {
@@ -621,9 +633,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opChange => 'Change';
-
-  @override
-  String get opChoose => 'Choose a location';
 
   @override
   String get opContents => 'Contents';
@@ -859,6 +868,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get panelStart => 'Start backend';
+
+  @override
+  String get panelStorage => 'Storage';
 
   @override
   String get prefChooseEditor => 'Ask the first time';

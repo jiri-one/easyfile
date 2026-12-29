@@ -133,8 +133,12 @@ class _EditorState extends State<_Editor> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          _error = error;
           _saving = false;
+          if (error is BackendError && error.code == ErrorCode.invalid) {
+            _wrong = {_address: t.connNoAddress};
+          } else {
+            _error = error;
+          }
         });
       }
     }
@@ -212,7 +216,7 @@ class _EditorState extends State<_Editor> {
             error: _wrong[_path],
             onSubmitted: (_) => _save(),
           ),
-          if (_error != null) ErrorMessage(_error!),
+          if (_error != null) Revealed(child: ErrorMessage(_error!)),
         ],
       ),
     );

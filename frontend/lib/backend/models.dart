@@ -19,9 +19,16 @@ class Location {
   final String fs;
   final String path;
 
+  /// Android lets nobody look above a storage.
+  static final _storage = RegExp(
+    r'^/storage/(emulated/\d+|[0-9A-F]{4}-[0-9A-F]{4})(?=/|$)',
+  );
+
   bool get isLocal => fs == local;
-  bool get isRoot => path == '/';
-  String get name => isRoot ? path : path.substring(path.lastIndexOf('/') + 1);
+  Location get root => Location(_storage.stringMatch(path) ?? '/', fs: fs);
+  bool get isRoot => this == root;
+  String get name =>
+      path == '/' ? path : path.substring(path.lastIndexOf('/') + 1);
 
   Location get parent {
     final slash = path.lastIndexOf('/');
@@ -29,7 +36,7 @@ class Location {
   }
 
   Location child(String name) =>
-      Location(isRoot ? '/$name' : '$path/$name', fs: fs);
+      Location(path == '/' ? '/$name' : '$path/$name', fs: fs);
 
   Json toJson() => {'fs': fs, 'path': path};
 

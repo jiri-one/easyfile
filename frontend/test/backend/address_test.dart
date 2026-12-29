@@ -1,5 +1,6 @@
 import 'package:easyfile/backend/address.dart';
 import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/l10n/app_localizations_en.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../panels/fakes.dart';
@@ -34,7 +35,22 @@ void main() {
     }
     expect(backend.address(there), 'NAS:/srv/films');
     expect(backend.address(const Location('/x', fs: 'c3')), 'c3:/x');
-    expect(backend.title(there), 'NAS: films');
+    expect(backend.title(AppLocalizationsEn(), there), 'NAS: films');
+  });
+
+  test('a storage of Android is the top of its tree', () {
+    const phone = Location('/storage/emulated/0', fs: 'c1');
+    const card = Location('/storage/12AB-34CD');
+    final t = AppLocalizationsEn();
+    expect(phone.isRoot && card.isRoot, isTrue);
+    expect(phone.child('Books').path, '/storage/emulated/0/Books');
+    expect(phone.child('Books').child('a').root, phone);
+    expect(card.child('Books').parent, card);
+    expect(backend.title(t, phone), 'NAS: Storage');
+    expect(backend.title(t, card), '12AB-34CD');
+    for (final path in ['/storage', '/storage/emulated/0x', '/storage/x']) {
+      expect(Location(path).root, const Location('/'));
+    }
   });
 
   test('without a machine an address stays on the one that is open', () {

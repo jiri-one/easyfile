@@ -5,9 +5,9 @@ import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
+import '../operations/choose.dart';
 import '../services.dart';
 import '../ui/ui.dart';
-import 'choices.dart';
 
 class CommandLine extends StatefulWidget {
   const CommandLine({

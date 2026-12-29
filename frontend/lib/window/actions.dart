@@ -33,10 +33,14 @@ extension _Actions on _FileWindowState {
       Command.permanent ||
       Command.delete ||
       Command.properties => any,
-      Command.pack ||
-      Command.unpack ||
-      Command.copy ||
-      Command.move => any && !other.results,
+      Command.pack || Command.copy || Command.move => any && !other.results,
+      Command.unpack =>
+        any &&
+            !other.results &&
+            (p.selected.isEmpty
+                    ? [row!]
+                    : p.items.where((item) => p.selected.contains(item.id)))
+                .every((item) => isArchive(item.entry.name)),
       Command.paste ||
       Command.mkdir ||
       Command.newText => p.ready && !p.results,
@@ -61,10 +65,7 @@ extension _Actions on _FileWindowState {
 
   Future<void> _places(int index) async {
     activatePanel(index);
-    final client = backend.client;
-    final places = await client.places();
-    if (!mounted) return;
-    final location = await chooseStart(context, places);
+    final location = await chooseStart(context);
     if (location != null && mounted) sides[index].panel.go(location);
   }
 
@@ -154,7 +155,7 @@ extension _Actions on _FileWindowState {
       case Command.parent:
         p.up();
       case Command.root:
-        p.go(Location('/', fs: folder.fs));
+        p.go(folder.root);
       case Command.home:
         p.go(widget.home);
       case Command.back:

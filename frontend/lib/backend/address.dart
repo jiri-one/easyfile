@@ -1,3 +1,4 @@
+import '../l10n/app_localizations.dart';
 import 'backend.dart';
 import 'models.dart';
 
@@ -7,6 +8,11 @@ bool validName(String name) =>
     name != '..' &&
     !name.contains('/') &&
     !name.contains('\x00');
+
+String folderName(AppLocalizations t, Location folder) =>
+    folder.isRoot && folder.path.startsWith('/storage/emulated/')
+    ? t.panelStorage
+    : folder.name;
 
 /// Folders as people read and type them: `/srv` on this machine, `NAS:/srv`
 /// on a connection.
@@ -30,8 +36,10 @@ extension Addresses on Backend {
   }
 
   /// The short form for tabs and pinned places.
-  String title(Location place) =>
-      place.isLocal ? place.name : '${machine(place.fs)}: ${place.name}';
+  String title(AppLocalizations t, Location place) => [
+    if (!place.isLocal) '${machine(place.fs)}:',
+    folderName(t, place),
+  ].join(' ');
 
   /// Reads an address. Without a machine it belongs to the one of [base].
   Location? locate(String address, Location base) {

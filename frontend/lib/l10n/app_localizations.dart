@@ -779,10 +779,16 @@ abstract class AppLocalizations {
   /// **'Show pairing code'**
   String get connNewCode;
 
+  /// No description provided for @connNewKey.
+  ///
+  /// In en, this message translates to:
+  /// **'The machine has a new key. If you changed it there, enter a new pairing code. Otherwise it may be a different machine.'**
+  String get connNewKey;
+
   /// No description provided for @connNoAddress.
   ///
   /// In en, this message translates to:
-  /// **'Enter an address.'**
+  /// **'Enter an address such as nas.local or 192.168.1.20.'**
   String get connNoAddress;
 
   /// No description provided for @connNoDevices.
@@ -844,6 +850,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Revoke access'**
   String get connRevoke;
+
+  /// No description provided for @connRevokeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke all and change the key'**
+  String get connRevokeAll;
+
+  /// No description provided for @connRevokeAllQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'All machines lose access and this one gets a new key. Use it when one of them was lost or stolen. Then pair the others again.'**
+  String get connRevokeAllQuestion;
 
   /// No description provided for @connRevokeQuestion.
   ///
@@ -1270,12 +1288,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change'**
   String get opChange;
-
-  /// No description provided for @opChoose.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a location'**
-  String get opChoose;
 
   /// No description provided for @opContents.
   ///
@@ -1707,6 +1719,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Start backend'**
   String get panelStart;
+
+  /// No description provided for @panelStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage'**
+  String get panelStorage;
 
   /// No description provided for @prefChooseEditor.
   ///

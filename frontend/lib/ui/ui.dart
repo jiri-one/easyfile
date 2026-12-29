@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +9,30 @@ export 'formats.dart';
 export 'theme.dart';
 
 bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
+
+/// A focused field would cover half of the screen with a keyboard.
+bool usesTouch(BuildContext context) => Platform.isAndroid || isPhone(context);
+
+/// Scrolls to its child when it appears, such as an error below a long form.
+class Revealed extends StatefulWidget {
+  const Revealed({super.key, required this.child});
+  final Widget child;
+  @override
+  State<Revealed> createState() => _RevealedState();
+}
+
+class _RevealedState extends State<Revealed> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Scrollable.ensureVisible(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
 
 String withKeys(String label, String keys) =>
     keys.isEmpty ? label : '$label ($keys)';
@@ -92,7 +118,15 @@ class FileField extends StatelessWidget {
     onEditingComplete: () {},
     autocorrect: false,
     enableSuggestions: false,
-    decoration: InputDecoration(labelText: label, errorText: error),
+    decoration: InputDecoration(
+      labelText: label,
+      error: switch (error) {
+        final error? => Revealed(
+          child: Text(error, style: Theme.of(context).textTheme.bodySmall),
+        ),
+        null => null,
+      },
+    ),
   );
 }
 

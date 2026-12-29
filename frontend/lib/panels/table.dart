@@ -108,7 +108,7 @@ class _FileTableState extends State<FileTable> {
     final selected = panel.selected.contains(id);
     final location = row == null ? null : panel.file(row).location;
     final path = row?.match == null ? null : location!.parent.path;
-    final prefix = panel.folder.isRoot ? '/' : '${panel.folder.path}/';
+    final prefix = panel.folder.child('').path;
     final relative = path == null || path == panel.folder.path
         ? null
         : path.startsWith(prefix)

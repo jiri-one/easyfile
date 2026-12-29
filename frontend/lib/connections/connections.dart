@@ -29,9 +29,7 @@ Future<Location?> openConnection(
   try {
     if (path.isEmpty) {
       final places = await client.places(connection.id);
-      path =
-          places.where((p) => p.kind == PlaceKind.home).firstOrNull?.path ??
-          '/';
+      path = places.firstOrNull?.path ?? '/';
     }
     return Location(path, fs: connection.id);
   } catch (error) {
