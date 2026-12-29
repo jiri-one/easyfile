@@ -16,6 +16,7 @@ String errorMessage(BuildContext context, Object error) {
     ErrorCode.notEmpty => t.dialogNotEmpty,
     ErrorCode.mounted => t.dialogMounted,
     ErrorCode.noTrash => t.dialogNoTrash,
+    ErrorCode.busy => t.dialogBusy,
     ErrorCode.unsupported => t.dialogUnsupported,
     ErrorCode.noSpace => t.dialogNoSpace,
     ErrorCode.offline => t.dialogOffline,

@@ -169,6 +169,17 @@ Future<void> ready(String title) => until(
           .isNotEmpty,
 );
 
+Future<void> undoTrash() async {
+  await until('trash can be undone', () async {
+    try {
+      return (await pc.api.undoable())?.kind == 'trash';
+    } on BackendError {
+      return false;
+    }
+  });
+  await press('Ctrl+Z');
+}
+
 Future<void> enter(String text) async {
   await type(text);
   await press('Enter');
@@ -265,11 +276,7 @@ Future<void> everyday() async {
   await row('notes');
   await press('Delete Enter');
   await contents(pc.file('.data/Trash/files/notes/report.txt'), 'edited');
-  await until(
-    'trash can be undone',
-    () async => (await pc.api.undoable())?.kind == 'trash',
-  );
-  await press('Ctrl+Z');
+  await undoTrash();
   await contents(report, 'edited');
   await row('notes');
   await transfer('Alt+C');
@@ -320,11 +327,7 @@ Future<void> network() async {
   );
   await press('Delete Enter');
   await contents(nas.file('.data/Trash/files/send.txt'), 'from pc');
-  await until(
-    'trash can be undone',
-    () async => (await pc.api.undoable())?.kind == 'trash',
-  );
-  await press('Ctrl+Z');
+  await undoTrash();
   await contents(nas.file('inbox/send.txt'), 'from pc');
   await contents(nas.file('other/send.txt'), 'from pc');
   await press('Backspace');

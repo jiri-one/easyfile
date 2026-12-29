@@ -54,6 +54,16 @@ func wait(t *testing.T, m *Manager, id string, state api.JobState) api.Job {
 	}
 }
 
+func undoable(t *testing.T, m *Manager) string {
+	t.Helper()
+	last, err := m.Undoable()
+	check(t, err)
+	if last == nil {
+		return ""
+	}
+	return last.Kind
+}
+
 func TestConflictBeforeFirstWriteAndRestart(t *testing.T) {
 	dir := t.TempDir()
 	dest := dir + "/out"
@@ -93,7 +103,7 @@ func TestConflictBeforeFirstWriteAndRestart(t *testing.T) {
 			t.Fatal(name, string(data))
 		}
 	}
-	if m.Undoable() != nil {
+	if undoable(t, m) != "" {
 		t.Fatal("overwriting copy became undoable")
 	}
 }
@@ -228,7 +238,7 @@ func TestRestartKeepsSkippedSource(t *testing.T) {
 	m = manager(t, dir)
 	m.Restart()
 	done := wait(t, m, "skipped", api.Done)
-	if done.ErrorCount != 0 || done.Files.Done != 1 || m.Undoable() != nil {
+	if done.ErrorCount != 0 || done.Files.Done != 1 || undoable(t, m) != "" {
 		t.Fatal(done)
 	}
 	for _, name := range []string{"/file", "/out/file"} {
@@ -274,7 +284,7 @@ func TestRestartLeavesBrokenRecordsAlone(t *testing.T) {
 	check(t, config.Save(dir+"/jobs/intact.json", rec))
 	m := manager(t, dir)
 	m.Restart()
-	if got := m.List(""); len(got) != 1 || got[0].ID != "intact" || m.Undoable() != nil {
+	if got := m.List(""); len(got) != 1 || got[0].ID != "intact" || undoable(t, m) != "" {
 		t.Fatal(got)
 	}
 	for _, name := range []string{"undo.json", "jobs/broken.json"} {
@@ -306,6 +316,25 @@ func TestUndoPreservesReplacedOutput(t *testing.T) {
 		if done.ErrorCount != 1 || string(data) != "two" {
 			t.Fatal(done)
 		}
+	}
+}
+
+func TestOneUndoAtATime(t *testing.T) {
+	dir := t.TempDir()
+	disk := holdMoveDirectory{&local.FS{}, dir, make(chan struct{})}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	info, err := disk.Stat(t.Context(), dir)
+	check(t, err)
+	undo := operations.Undo{Kind: "mkdir", Steps: []operations.Step{{Location: api.Location{Path: dir}, Identity: info.Identity()}}}
+	m.Remember(undo)
+	m.Remember(undo)
+	_, err = m.Undo()
+	check(t, err)
+	<-disk.ready
+	if _, err := m.Undo(); files.CodeOf(err) != files.Busy {
+		t.Fatal(err)
 	}
 }
 

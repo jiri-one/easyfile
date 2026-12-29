@@ -19,6 +19,7 @@ const (
 	NotEmpty       Code = "not_empty"
 	Mounted        Code = "mounted"
 	NoTrash        Code = "no_trash"
+	Busy           Code = "busy"
 	Unsupported    Code = "unsupported"
 	NoSpace        Code = "no_space"
 	Offline        Code = "offline"

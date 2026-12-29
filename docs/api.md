@@ -50,6 +50,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 | `not_empty` | 409 | the folder is not empty |
 | `mounted` | 409 | a mount at or below this folder prevents moving, trashing or deleting it. `path` names the mount |
 | `no_trash` | 409 | this place has no trash |
+| `busy` | 409 | an earlier operation has to finish first |
 | `unsupported` | 422 | the place cannot do this |
 | `no_space` | 507 | the disk is full |
 | `offline` | 502 | the other machine does not answer |
@@ -267,7 +268,7 @@ Before moving onto an existing target through another connection, the runner che
 
 ### Undo
 
-Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last finished rename, move, copy, new folder or trash from the history and returns a job. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
+Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last rename, move, copy, new folder or trash from the history and returns a job. The history holds finished operations in the order in which they started. Both requests fail with `busy` while a later job is `flushing` or an earlier undo is running. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
 
 The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry.
 

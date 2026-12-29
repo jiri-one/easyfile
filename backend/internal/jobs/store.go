@@ -178,6 +178,7 @@ type undoEntry struct {
 	JobID   string `json:",omitempty"`
 	Machine string `json:",omitempty"`
 	Count   int    `json:",omitempty"`
+	Started int64  `json:",omitempty"`
 }
 
 func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }
@@ -185,7 +186,7 @@ func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.js
 func (m *Manager) Remember(undo operations.Undo) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.remember(undoEntry{Undo: undo})
+	m.remember(undoEntry{Undo: undo, Started: time.Now().UnixNano()})
 }
 
 func (m *Manager) saveHistory() error {
@@ -213,7 +214,7 @@ func (t *task) rememberUndo(undo operations.Undo) {
 	if t.Spec.Peer != nil && (t.Spec.Kind != api.Copy || t.Spec.Dest == nil || t.Spec.Dest.FS == api.PeerFS) {
 		return
 	}
-	entry := undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID}
+	entry := undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID, Started: t.Job.Started}
 	if d := t.Remote; d != nil {
 		entry.Machine, entry.JobID = d.Machine, d.ID
 	}
@@ -228,7 +229,12 @@ func (t *task) rememberUndo(undo operations.Undo) {
 }
 
 func (m *Manager) remember(u undoEntry) {
-	m.undo = append(m.undo, u)
+	at := len(m.undo)
+	// A slow disk can finish an earlier command after a later one.
+	for at > 0 && m.undo[at-1].Started > u.Started {
+		at--
+	}
+	m.undo = slices.Insert(m.undo, at, u)
 	count := 0
 	for i := len(m.undo) - 1; i >= 0; i-- {
 		if m.undo[i].Owner == u.Owner {
@@ -254,15 +260,30 @@ func (m *Manager) lastUndo(owner, id string) int {
 	return -1
 }
 
-func (m *Manager) Undoable() *api.Undo {
+// nextUndo refuses to skip a command that is only waiting for its disk, because its files already look finished.
+func (m *Manager) nextUndo() (int, error) {
+	i := m.lastUndo("", "")
+	for _, t := range m.jobs {
+		if t.Owner != "" || t.Job.Finished != 0 {
+			continue
+		}
+		flushing := t.Job.Flushing && (i < 0 || t.Job.Started > m.undo[i].Started)
+		if flushing || t.Undo != nil && t.Job.State != api.Waiting {
+			return -1, &files.Error{Code: files.Busy}
+		}
+	}
+	return i, nil
+}
+
+func (m *Manager) Undoable() (*api.Undo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	i := m.lastUndo("", "")
+	i, err := m.nextUndo()
 	if i < 0 {
-		return nil
+		return nil, err
 	}
 	last := m.undo[i]
-	return &api.Undo{Kind: last.Kind, Count: cmp.Or(last.Count, len(last.Steps))}
+	return &api.Undo{Kind: last.Kind, Count: cmp.Or(last.Count, len(last.Steps))}, nil
 }
 
 func (m *Manager) Undo() (api.Job, error) {
@@ -284,6 +305,12 @@ func (m *Manager) UndoJob(owner, id, request string) (api.Job, error) {
 		}
 	}
 	i := m.lastUndo(owner, id)
+	if owner == "" {
+		var err error
+		if i, err = m.nextUndo(); err != nil {
+			return api.Job{}, err
+		}
+	}
 	if i < 0 {
 		if id != "" && m.find(owner, id) != nil {
 			return api.Job{}, &files.Error{Code: files.Unsupported}

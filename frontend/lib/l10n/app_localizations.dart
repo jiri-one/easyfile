@@ -911,6 +911,12 @@ abstract class AppLocalizations {
   /// **'Enter 16 letters or digits without I, O, 0 or 1.'**
   String get connValidCode;
 
+  /// No description provided for @dialogBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'The last operation has not finished yet.'**
+  String get dialogBusy;
+
   /// No description provided for @dialogCancel.
   ///
   /// In en, this message translates to:

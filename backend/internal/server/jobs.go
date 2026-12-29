@@ -112,7 +112,8 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.Jobs.Undoable())
+	last, err := s.Jobs.Undoable()
+	respond(w, last, err)
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {

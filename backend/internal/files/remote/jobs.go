@@ -83,7 +83,7 @@ func clip(s string, n int) string {
 func checkError(e *api.Error) bool {
 	switch e.Code {
 	case files.Invalid, files.Unauthorized, files.Denied, files.NotFound, files.Exists, files.NotEmpty, files.Mounted,
-		files.NoTrash, files.Unsupported, files.NoSpace, files.Offline, files.NeedsCode, files.WrongCode,
+		files.NoTrash, files.Busy, files.Unsupported, files.NoSpace, files.Offline, files.NeedsCode, files.WrongCode,
 		files.NeedsPassword, files.UnknownHost, files.HostKeyChanged, files.UpdateNeeded, files.Internal:
 		e.Message, e.Path = clip(e.Message, 1<<10), clip(e.Path, 4<<10)
 		return true

@@ -203,6 +203,7 @@ enum ErrorCode {
   notEmpty('not_empty'),
   mounted,
   noTrash('no_trash'),
+  busy,
   unsupported,
   noSpace('no_space'),
   offline,

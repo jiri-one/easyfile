@@ -136,6 +136,7 @@
   "connUseTls": "Only with encryption (TLS)",
   "connUser": "User",
   "connValidCode": "Enter 16 letters or digits without I, O, 0 or 1.",
+  "dialogBusy": "The last operation has not finished yet.",
   "dialogCancel": "Cancel",
   "dialogChangedHost": "The server key has changed. The connection was stopped. Check the key with the server administrator.",
   "dialogClose": "Close",

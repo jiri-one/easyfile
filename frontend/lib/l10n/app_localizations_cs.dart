@@ -430,6 +430,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connValidCode => 'Zadejte 16 písmen nebo číslic bez I, O, 0 a 1.';
 
   @override
+  String get dialogBusy => 'Poslední operace ještě neskončila.';
+
+  @override
   String get dialogCancel => 'Zrušit';
 
   @override

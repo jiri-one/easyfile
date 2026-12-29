@@ -431,6 +431,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enter 16 letters or digits without I, O, 0 or 1.';
 
   @override
+  String get dialogBusy => 'The last operation has not finished yet.';
+
+  @override
   String get dialogCancel => 'Cancel';
 
   @override

@@ -578,7 +578,7 @@ def test_cancel_across_machines(c):
     wait_for(lambda: not tickets(nas) and not tickets(c.server), 'ticket removal')
 
 
-def test_undo_in_finish_order(c):
+def test_undo_order(c):
     pc, nas = c.pc, c.nas
     out = nas.home / 'out'
     out.mkdir()

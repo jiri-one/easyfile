@@ -136,6 +136,7 @@
   "connUseTls": "Jen se šifrováním (TLS)",
   "connUser": "Uživatel",
   "connValidCode": "Zadejte 16 písmen nebo číslic bez I, O, 0 a 1.",
+  "dialogBusy": "Poslední operace ještě neskončila.",
   "dialogCancel": "Zrušit",
   "dialogChangedHost": "Klíč serveru se změnil. Připojení bylo zastaveno. Ověřte klíč u správce serveru.",
   "dialogClose": "Zavřít",

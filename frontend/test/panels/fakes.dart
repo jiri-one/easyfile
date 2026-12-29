@@ -134,9 +134,11 @@ class TestClient extends Fake implements BackendClient {
   });
 
   Undo? last;
+  bool busy = false;
 
   @override
-  Future<Undo?> undoable() async => last;
+  Future<Undo?> undoable() async =>
+      busy ? throw const BackendError(ErrorCode.busy, '') : last;
 
   @override
   Future<Job> undo() async {

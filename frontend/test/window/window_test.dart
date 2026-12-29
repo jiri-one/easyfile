@@ -201,13 +201,21 @@ void main() {
     expect(panel.selected, isEmpty);
   });
 
-  testWidgets('undo reverses the last operation or says there is none', (
+  testWidgets('undo reverses the last operation or says why it cannot', (
     tester,
   ) async {
     const nothing = 'There is nothing to undo.';
+    const busy = 'The last operation has not finished yet.';
     final s = Screen();
     await s.show(tester);
     s.client.last = (kind: 'copy', count: 1);
+    s.client.busy = true;
+    await press(tester, LogicalKeyboardKey.keyZ, ctrl: true);
+    expect(find.text(busy), findsOneWidget);
+    expect(s.client.last, isNotNull);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.text(busy), findsNothing);
+    s.client.busy = false;
     await press(tester, LogicalKeyboardKey.keyZ, ctrl: true);
     expect(s.client.last, isNull);
     expect(find.text(nothing), findsNothing);

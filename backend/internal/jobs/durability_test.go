@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -93,6 +94,49 @@ func TestRecoverAfterFlushFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestUndoTakesTheLastCommand(t *testing.T) {
+	dir, usb := t.TempDir(), t.TempDir()
+	for _, name := range []string{"/moved", "/trashed"} {
+		check(t, os.WriteFile(dir+name, nil, 0600))
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	enter := sync.OnceFunc(func() { close(entered) })
+	disk := &testDisk{FS: &local.FS{Home: dir, DataDir: dir + "/data"}, flush: func() error {
+		enter()
+		<-release
+		return nil
+	}}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	move, err := m.Start("", api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: dir + "/moved"}}, Dest: &api.Location{FS: "usb", Path: usb}})
+	check(t, err)
+	<-entered
+	if _, err := m.Undoable(); files.CodeOf(err) != files.Busy {
+		t.Fatal(err)
+	}
+	if _, err := m.Undo(); files.CodeOf(err) != files.Busy {
+		t.Fatal(err)
+	}
+	trash, err := m.Start("", api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: dir + "/trashed"}}})
+	check(t, err)
+	wait(t, m, trash.ID, api.Done)
+	if kind := undoable(t, m); kind != "trash" {
+		t.Fatal(kind)
+	}
+	close(release)
+	wait(t, m, move.ID, api.Done)
+	for _, name := range []string{"/trashed", "/moved"} {
+		job, err := m.Undo()
+		check(t, err)
+		if done := wait(t, m, job.ID, api.Done); done.ErrorCount != 0 {
+			t.Fatal(done)
+		}
+		_, err = os.Stat(dir + name)
+		check(t, err)
 	}
 }
 
