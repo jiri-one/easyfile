@@ -246,3 +246,22 @@ func TestInterruptedDownload(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpackNeedsReachableSource(t *testing.T) {
+	pc, a, b := testServer(t), testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	from := connectPeer(t, pc, a, "phone", true)
+	to := connectPeer(t, pc, b, "nas", false)
+	spec := api.JobSpec{Kind: api.Unpack, Sources: []api.Location{{FS: from, Path: a.Dirs.Home + "/f.zip"}},
+		Dest: &api.Location{FS: to, Path: b.Dirs.Home}}
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job = waitJob(t, pc, job.ID, api.Failed)
+	if len(job.Errors) != 1 || job.Errors[0].Code != files.Offline ||
+		!strings.Contains(job.Errors[0].Message, "cannot reach each other") {
+		t.Fatal(job)
+	}
+}

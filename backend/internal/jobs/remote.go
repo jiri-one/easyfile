@@ -12,6 +12,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
 type mirror struct {
@@ -78,8 +79,7 @@ func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.Jo
 				req.Rights = api.ReadMove
 			}
 			if d.Push {
-				req.Rights = api.Write
-				req.Paths = []string{spec.Dest.Path}
+				req = operations.WriteTicket(spec)
 			} else {
 				for _, src := range spec.Sources {
 					req.Paths = append(req.Paths, src.Path)
@@ -163,7 +163,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 		if err := d.revoke(ctx, m); err != nil {
 			return job, err
 		}
-		if d.Push {
+		if d.Push || spec.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
 		}

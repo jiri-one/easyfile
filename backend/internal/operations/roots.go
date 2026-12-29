@@ -20,6 +20,23 @@ type sourceKey struct {
 	peer api.Peer
 }
 
+func WriteTicket(spec api.JobSpec) api.TicketRequest {
+	req := api.TicketRequest{Rights: api.Write, Paths: []string{spec.Dest.Path}}
+	switch {
+	case spec.Kind == api.Pack:
+		req.Paths[0] = path.Dir(spec.Dest.Path)
+		req.Names = []string{path.Base(spec.Dest.Path)}
+	case spec.Name != "":
+		req.Names = []string{spec.Name}
+	default:
+		used := names{}
+		for _, src := range spec.Sources {
+			req.Names = append(req.Names, used.reserve(path.Base(path.Clean(src.Path))))
+		}
+	}
+	return req
+}
+
 func (p *plan) roots(resolver Resolver) error {
 	used := names{}
 	for block := range slices.Chunk(p.spec.Sources, files.MaxStats) {

@@ -345,3 +345,20 @@ func TestNumbered(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteTicket(t *testing.T) {
+	spec := api.JobSpec{Kind: api.Move, Dest: &api.Location{Path: "/dest"},
+		Sources: []api.Location{{Path: "/a/f.txt"}, {Path: "/b/f.txt"}, {Path: "/a/sub/"}}}
+	check := func(folder string, names ...string) {
+		t.Helper()
+		req := WriteTicket(spec)
+		if req.Rights != api.Write || !slices.Equal(req.Paths, []string{folder}) || !slices.Equal(req.Names, names) {
+			t.Fatal(req)
+		}
+	}
+	check("/dest", "f.txt", "f (2).txt", "sub")
+	spec.Sources, spec.Name = spec.Sources[:1], "new.txt"
+	check("/dest", "new.txt")
+	spec.Kind, spec.Name, spec.Dest.Path = api.Pack, "", "/dest/output.zip"
+	check("/dest", "output.zip")
+}
