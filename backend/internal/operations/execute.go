@@ -171,6 +171,13 @@ func (p *plan) rename(task *item) (bool, error) {
 	if errors.Is(err, syscall.EXDEV) || files.CodeOf(err) == files.Unsupported {
 		return false, nil
 	}
+	// SFTP and FTP can hide EXDEV behind a general failure or a missing file.
+	if _, localDisk := task.place().(*local.FS); !localDisk && err != nil && (files.CodeOf(err) == files.Internal || files.CodeOf(err) == files.NotFound) {
+		if check := p.unchanged(task); check != nil {
+			return false, check
+		}
+		return false, nil
+	}
 	task.renamed = err == nil
 	return task.renamed, err
 }
@@ -344,7 +351,7 @@ func (p *plan) removeDirectories() {
 }
 
 func (p *plan) finishDir(task *item) error {
-	if p.dest == nil || task.existing != nil && !p.options.Resume {
+	if p.dest == nil || task.existing != nil && !p.options.Resume || task.entry.Mode == 0 && task.entry.Modified == 0 {
 		return nil
 	}
 	_, srcLocal := task.place().(*local.FS)

@@ -239,11 +239,20 @@ func copyXattrs(src, dst int) error {
 		if err != nil {
 			return err
 		}
-		if err := unix.Fsetxattr(dst, key, value[:n], 0); err != nil && !errors.Is(err, unix.ENOTSUP) {
+		if err := attributeError(unix.Fsetxattr(dst, key, value[:n], 0)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func attributeError(err error) error {
+	// A single attribute can exceed the destination's per-file allowance.
+	switch err {
+	case unix.ENOTSUP, unix.E2BIG, unix.ENOSPC, unix.ERANGE:
+		return nil
+	}
+	return err
 }
 
 func CopyDirMetadata(src, dst string, e files.Entry) error {

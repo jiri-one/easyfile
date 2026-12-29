@@ -15,3 +15,14 @@ func TestVolatileFileNumbers(t *testing.T) {
 		t.Fatal("ignored stable inode")
 	}
 }
+
+func TestAttributeSpaceIsOptional(t *testing.T) {
+	for _, err := range []error{unix.E2BIG, unix.ENOSPC, unix.ERANGE} {
+		if attributeError(err) != nil {
+			t.Fatal(err)
+		}
+	}
+	if attributeError(unix.EIO) == nil {
+		t.Fatal("ignored I/O error")
+	}
+}

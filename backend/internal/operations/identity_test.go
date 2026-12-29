@@ -1,11 +1,13 @@
 package operations
 
 import (
+	"context"
 	"os"
 	"syscall"
 	"testing"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
@@ -63,5 +65,54 @@ func TestRemovePipeWithoutOpeningIt(t *testing.T) {
 		if _, err := os.Lstat(src); !os.IsNotExist(err) {
 			t.Fatal(err, run.errors)
 		}
+	}
+}
+
+type refusedRename struct {
+	files.FS
+	code files.Code
+}
+
+func (d refusedRename) Rename(context.Context, string, string, bool) error {
+	return &files.Error{Code: d.code}
+}
+
+func TestMoveBetweenServerDisks(t *testing.T) {
+	for _, code := range []files.Code{files.NotFound, files.Internal} {
+		from, to := t.TempDir()+"/dir", t.TempDir()
+		must(t, os.Mkdir(from, 0700))
+		must(t, os.WriteFile(from+"/file", []byte("data"), 0600))
+		run := &testRun{other: refusedRename{&local.FS{}, code}}
+		spec := job(api.Move, to, from)
+		spec.Sources[0].FS = "other"
+		spec.Dest.FS = "other"
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		b, err := os.ReadFile(to + "/dir/file")
+		if err != nil || string(b) != "data" {
+			t.Fatal(err, run.errors)
+		}
+		if _, err := os.Stat(from); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCopyMountWithNoModeInListing(t *testing.T) {
+	src := t.TempDir()
+	must(t, os.Mkdir(src+"/mount", 0700))
+	table := t.TempDir() + "/mountinfo"
+	must(t, os.WriteFile(table, []byte("9 1 0:7 / "+src+"/mount rw - nfs nas:/data rw\n"), 0600))
+	disk := &local.FS{MountInfo: table}
+	run := &testRun{disk: disk, other: &local.FS{}}
+	spec := job(api.Copy, t.TempDir(), src)
+	spec.Dest.FS = "other"
+	spec.Name = "copy"
+	_, err := Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	info, err := os.Stat(spec.Dest.Path + "/copy/mount")
+	must(t, err)
+	if info.Mode().Perm() == 0 || info.ModTime().UnixNano() == 0 {
+		t.Fatal(info)
 	}
 }
