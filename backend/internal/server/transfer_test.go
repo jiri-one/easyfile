@@ -286,7 +286,8 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 	from := connectPeer(t, pc, a, "phone", true)
 	to := connectPeer(t, pc, b, "nas", true)
 	spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{FS: to, Path: b.Dirs.Home}}
-	for i := range 48 {
+	const selected = 256
+	for i := range selected {
 		dir := fmt.Sprintf("%s/%s%d", a.Dirs.Home, strings.Repeat("&", 175), i)
 		if err := os.Mkdir(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -304,7 +305,7 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 	job = waitJob(t, pc, job.ID, api.Done)
 	count := 0
 	clients.Range(func(_, _ any) bool { count++; return true })
-	if job.ErrorCount != 0 || job.Files.Done != 48 || count == 0 || count > 12 {
+	if job.ErrorCount != 0 || job.Files.Done != selected || count == 0 || count > selected/4 {
 		t.Fatalf("%d connections for %d files, errors %v", count, job.Files.Done, job.Errors)
 	}
 }
