@@ -14,6 +14,32 @@ export 'connect.dart' show connectTo;
 Future<Location?> showConnections(BuildContext context) =>
     showSheet<Location>(context, (_) => const _Connections());
 
+/// Connects when needed and finds the folder where the connection opens.
+Future<Location?> openConnection(
+  BuildContext context,
+  Connection connection, {
+  String? code,
+}) async {
+  final client = Services.of(context).backend.client;
+  if (connection.state != ConnectionState.online &&
+      !await connectMachine(context, connection, code: code)) {
+    return null;
+  }
+  var path = connection.path;
+  try {
+    if (path.isEmpty) {
+      final places = await client.places(connection.id);
+      path =
+          places.where((p) => p.kind == PlaceKind.home).firstOrNull?.path ??
+          '/';
+    }
+    return Location(path, fs: connection.id);
+  } catch (error) {
+    if (context.mounted) await showProblem(context, error);
+    return null;
+  }
+}
+
 class _Connections extends StatelessWidget {
   const _Connections();
 
@@ -22,26 +48,8 @@ class _Connections extends StatelessWidget {
     Connection connection, {
     String? code,
   }) async {
-    final client = Services.of(context).backend.client;
-    if (connection.state != ConnectionState.online &&
-        !await connectMachine(context, connection, code: code)) {
-      return;
-    }
-    if (!context.mounted) return;
-    try {
-      var path = connection.path;
-      if (path.isEmpty) {
-        final places = await client.places(connection.id);
-        path =
-            places.where((p) => p.kind == PlaceKind.home).firstOrNull?.path ??
-            '/';
-      }
-      if (context.mounted) {
-        Navigator.pop(context, Location(path, fs: connection.id));
-      }
-    } catch (error) {
-      if (context.mounted) await showProblem(context, error);
-    }
+    final folder = await openConnection(context, connection, code: code);
+    if (folder != null && context.mounted) Navigator.pop(context, folder);
   }
 
   Future<void> _remove(BuildContext context, Connection c) async {

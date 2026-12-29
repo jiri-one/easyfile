@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
+import '../connections/connections.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
 import '../services.dart';
@@ -95,14 +96,14 @@ Future<T?> choose<T>(
   );
 });
 
-Future<Location?> chooseStart(BuildContext context, List<Place> places) {
+Future<Location?> chooseStart(BuildContext context, List<Place> places) async {
   final t = AppLocalizations.of(context);
   final services = Services.of(context);
   final settings = services.settings;
   final local = {for (final p in places) Location(p.path): p.kind};
   final connections = {
     for (final peer in services.backend.connections)
-      Location(peer.path.isEmpty ? '/' : peer.path, fs: peer.id): peer.name,
+      Location(peer.path.isEmpty ? '/' : peer.path, fs: peer.id): peer,
   };
   final locations = {
     for (final place in local.entries)
@@ -112,14 +113,14 @@ Future<Location?> chooseStart(BuildContext context, List<Place> places) {
     ...settings.bookmarks,
     ...local.keys,
   };
-  return choose<Location>(
+  final chosen = await choose<Location>(
     context,
     t.panelChoose,
     locations.toList(),
     (item) => switch (local[item]) {
       PlaceKind.home => t.panelHome,
       PlaceKind.root => t.panelFileSystem,
-      _ => connections[item] ?? item.name,
+      _ => connections[item]?.name ?? item.name,
     },
     detail: services.backend.address,
     icon: (item) => switch (local[item]) {
@@ -134,6 +135,10 @@ Future<Location?> chooseStart(BuildContext context, List<Place> places) {
       null => Icons.bookmark_outline,
     },
   );
+  final connection = connections[chosen];
+  return connection == null || !context.mounted
+      ? chosen
+      : openConnection(context, connection);
 }
 
 Future<Location?> choosePlace(
