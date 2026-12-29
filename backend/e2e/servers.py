@@ -378,16 +378,21 @@ def test_long_pause_on_servers(c):
     shutil.copy(pc.home / 'film', disk.data / 'film')
     for name in ('ssh-down', 'ftp-down', 'ssh-up', 'ftp-up'):
         (disk.data / name).mkdir()
-    # A blocked write stops a whole server, so the downloads start first.
-    jobs = [pc.start_job('copy', [('box', disk.path / 'film')], disk.path / 'ssh-down'),
-            pc.start_job('copy', [(ftp, '/film')], disk.path / 'ftp-down'),
-            pc.start_job('copy', [pc.home / 'film'], ('box', disk.path / 'ssh-up')),
-            pc.start_job('copy', [pc.home / 'film'], (ftp, '/ftp-up'))]
-    disk.checkpoint()
-    for job in jobs:
+
+    def pause(job):
         wait_for(lambda: pc.get(f"/v1/jobs/{job['id']}")['bytes']['done'], 'the first bytes')
         pc.post(f"/v1/jobs/{job['id']}/pause")
         pc.wait(job, {'paused'})
+
+    jobs = [pc.start_job('copy', [('box', disk.path / 'film')], disk.path / 'ssh-down'),
+            pc.start_job('copy', [(ftp, '/film')], disk.path / 'ftp-down')]
+    for job in jobs:
+        pause(job)
+    # A blocked write stops a whole server, and nothing more could be downloaded from it.
+    for to in [('box', disk.path / 'ssh-up'), (ftp, '/ftp-up')]:
+        jobs.append(pc.start_job('copy', [pc.home / 'film'], to))
+        pause(jobs[-1])
+    disk.checkpoint()
     disk.release()
     time.sleep(33)
     for job in jobs:
