@@ -289,6 +289,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connAccess => 'Allow paired machines to access files';
 
   @override
+  String get connAccessShort => 'Remote access';
+
+  @override
   String get connAdd => 'Add connection';
 
   @override
@@ -494,6 +497,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobCancelled => 'Cancelled';
 
   @override
+  String get jobConflicts => 'Conflicts';
+
+  @override
   String get jobDest => 'Destination';
 
   @override
@@ -521,6 +527,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get jobFrom => 'From';
+
+  @override
+  String get jobInstructions => '1–4 for this file, Shift+1–4 for all';
 
   @override
   String get jobKeep => 'Keep both';
@@ -881,6 +890,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get viewerImageLarge => 'This image is too large to display safely.';
+
+  @override
+  String get viewerMode => 'Encoding and hexadecimal view';
 
   @override
   String get viewerNext => 'Next file';

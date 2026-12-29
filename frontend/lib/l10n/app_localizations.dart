@@ -653,6 +653,12 @@ abstract class AppLocalizations {
   /// **'Allow paired machines to access files'**
   String get connAccess;
 
+  /// No description provided for @connAccessShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access'**
+  String get connAccessShort;
+
   /// No description provided for @connAdd.
   ///
   /// In en, this message translates to:
@@ -1037,6 +1043,12 @@ abstract class AppLocalizations {
   /// **'Cancelled'**
   String get jobCancelled;
 
+  /// No description provided for @jobConflicts.
+  ///
+  /// In en, this message translates to:
+  /// **'Conflicts'**
+  String get jobConflicts;
+
   /// No description provided for @jobDest.
   ///
   /// In en, this message translates to:
@@ -1090,6 +1102,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'From'**
   String get jobFrom;
+
+  /// No description provided for @jobInstructions.
+  ///
+  /// In en, this message translates to:
+  /// **'1–4 for this file, Shift+1–4 for all'**
+  String get jobInstructions;
 
   /// No description provided for @jobKeep.
   ///
@@ -1755,6 +1773,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This image is too large to display safely.'**
   String get viewerImageLarge;
+
+  /// No description provided for @viewerMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Encoding and hexadecimal view'**
+  String get viewerMode;
 
   /// No description provided for @viewerNext.
   ///

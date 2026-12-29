@@ -289,6 +289,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connAccess => 'Povolit spárovaným počítačům přístup k souborům';
 
   @override
+  String get connAccessShort => 'Vzdálený přístup';
+
+  @override
   String get connAdd => 'Přidat připojení';
 
   @override
@@ -492,6 +495,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobCancelled => 'Zrušeno';
 
   @override
+  String get jobConflicts => 'Konflikty';
+
+  @override
   String get jobDest => 'Cíl';
 
   @override
@@ -519,6 +525,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get jobFrom => 'Odkud';
+
+  @override
+  String get jobInstructions => '1–4 pro tento soubor, Shift+1–4 pro všechny';
 
   @override
   String get jobKeep => 'Ponechat oba';
@@ -880,6 +889,9 @@ class AppLocalizationsCs extends AppLocalizations {
   @override
   String get viewerImageLarge =>
       'Tento obrázek je příliš velký pro bezpečné zobrazení.';
+
+  @override
+  String get viewerMode => 'Kódování a šestnáctkové zobrazení';
 
   @override
   String get viewerNext => 'Další soubor';
