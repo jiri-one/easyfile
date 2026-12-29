@@ -43,6 +43,14 @@ func (n *lateNode) Write(ctx context.Context, f fs.FileHandle, data []byte, off 
 	return f.(fs.FileWriter).Write(ctx, data, off)
 }
 
+func (n *lateNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	errno := n.LoopbackNode.Unlink(ctx, name)
+	if strings.Contains(name, "slow") {
+		time.Sleep(300 * time.Millisecond)
+	}
+	return errno
+}
+
 // Shares with squashed users show every file as owned by somebody else.
 func squash(a *fuse.Attr) { a.Uid++ }
 
@@ -151,6 +159,26 @@ func TestInterruptedPartBehindFUSE(t *testing.T) {
 			t.Errorf("%s: the next attempt goes on from %d, not %d", name, size, kept)
 		}
 	}
+}
+
+func TestFlushWhileAPartIsDroppedBehindFUSE(t *testing.T) {
+	below, above := mountLate(t)
+	half := io.MultiReader(bytes.NewReader(make([]byte, 1<<20)), iotest.ErrReader(syscall.ECONNRESET))
+	if err := new(FS).Put(t.Context(), above+"/slow", half, files.PutOptions{Size: 2 << 20, Part: "abc"}); !errors.Is(err, syscall.ECONNRESET) {
+		t.Fatal(err)
+	}
+	disk, err := new(FS).OpenDisk(t.Context(), above)
+	must(t, err)
+	defer disk.Close()
+	part, err := partName(below+"/slow", "abc")
+	must(t, err)
+	dropped := make(chan error, 1)
+	go func() { dropped <- new(FS).DropPartial(context.Background(), above+"/slow", "abc") }()
+	for ; err == nil && len(dropped) == 0; _, err = os.Stat(part) {
+	}
+	err = disk.Flush(t.Context())
+	must(t, <-dropped)
+	must(t, err)
 }
 
 func TestFlushWaitsForPartsBehindFUSE(t *testing.T) {

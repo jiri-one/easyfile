@@ -44,6 +44,10 @@ func lockPart(out *os.File) (*activePart, error) {
 
 func (p *activePart) unlock() {
 	activeParts.CompareAndDelete(p.key, p)
+	p.forget()
+}
+
+func (p *activePart) forget() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.file = nil

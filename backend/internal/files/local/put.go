@@ -199,6 +199,8 @@ func dropPartial(path, part string) error {
 	if err := sameOutput(partFile, p); err != nil {
 		return files.Wrap(path, err)
 	}
+	// Behind FUSE a flush would fail on the deleted file.
+	active.forget()
 	return files.Wrap(path, unix.Unlink(p))
 }
 
