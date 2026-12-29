@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/viewer/viewer.dart';
+import 'package:easyfile/settings/settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,24 @@ class _Client extends FakeClient {
 }
 
 void main() {
+  testWidgets(
+    'End notices an empty file growing and the configured view key closes it',
+    (tester) async {
+      final client = _Client()..data = Uint8List(0);
+      final settings = Settings()..keyBindings['view'] = ['F11'];
+      final context = await mount(tester, Live(client), settings: settings);
+      viewFile(context, [ref('/test', size: 0)], 0);
+      await tester.pumpAndSettle();
+      expect(find.text('Empty file'), findsOneWidget);
+      client.data = utf8.encode('new data');
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(find.text('new data'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+      await tester.pumpAndSettle();
+      expect(find.text('test'), findsNothing);
+    },
+  );
   testWidgets('opens and marks the matching line at a byte offset', (
     tester,
   ) async {

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/models.dart';
+import '../commands/bindings.dart';
+import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
 import '../operations/programs.dart';
@@ -37,6 +39,8 @@ class _ViewerState extends State<_Viewer> {
   Object? _error;
   bool _wrap = true;
   bool _actual = false;
+  late final _settings = Services.of(context).settings;
+  late final _bindings = shortcuts(_settings);
   final _query = TextEditingController();
   final _searchFocus = FocusNode();
   final _viewerFocus = FocusNode();
@@ -142,6 +146,7 @@ class _ViewerState extends State<_Viewer> {
   }
 
   void _move(bool down, {bool line = false}) {
+    if (_lines.isEmpty) return;
     if (down && _end < _reader.size) {
       _page(line ? _lines.first.end : _end);
     } else if (!down && _offset > 0) {
@@ -208,10 +213,6 @@ class _ViewerState extends State<_Viewer> {
     final t = AppLocalizations.of(context);
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.f4): _edit,
-        const SingleActivator(LogicalKeyboardKey.f3): _search
-            ? _find
-            : () => Navigator.pop(context),
         if (_search)
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               _showSearch(false),
@@ -223,8 +224,6 @@ class _ViewerState extends State<_Viewer> {
           const SingleActivator(LogicalKeyboardKey.enter): () =>
               setState(() => _actual = !_actual),
         } else ...{
-          const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
-              _showSearch(true),
           const SingleActivator(LogicalKeyboardKey.pageUp): () => _move(false),
           const SingleActivator(LogicalKeyboardKey.pageDown): () => _move(true),
           if (!_searchFocus.hasFocus) ...{
@@ -245,6 +244,24 @@ class _ViewerState extends State<_Viewer> {
       },
       child: Focus(
         focusNode: _viewerFocus,
+        onKeyEvent: (_, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          switch (matchCommand(event, _bindings)) {
+            case Command.edit:
+              _edit();
+            case Command.view:
+              if (_search) {
+                _find();
+              } else {
+                Navigator.pop(context);
+              }
+            case Command.search:
+              _showSearch(true);
+            default:
+              return KeyEventResult.ignored;
+          }
+          return KeyEventResult.handled;
+        },
         autofocus: true,
         child: FilePage(
           title: _reader.file.name,
@@ -252,12 +269,15 @@ class _ViewerState extends State<_Viewer> {
             if (!_image)
               ToolButton(
                 Icons.search,
-                withKeys(t.viewerFind, 'Ctrl+F'),
+                withKeys(
+                  t.viewerFind,
+                  Command.search.bindings(_settings).join(', '),
+                ),
                 () => _showSearch(!_search),
               ),
             ToolButton(
               Icons.edit_outlined,
-              withKeys(t.viewerEdit, 'F4'),
+              Command.edit.tooltip(context, _settings),
               _edit,
             ),
           ],
@@ -295,7 +315,10 @@ class _ViewerState extends State<_Viewer> {
             ),
             ToolButton(
               Icons.arrow_downward,
-              withKeys(t.viewerNextMatch, 'F3'),
+              withKeys(
+                t.viewerNextMatch,
+                Command.view.bindings(_settings).join(', '),
+              ),
               _find,
             ),
             ToolButton(
@@ -327,9 +350,15 @@ class _ViewerState extends State<_Viewer> {
                     withKeys(t.viewerPrevious, '←'),
                     _index > 0 ? () => _open(_index - 1) : null,
                   ),
-                  FileButton(
-                    _actual ? t.viewerFit : '1:1',
-                    () => setState(() => _actual = !_actual),
+                  Tooltip(
+                    message: withKeys(
+                      _actual ? t.viewerFit : t.viewerActual,
+                      'Enter',
+                    ),
+                    child: FileButton(
+                      _actual ? t.viewerFit : '1:1',
+                      () => setState(() => _actual = !_actual),
+                    ),
                   ),
                   ToolButton(
                     Icons.arrow_forward,
@@ -357,16 +386,19 @@ class _ViewerState extends State<_Viewer> {
                       t.viewerWrap,
                       () => setState(() => _wrap = !_wrap),
                     ),
-                  FileButton(
-                    switch (_mode) {
-                      ViewMode.utf8 => 'UTF-8',
-                      ViewMode.windows1250 => 'Windows-1250',
-                      _ => t.viewerHex,
-                    },
-                    () => setState(() {
-                      _mode = ViewMode.values[(_mode!.index + 1) % 3];
-                      _width = 0;
-                    }),
+                  Tooltip(
+                    message: t.viewerMode,
+                    child: FileButton(
+                      switch (_mode) {
+                        ViewMode.utf8 => 'UTF-8',
+                        ViewMode.windows1250 => 'Windows-1250',
+                        _ => t.viewerHex,
+                      },
+                      () => setState(() {
+                        _mode = ViewMode.values[(_mode!.index + 1) % 3];
+                        _width = 0;
+                      }),
+                    ),
                   ),
                 ],
         ),
@@ -391,7 +423,7 @@ class _ViewerState extends State<_Viewer> {
     if (_image) {
       return PictureView(_reader, key: ObjectKey(_reader), actual: _actual);
     }
-    if (_reader.size == 0) return Center(child: Text(t.viewerEmpty));
+
     const style = TextStyle(
       fontFamily: 'monospace',
       fontSize: 14,
@@ -423,9 +455,10 @@ class _ViewerState extends State<_Viewer> {
             _rows = rows;
             _width = width;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _page(_offset);
+              if (mounted && !_searching) _page(_offset);
             });
           }
+          if (_reader.size == 0) return Center(child: Text(t.viewerEmpty));
           return Listener(
             onPointerSignal: (event) {
               if (event is PointerScrollEvent) {
