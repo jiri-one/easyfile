@@ -39,7 +39,7 @@ type record struct {
 	Answer   api.Answer
 	Names    map[string]string              `json:",omitempty"`
 	Approved map[string]operations.Approval `json:",omitempty"`
-	Original map[string]api.Resolution      `json:",omitempty"`
+	Planned  bool                           `json:",omitempty"`
 	Failed   []operations.Failure
 	Overflow failureLog `json:",omitzero"`
 	RetryLog failureLog `json:",omitzero"`
@@ -126,11 +126,11 @@ func (m *Manager) start(rec record) (api.Job, error) {
 		return api.Job{}, err
 	}
 	m.jobs[job.ID] = t
-	t.launch(false)
+	t.launch()
 	return job, nil
 }
 
-func (t *task) launch(resume bool) {
+func (t *task) launch() {
 	t.ctx, t.cancel = context.WithCancel(t.manager.ctx)
 	t.wake = make(chan struct{})
 	t.lastEvent = time.Now()
@@ -140,10 +140,10 @@ func (t *task) launch(resume bool) {
 		go t.follow(t.ctx, *t.Remote, t.Job.ID, t.Spec)
 		return
 	}
-	go t.run(resume, t.record)
+	go t.run(t.record)
 }
 
-func (t *task) run(resume bool, input record) {
+func (t *task) run(input record) {
 	m := t.manager
 	var undo operations.Undo
 	var err error
@@ -153,7 +153,7 @@ func (t *task) run(resume bool, input record) {
 		var retry operations.RetrySet
 		retry, err = m.retrySet(input)
 		options := operations.Options{
-			JobID: input.Job.ID, Resume: resume, Retry: retry, Original: input.Original,
+			JobID: input.Job.ID, Resume: input.Planned, Retry: retry,
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
 		if err == nil {
@@ -174,6 +174,7 @@ func (t *task) run(resume bool, input record) {
 		t.addError(api.Location{}, err)
 	default:
 		t.Job.State = api.Done
+		t.Approved = nil
 		if t.Owner == "" && len(undo.Steps) > 0 {
 			m.remember(undo)
 		}
@@ -184,8 +185,6 @@ func (t *task) run(resume bool, input record) {
 	t.Job.Current = ""
 	t.Job.Conflicts = []api.Conflict{}
 	t.Job.ConflictCount = 0
-	t.Approved = nil
-	t.Original = nil
 	if err := t.save(); err != nil {
 		t.addError(api.Location{}, err)
 	}
@@ -285,8 +284,10 @@ func (t *task) persist(next record) error {
 	return nil
 }
 
+// A job that stopped goes on as after a restart. One that is done repeats only what failed.
 func (t *task) retry(next record) error {
-	if next.Job.ErrorCount == 0 || next.Undo != nil || next.Overflow.Incomplete {
+	done := next.Job.State == api.Done
+	if next.Undo != nil || done && (next.Job.ErrorCount == 0 || next.Overflow.Incomplete) {
 		return invalid
 	}
 	next.Restarts = 0
@@ -297,21 +298,22 @@ func (t *task) retry(next record) error {
 	next.Job.State = api.Scanning
 	next.Job.Errors = []api.Error{}
 	next.Job.ErrorCount = 0
-	previous := next.RetryLog
-	if len(next.Failed) != 0 || next.Overflow.Pages != 0 {
-		next.Retry, next.Failed = next.Failed, nil
-		next.RetryLog, next.Overflow = next.Overflow, failureLog{}
+	obsolete := next.Overflow
+	if done && (len(next.Failed) != 0 || next.Overflow.Pages != 0) {
+		obsolete = next.RetryLog
+		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}
-	next.Original = nil
-	next.Approved = nil
-	next.Answer = api.Answer{}
+	next.Failed, next.Overflow = nil, failureLog{}
+	if done || !next.Planned {
+		next.Planned = false
+		next.Approved = nil
+		next.Answer = api.Answer{}
+	}
 	if err := t.persist(next); err != nil {
 		return err
 	}
-	if previous != next.RetryLog {
-		t.manager.discardFailures(next.Job.ID, previous)
-	}
-	t.launch(false)
+	t.manager.discardFailures(next.Job.ID, obsolete)
+	t.launch()
 	return nil
 }
 
@@ -354,6 +356,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			}
 		}
 		next.Answer = answer
+		next.Planned = true
 		next.Job.ConflictCount = 0
 		next.Job.State = api.Running
 		next.Job.Conflicts = []api.Conflict{}

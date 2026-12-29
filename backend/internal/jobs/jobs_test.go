@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,7 +104,7 @@ func TestInterruptedDeleteNeverReplays(t *testing.T) {
 	check(t, os.WriteFile(source, nil, 0600))
 	for _, kind := range []api.JobKind{api.Delete, api.Trash} {
 		rec := record{
-			Job:  api.Job{ID: string(kind), Kind: kind, State: api.Running},
+			Job: api.Job{ID: string(kind), Kind: kind, State: api.Running}, Planned: true,
 			Spec: api.JobSpec{Kind: kind, Sources: []api.Location{{Path: source}}},
 		}
 		check(t, config.Save(filepath.Join(dir, "jobs", string(kind)+".json"), rec))
@@ -156,7 +157,7 @@ func TestRestartMidDirectory(t *testing.T) {
 			}
 			check(t, os.WriteFile(dst+"/tree/first", []byte("first"), 0600))
 			rec := record{
-				Job: api.Job{ID: "interrupted", Kind: kind, State: api.Running},
+				Job: api.Job{ID: "interrupted", Kind: kind, State: api.Running}, Planned: true,
 				Spec: api.JobSpec{
 					Kind: kind, Sources: []api.Location{{Path: src}}, Dest: &api.Location{Path: dst},
 				},
@@ -424,7 +425,7 @@ func TestRestartDoesNotExtendOverwriteAnswer(t *testing.T) {
 		check(t, os.WriteFile(dir+"/draft", []byte("original"), 0600))
 		check(t, os.WriteFile(out+"/draft", []byte("late"), 0600))
 		rec := record{
-			Job: api.Job{ID: "recovered", Kind: api.Move, State: api.Running},
+			Job: api.Job{ID: "recovered", Kind: api.Move, State: api.Running}, Planned: true,
 			Spec: api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: dir + "/draft"}},
 				Dest: &api.Location{Path: out}, Conflicts: policy},
 			Answer: api.Answer{Conflicts: api.Overwrite},
@@ -509,41 +510,177 @@ func TestRemovedDeviceLosesJobsBeforeAndAfterRestart(t *testing.T) {
 	}
 }
 
-func TestConsecutiveInterruptedRestarts(t *testing.T) {
-	dir, out := t.TempDir(), t.TempDir()
-	check(t, os.WriteFile(dir+"/in", nil, 0600))
-	rec := record{
-		Job: api.Job{ID: "paused", Kind: api.Copy, State: api.Paused},
-		Spec: api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/in"}},
-			Dest: &api.Location{Path: out}},
+// hanging never finishes writing or removing b.
+type hanging struct {
+	*local.FS
+	reached chan struct{}
+}
+
+func (h hanging) Resolve(context.Context, api.Location) (files.FS, error) { return h, nil }
+
+func (h hanging) Put(ctx context.Context, name string, in io.Reader, o files.PutOptions) error {
+	if filepath.Base(name) != "b" {
+		return h.FS.Put(ctx, name, in, o)
 	}
-	check(t, config.Save(filepath.Join(dir, "jobs", "paused.json"), rec))
-	for i := range 6 {
-		m, err := New(dir, resolver{&local.FS{Home: dir}}, nil)
+	return h.hang(ctx)
+}
+
+func (h hanging) Remove(ctx context.Context, name string) error {
+	if filepath.Base(name) != "b" {
+		return h.FS.Remove(ctx, name)
+	}
+	return h.hang(ctx)
+}
+
+func (h hanging) hang(ctx context.Context) error {
+	h.reached <- struct{}{}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestInterruptionsWithoutProgress(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	disk := hanging{&local.FS{Home: dir}, make(chan struct{})}
+	spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{Path: out}}
+	for _, name := range []string{"/a", "/b"} {
+		check(t, os.WriteFile(dir+name, []byte(name), 0600))
+		spec.Sources = append(spec.Sources, api.Location{Path: dir + name})
+	}
+	var id string
+	for _, life := range []string{"first", "orderly end", "crash", "progress", "crash", "crash", "failed"} {
+		if life == "progress" {
+			check(t, os.Remove(out+"/a"))
+		}
+		m, err := New(dir, disk, nil)
 		check(t, err)
 		t.Cleanup(m.cancel)
+		if life == "first" {
+			job, err := m.Start("", spec)
+			check(t, err)
+			id = job.ID
+		}
 		m.Restart()
-		got, err := m.Get("", "paused")
-		check(t, err)
-		if i == 5 {
-			if got.State != api.Failed || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Message, "three interruptions") {
-				t.Fatal(got)
+		if life == "failed" {
+			job, err := m.Get("", id)
+			check(t, err)
+			if job.State != api.Failed || len(job.Errors) != 1 || !strings.Contains(job.Errors[0].Message, "three interruptions") {
+				t.Fatal(job)
 			}
-			check(t, m.Action("", "paused", "retry", api.Answer{}))
-			wait(t, m, "paused", api.Done)
+			m.resolver = resolver{disk.FS}
+			check(t, m.Action("", id, "retry", api.Answer{}))
+			wait(t, m, id, api.Done)
 			break
 		}
-		if got.State != api.Paused {
-			t.Fatal(got.State)
+		select {
+		case <-disk.reached:
+		case <-time.After(5 * time.Second):
+			t.Fatal(life, m.List(""))
 		}
-		if i < 3 {
+		for until := time.Now().Add(5 * time.Second); life == "first" || life == "progress"; time.Sleep(time.Millisecond) {
+			m.mu.Lock()
+			restarts := m.jobs[id].Restarts
+			m.mu.Unlock()
+			if _, err := os.Stat(out + "/a"); err == nil && restarts == 0 {
+				break
+			} else if time.Now().After(until) {
+				t.Fatal(life, restarts, err)
+			}
+		}
+		if life == "orderly end" {
 			m.Close()
 		} else {
 			m.cancel()
 		}
 	}
-	_, err := os.Stat(out + "/in")
-	check(t, err)
+}
+
+// crowded has no room for c.
+type crowded struct{ *local.FS }
+
+func (d crowded) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+
+func (d crowded) Put(ctx context.Context, name string, in io.Reader, o files.PutOptions) error {
+	switch filepath.Base(name) {
+	case "a":
+		return &files.Error{Code: files.Denied, Path: name}
+	case "c":
+		return &files.Error{Code: files.NoSpace, Path: name}
+	}
+	return d.FS.Put(ctx, name, in, o)
+}
+
+func TestStoppedJobGoesOnAsAWhole(t *testing.T) {
+	for _, c := range []struct {
+		kind api.JobKind
+		end  api.JobState
+	}{{api.Copy, api.Failed}, {api.Copy, api.Cancelled}, {api.Delete, api.Cancelled}} {
+		dir := t.TempDir()
+		check(t, os.Mkdir(dir+"/out", 0700))
+		disk := &local.FS{Home: dir}
+		stuck := hanging{disk, make(chan struct{})}
+		m := manager(t, dir)
+		m.resolver = crowded{disk}
+		if c.end == api.Cancelled {
+			m.resolver = stuck
+		}
+		spec := api.JobSpec{Kind: c.kind}
+		if c.kind == api.Copy {
+			spec.Dest = &api.Location{Path: dir + "/out"}
+		}
+		for i := range 20 {
+			name := dir + "/" + string(rune('a'+i))
+			check(t, os.WriteFile(name, []byte(name), 0600))
+			spec.Sources = append(spec.Sources, api.Location{Path: name})
+		}
+		job, err := m.Start("", spec)
+		check(t, err)
+		if c.end == api.Cancelled {
+			<-stuck.reached
+			check(t, m.Action("", job.ID, "cancel", api.Answer{}))
+		}
+		wait(t, m, job.ID, c.end)
+		m.mu.Lock()
+		m.resolver = resolver{disk}
+		m.mu.Unlock()
+		check(t, m.Action("", job.ID, "retry", api.Answer{}))
+		if job = wait(t, m, job.ID, api.Done); job.ErrorCount != 0 {
+			t.Error(c, job.Errors)
+		}
+		there := dir + "/out"
+		want := len(spec.Sources)
+		if c.kind == api.Delete {
+			there, want = dir, 2 // the folders jobs and out
+		}
+		if found, err := os.ReadDir(there); err != nil || len(found) != want {
+			t.Error(c, len(found), err)
+		}
+	}
+}
+
+func TestPauseBeforeTheQuestion(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	for _, folder := range []string{dir, out} {
+		check(t, os.WriteFile(folder+"/a", []byte(folder), 0600))
+	}
+	rec := record{Job: api.Job{ID: "job", State: api.Paused}, Spec: api.JobSpec{
+		Kind: api.Copy, Sources: []api.Location{{Path: dir + "/a"}}, Dest: &api.Location{Path: out}}}
+	check(t, config.Save(dir+"/jobs/job.json", rec))
+	m := manager(t, dir)
+	m.Restart()
+	check(t, m.Action("", "job", "resume", api.Answer{}))
+	wait(t, m, "job", api.Asking)
+}
+
+func TestPausedJobIsNotToBlame(t *testing.T) {
+	dir := t.TempDir()
+	rec := record{Restarts: 2, Job: api.Job{ID: "job", State: api.Paused}, Spec: api.JobSpec{
+		Kind: api.Copy, Sources: []api.Location{{Path: dir + "/a"}}, Dest: &api.Location{Path: dir}}}
+	check(t, config.Save(dir+"/jobs/job.json", rec))
+	m := manager(t, dir)
+	m.Restart()
+	if job, err := m.Get("", "job"); err != nil || job.State != api.Paused {
+		t.Fatal(job, err)
+	}
 }
 
 func TestAnswerAfterStateDirectoryRecovers(t *testing.T) {

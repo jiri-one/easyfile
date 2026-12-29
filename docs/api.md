@@ -114,7 +114,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without progress. An orderly shutdown clears that count. Local trash, delete and undo jobs fail on interruption.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -182,7 +182,7 @@ A **job** has this form.
 | `GET /v1/jobs`, `GET /v1/jobs/{id}` | |
 | `POST /v1/jobs/{id}/pause`, `…/resume`, `…/cancel` | |
 | `POST /v1/jobs/{id}/answer` | `{"conflicts": "skip", "files": {"a/b.txt": "overwrite"}}`. `files` decides single paths, `conflicts` the rest. |
-| `POST /v1/jobs/{id}/retry` | Tries only failed files or archive members again. A failed directory removal retries the empty directory alone. An unreadable directory is scanned again. |
+| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` job goes on where it stopped, with the answers it already has. A job that is `done` tries only its failed files or archive members again; a failed directory removal retries the empty directory alone and an unreadable directory is scanned again. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
 A job waiting for its machine before dispatch can be cancelled immediately. If the machine may have started it but the reply was lost, cancellation first revokes the transfer ticket. When there is no ticket to revoke, cancellation reports `offline` until the machine confirms the job.

@@ -40,7 +40,6 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 		return api.Answer{}, err
 	}
 	next := t.record
-	next.Restarts = 0
 	next.Job.Files = api.Progress{Total: count}
 	next.Job.Bytes = api.Progress{Total: bytes}
 	if next.Answer.Conflicts == "" {
@@ -60,6 +59,7 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 		next.Job.State = api.Asking
 	} else {
 		next.Job.State = api.Running
+		next.Planned = true
 	}
 	if err := t.persist(next); err != nil {
 		return api.Answer{}, err
@@ -108,6 +108,12 @@ func (t *task) Advance(name string, count, bytes int64) {
 	t.lastEvent = time.Now()
 	t.lastBytes = t.Job.Bytes.Done
 	t.emit()
+}
+
+func (t *task) Stored() {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	t.clearRestarts()
 }
 
 func problem(loc api.Location, err error) api.Error {

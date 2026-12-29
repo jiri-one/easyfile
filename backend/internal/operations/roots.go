@@ -86,18 +86,19 @@ func (p *plan) roots(resolver Resolver) error {
 
 func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 	selected := roots[:0]
+	takes := p.spec.Kind == api.Delete || p.spec.Kind == api.Move || p.spec.Kind == api.Trash
 	var targets []string
 	for i, t := range roots {
 		info, err := input[i].Details, input[i].Err
 		src := t.source()
-		if info.Mounted != "" && (p.spec.Kind == api.Delete || p.spec.Kind == api.Move || p.spec.Kind == api.Trash) {
+		if info.Mounted != "" && takes {
 			err = &files.Error{Code: files.Mounted, Path: info.Mounted}
 		}
 		if err != nil {
 			if files.CodeOf(err) == files.Offline {
 				return err
 			}
-			if p.options.Resume && p.spec.Kind == api.Move && files.CodeOf(err) == files.NotFound {
+			if p.options.Resume && takes && files.CodeOf(err) == files.NotFound {
 				continue
 			}
 			p.control.Problem(Failure{Location: src, Tree: true}, err)

@@ -238,6 +238,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 	} else {
 		task.complete = true
 		x.control.Advance(task.target(), 1, 0)
+		x.control.Stored()
 	}
 	return nil
 }

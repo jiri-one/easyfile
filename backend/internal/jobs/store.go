@@ -101,6 +101,9 @@ func (t *task) restart() error {
 	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) {
 		return errors.New("interrupted by restart")
 	}
+	if t.Remote == nil && t.Job.State == api.Paused {
+		return nil
+	}
 	t.Restarts++
 	if t.Restarts >= 3 {
 		return errors.New("job stopped after three interruptions without progress")
@@ -125,11 +128,10 @@ func (m *Manager) Restart() {
 			continue
 		}
 		if t.Remote != nil {
-			t.launch(true)
+			t.launch()
 			continue
 		}
-		resume := t.Job.State == api.Running || t.Job.State == api.Waiting || t.Job.State == api.Paused
-		if !resume {
+		if !t.Planned {
 			t.Approved = nil
 		}
 		if t.Job.State == api.Paused {
@@ -144,7 +146,7 @@ func (m *Manager) Restart() {
 		m.discardFailures(t.Job.ID, t.Overflow)
 		t.Overflow = failureLog{}
 		t.Failed = nil
-		t.launch(resume)
+		t.launch()
 	}
 }
 

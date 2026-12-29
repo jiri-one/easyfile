@@ -42,7 +42,9 @@ func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue 
 				}
 				err := retry(p.control, func() error { return do(task) })
 				task.complete = err == nil
-				if err != nil {
+				if err == nil {
+					p.control.Stored()
+				} else {
 					if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 						cancel(err)
 						return

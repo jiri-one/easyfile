@@ -300,7 +300,7 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 			return notFound
 		}
 		if err != nil {
-			t.launch(true)
+			t.launch()
 			return err
 		}
 	}
@@ -310,7 +310,7 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 	next.Job.State = api.Cancelled
 	next.Job.Finished = time.Now().UnixNano()
 	if err := t.persist(next); err != nil {
-		t.launch(true)
+		t.launch()
 		return err
 	}
 	t.waiting = nil
@@ -378,7 +378,7 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		if err := t.persist(next); err != nil {
 			return err
 		}
-		t.launch(false)
+		t.launch()
 	} else {
 		close(t.wake)
 		t.wake = make(chan struct{})
@@ -393,7 +393,7 @@ func (m *Manager) RetryWithTicket(owner, id string, spec api.JobSpec) error {
 	if t == nil {
 		return notFound
 	}
-	if t.Job.Finished == 0 || t.Job.ErrorCount == 0 || owner == "" {
+	if t.Job.Finished == 0 || owner == "" {
 		return invalid
 	}
 	if t.Spec.Peer == nil || spec.Peer == nil || t.Spec.Peer.Key != spec.Peer.Key {

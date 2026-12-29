@@ -44,9 +44,8 @@ func (p *plan) restoreName(task *item) error {
 }
 
 func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
-	if p.options.Resume && (len(p.options.Approved) > 0 || len(p.options.Original) > 0) {
-		rel := task.relative()
-		if p.previous(rel) == api.Skip {
+	if p.options.Resume && len(p.options.Approved) > 0 {
+		if p.previous(task.relative()) == api.Skip {
 			task.skip = true
 			return nil
 		}
@@ -94,7 +93,7 @@ func (p *plan) previous(rel string) api.Resolution {
 	if approved, known := p.options.Approved[rel]; known {
 		return approved.choice(p.options.Answer, rel)
 	}
-	return p.options.Original[rel]
+	return ""
 }
 
 func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool, error) {

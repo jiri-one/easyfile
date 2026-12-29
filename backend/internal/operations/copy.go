@@ -112,6 +112,9 @@ func (p *plan) copyFile(task *item) error {
 		}
 		p.control.Advance(task.entry.Name, 0, n)
 		sent += n
+		if options.Part != "" {
+			p.control.Stored()
+		}
 		return nil
 	}
 	var err error

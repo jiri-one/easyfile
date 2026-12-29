@@ -22,13 +22,14 @@ type Control interface {
 	RememberNames(map[string]string) error
 	Grow(count, bytes int64)
 	Advance(name string, count, bytes int64)
+	// Stored says that a restart will find more than before.
+	Stored()
 	Problem(Failure, error)
 	Wait(error, time.Duration) error
 }
 
 type Options struct {
 	JobID    string
-	Original map[string]api.Resolution
 	Answer   api.Answer
 	Approved map[string]Approval
 	Names    map[string]string
