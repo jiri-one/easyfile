@@ -286,7 +286,7 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	if err := setAttributes(out, options.Attributes); err != nil {
 		return files.Wrap(path, err)
 	}
-	if err := active.sync(options.Sync || onFUSE(out)); err != nil {
+	if err := active.sync(options.Sync || onStackedDisk(out)); err != nil {
 		return files.Wrap(path, err)
 	}
 	target := Decode(path)

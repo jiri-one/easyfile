@@ -17,12 +17,12 @@ type disk struct {
 	failure error
 }
 
-// FUSE hides errors of the disk below it from syncfs. While such a disk is open,
+// FUSE and eCryptfs hide errors of the disk below them from syncfs. While such a disk is open,
 // writeFile asks for them file by file.
-var fuseDisks sync.Map
+var stackedDisks sync.Map
 
-func onFUSE(out *os.File) (found bool) {
-	fuseDisks.Range(func(_, device any) bool {
+func onStackedDisk(out *os.File) (found bool) {
+	stackedDisks.Range(func(_, device any) bool {
 		dev, err := deviceOf(out)
 		found = err == nil && dev == device
 		return !found
@@ -30,9 +30,13 @@ func onFUSE(out *os.File) (found bool) {
 	return found
 }
 
+func stacked(magic uint32) bool {
+	return magic == unix.FUSE_SUPER_MAGIC || magic == unix.ECRYPTFS_SUPER_MAGIC
+}
+
 // The kernel knows the disk below only when it is mounted as a block device.
 func hidesDisk(device uint64, magic uint32) bool {
-	return magic == unix.FUSE_SUPER_MAGIC && unix.Major(device) == 0
+	return stacked(magic) && unix.Major(device) == 0
 }
 
 func (f *FS) OpenDisk(ctx context.Context, name string) (files.Disk, error) {
@@ -62,7 +66,7 @@ func PinDisk(name string, open func(string) (*os.File, error)) (files.Disk, erro
 		return nil, files.Wrap(name, err)
 	}
 	if hidesDisk(device, uint32(fs.Type)) {
-		fuseDisks.Store(d, device)
+		stackedDisks.Store(d, device)
 	}
 	return d, nil
 }
@@ -70,7 +74,7 @@ func PinDisk(name string, open func(string) (*os.File, error)) (files.Disk, erro
 func (d *disk) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	fuseDisks.Delete(d)
+	stackedDisks.Delete(d)
 	return d.dir.Close()
 }
 
@@ -104,11 +108,11 @@ func (d *disk) flush() error {
 	if deleted {
 		err = nil
 	}
-	if uint32(fs.Type) == unix.FUSE_SUPER_MAGIC {
-		// Android shared storage can buffer writes on a separate backing disk.
+	if stacked(uint32(fs.Type)) {
+		// Writes can wait in the cache of the disk below, as in the shared storage of Android.
 		unix.Sync()
 	}
-	if _, hidden := fuseDisks.Load(d); err == nil && (hidden || deleted) {
+	if _, hidden := stackedDisks.Load(d); err == nil && (hidden || deleted) {
 		err = syncParts(before.Dev)
 	}
 	dir, openErr := d.open(d.name)
