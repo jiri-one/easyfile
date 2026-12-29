@@ -102,6 +102,12 @@ class FileReader {
     return detectMode(bytes, complete: bytes.length == size);
   }
 
+  Future<int> lineStart(int offset) async {
+    final start = max(0, offset - 4096);
+    final bytes = await _read(start, offset);
+    return start + bytes.lastIndexOf(10) + 1;
+  }
+
   Future<List<Line>> page(
     int offset,
     ViewMode mode,

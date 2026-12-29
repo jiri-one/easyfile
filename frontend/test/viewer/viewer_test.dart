@@ -31,6 +31,23 @@ class _Client extends FakeClient {
 }
 
 void main() {
+  testWidgets('opens and marks the matching line at a byte offset', (
+    tester,
+  ) async {
+    final client = _Client();
+    final context = await mount(tester, Live(client));
+    viewFile(
+      context,
+      [ref('/test', size: client.data.length)],
+      0,
+      offset: client.data.length - 10,
+    );
+    await tester.pumpAndSettle();
+    final text = tester.widget<Text>(find.textContaining('two matches'));
+    final span = text.textSpan! as TextSpan;
+    expect(span.children!.first.style!.backgroundColor, Colors.black);
+    expect(find.textContaining('header'), findsNothing);
+  });
   testWidgets('pages, refreshes the end and survives removal', (tester) async {
     final client = _Client();
     final context = await mount(tester, Live(client));

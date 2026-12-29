@@ -13,11 +13,16 @@ import '../ui/ui.dart';
 import 'picture.dart';
 import 'reader.dart';
 
-Future<void> viewFile(BuildContext context, List<FileRef> files, int index) =>
-    showSheet<void>(context, (_) => _Viewer(files, index));
+Future<void> viewFile(
+  BuildContext context,
+  List<FileRef> files,
+  int index, {
+  int? offset,
+}) => showSheet<void>(context, (_) => _Viewer(files, index, offset));
 
 class _Viewer extends StatefulWidget {
-  const _Viewer(this.files, this.index);
+  const _Viewer(this.files, this.index, this.offset);
+  final int? offset;
   final List<FileRef> files;
   final int index;
 
@@ -78,7 +83,9 @@ class _ViewerState extends State<_Viewer> {
       _mode = null;
       _error = null;
       _lines = const [];
-      _match = null;
+      _match = index == widget.index && _reader.size > 0
+          ? widget.offset?.clamp(0, _reader.size - 1)
+          : null;
       _width = 0;
       _search = _searching = _missing = _actual = false;
     });
@@ -104,6 +111,14 @@ class _ViewerState extends State<_Viewer> {
         await _reader.refresh();
         if (request != _request) return;
         position = _reader.size;
+      }
+      if (_lines.isEmpty && _match != null && !refresh) {
+        position = _match!;
+        if (_mode != ViewMode.hex) {
+          final start = await _reader.lineStart(position);
+          if (request != _request) return;
+          position = max(start, position - _width + 1);
+        }
       }
       if (_mode == ViewMode.hex && !refresh) position -= position % _width;
       var lines = await _reader.page(
