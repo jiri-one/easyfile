@@ -76,7 +76,8 @@ func TestResumeUpload(t *testing.T) {
 		case "/v1/content":
 			body, err := io.ReadAll(r.Body)
 			if err != nil || string(body) != "def" || q.Get("part") != "p" ||
-				q.Get("offset") != "3" || q.Get("size") != "6" || q.Get("mode") != "420" || q.Get("replace") != "1" {
+				q.Get("offset") != "3" || q.Get("size") != "6" || q.Get("mode") != "420" ||
+				q.Get("replace") != "1" || q.Get("sync") != "1" {
 				t.Error("bad resume")
 			}
 			w.WriteHeader(204)
@@ -92,7 +93,7 @@ func TestResumeUpload(t *testing.T) {
 	}
 	mode := uint32(0644)
 	options := files.PutOptions{
-		Attributes: files.Attributes{Mode: &mode}, Part: "p", Size: 6, Offset: n, Replace: true,
+		Attributes: files.Attributes{Mode: &mode}, Part: "p", Size: 6, Offset: n, Replace: true, Sync: true,
 	}
 	if err := c.Put(ctx, "/file", strings.NewReader("def"), options); err != nil {
 		t.Fatal(err)

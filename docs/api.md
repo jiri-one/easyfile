@@ -86,6 +86,8 @@ An **entry**:
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
 | `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
+| `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
+| `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
 | `GET /v1/size?fs=&path=` | `{"files", "dirs", "bytes"}` of a whole folder. Closing the request stops the counting. |
 | `GET /v1/content?fs=&path=` | The bytes. Supports `Range` and `If-Range`; the `ETag` changes with the size or the time of the file. |
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |
@@ -104,6 +106,7 @@ An **entry**:
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace=1`: replaces an existing file; otherwise an existing target is an error.
 - `size`: the expected size of the whole file. A shorter body is an interruption, not the end.
+- `sync=1` flushes a single save before reporting success. A job normally batches writes and flushes once before removing originals or after replacements.
 - `part`: a name for the unfinished file, chosen by the sender. With it, an interrupted upload keeps what has arrived, and the next `PUT` continues from `offset`, which must equal the size that `GET /v1/partial` returns.
 
 ## Jobs

@@ -292,7 +292,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	if err == nil {
 		err = ctx.Err()
 	}
-	if _, ok := f.client.HasExtension("fsync@openssh.com"); err == nil && ok {
+	if _, ok := f.client.HasExtension("fsync@openssh.com"); err == nil && ok && o.Sync {
 		err = out.Sync()
 	}
 	if closeErr := out.Close(); err == nil {

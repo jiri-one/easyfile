@@ -31,14 +31,13 @@ func (c *Client) List(ctx context.Context, path string) ([]files.Entry, error) {
 }
 
 func (c *Client) Space(ctx context.Context, path string) (files.Space, error) {
-	l, err := c.Listing(ctx, path)
-	if err != nil {
-		return files.Space{}, err
-	}
-	if l.Space == nil {
-		return files.Space{}, files.Wrap(path, errors.ErrUnsupported)
-	}
-	return *l.Space, nil
+	var space files.Space
+	err := c.JSON(ctx, "GET", "space", query(path), nil, &space)
+	return space, err
+}
+
+func (c *Client) Sync(ctx context.Context, path string) error {
+	return c.JSON(ctx, "POST", "sync", nil, api.Location{Path: path}, nil)
 }
 
 func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
@@ -60,7 +59,7 @@ func (r *stream) Read(p []byte) (int, error) {
 	return n, err
 }
 
-const SnapshotLimit = 64 << 10
+const SnapshotLimit = 1<<20 - 1
 
 func ETag(size, modified int64) string { return fmt.Sprintf("\"%x-%x\"", size, modified) }
 
@@ -105,6 +104,9 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 	if o.Part != "" {
 		q.Set("part", o.Part)
 		q.Set("offset", number(o.Offset))
+	}
+	if o.Sync {
+		q.Set("sync", "1")
 	}
 	if o.Replace {
 		q.Set("replace", "1")

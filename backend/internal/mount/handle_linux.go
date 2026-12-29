@@ -221,7 +221,7 @@ func (h *handle) Flush(ctx context.Context) syscall.Errno {
 			return syscall.ESTALE
 		}
 	}
-	o := files.PutOptions{Attributes: h.attrs, Size: size.Size(), Replace: !h.created}
+	o := files.PutOptions{Attributes: h.attrs, Size: size.Size(), Replace: !h.created, Sync: true}
 	if err = h.place.Put(ctx, name, io.NewSectionReader(h.temp, 0, o.Size), o); err != nil {
 		return errno(err)
 	}

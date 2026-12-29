@@ -214,6 +214,9 @@ func (p *plan) finishDirectories() error {
 			task.parent.incomplete = true
 		}
 	}
+	if err := p.flush(); err != nil {
+		return err
+	}
 	if p.spec.Kind != api.Move && p.spec.Kind != api.Delete {
 		return nil
 	}
@@ -256,7 +259,7 @@ func (p *plan) finishDir(task *item) error {
 	_, srcLocal := task.place.(*local.FS)
 	_, dstLocal := p.dest.(*local.FS)
 	if srcLocal && dstLocal {
-		return local.CopyDirMetadata(task.source.Path, task.target, task.entry, p.spec.Kind == api.Move)
+		return local.CopyDirMetadata(task.source.Path, task.target, task.entry)
 	}
 	attrs := files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified}
 	err := p.dest.SetAttributes(p.ctx, task.target, attrs)
@@ -308,4 +311,22 @@ func (p *plan) checkTarget(task *item) error {
 		}
 	}
 	return nil
+}
+
+func (p *plan) flush() error {
+	disk, ok := p.dest.(files.Syncer)
+	if !ok {
+		return nil
+	}
+	required := false
+	for _, task := range p.items {
+		if !task.skip && (task.replace || p.spec.Kind == api.Move && !task.renamed) {
+			required = true
+			break
+		}
+	}
+	if !required {
+		return nil
+	}
+	return retry(p.control, func() error { return disk.Sync(p.ctx, p.spec.Dest.Path) })
 }

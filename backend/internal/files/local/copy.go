@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -19,7 +17,7 @@ func SameDevice(a, b string) bool {
 	return unix.Lstat(Decode(a), &src) == nil && unix.Stat(Decode(b), &dst) == nil && src.Dev == dst.Dev
 }
 
-func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options files.PutOptions, durable bool,
+func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options files.PutOptions,
 	advance func(int64) error) error {
 	in, err := os.OpenFile(Decode(src), os.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW, 0)
 	if err != nil {
@@ -49,33 +47,7 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 		}
 		return metadata(in, out, info)
 	}
-	if !durable && !options.Replace && options.Part == "" {
-		target := Decode(dst)
-		if out, err := os.OpenFile(filepath.Dir(target), unix.O_TMPFILE|os.O_WRONLY, 0600); err == nil {
-			defer out.Close()
-			if err := write(out); err != nil {
-				return files.Wrap(dst, err)
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if err := publish(out, target); err != nil {
-				return files.Wrap(dst, err)
-			}
-			return files.Wrap(dst, out.Close())
-		}
-	}
-	return writeFile(ctx, dst, options, durable, write)
-}
-
-// A new, non-resumable copy needs no temporary directory entry.
-func publish(out *os.File, target string) error {
-	err := unix.Linkat(int(out.Fd()), "", unix.AT_FDCWD, target, unix.AT_EMPTY_PATH)
-	if err == unix.ENOENT || err == unix.EPERM {
-		src := "/proc/self/fd/" + strconv.Itoa(int(out.Fd()))
-		return unix.Linkat(unix.AT_FDCWD, src, unix.AT_FDCWD, target, unix.AT_SYMLINK_FOLLOW)
-	}
-	return err
+	return writeFile(ctx, dst, options, write)
 }
 
 func changed(p string) error {
@@ -239,7 +211,7 @@ func copyXattrs(src, dst int) error {
 	return nil
 }
 
-func CopyDirMetadata(src, dst string, e files.Entry, durable bool) error {
+func CopyDirMetadata(src, dst string, e files.Entry) error {
 	in, err := os.OpenFile(Decode(src), unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return files.Wrap(src, err)
@@ -260,17 +232,7 @@ func CopyDirMetadata(src, dst string, e files.Entry, durable bool) error {
 	if err := MetadataError(setTime(out.Name(), e.Modified)); err != nil {
 		return files.Wrap(dst, err)
 	}
-	if durable {
-		if err := out.Sync(); err != nil {
-			return files.Wrap(dst, err)
-		}
-		return files.Wrap(dst, syncDir(out.Name()))
-	}
 	return nil
-}
-
-func SyncParent(name string) error {
-	return files.Wrap(name, syncDir(Decode(name)))
 }
 
 // FAT, CIFS and some FUSE mounts cannot represent all Unix metadata.

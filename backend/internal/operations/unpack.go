@@ -102,7 +102,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			control.Problem(source, err)
 		}
 	}
-	return nil
+	return x.flush()
 }
 
 func archivePath(name string) string {
@@ -218,7 +218,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		mode := entry.Mode & 0777
 		options := files.PutOptions{
 			Attributes: files.Attributes{Mode: &mode, Modified: &entry.Modified},
-			Size:       entry.Size, Replace: file.replace,
+			Size:       entry.Size, Replace: file.replace, Sync: perFileSync(x.dest, file.replace),
 		}
 		reader := &memberReader{input: in, control: x.control, name: task.target}
 		if err := x.dest.Put(x.ctx, file.target, reader, options); err != nil {

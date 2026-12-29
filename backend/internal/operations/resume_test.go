@@ -46,7 +46,7 @@ func (r reconnect) Wait(err error, d time.Duration) error { return nil }
 
 func TestResumeAfterConnectionBreaks(t *testing.T) {
 	src, dst := t.TempDir()+"/data", t.TempDir()
-	body := bytes.Repeat([]byte("abcd"), 5000)
+	body := bytes.Repeat([]byte("abcd"), 1<<18)
 	must(t, os.WriteFile(src, body, 0600))
 	remote := &interrupted{FS: &local.FS{}}
 	control := reconnect{&testRun{disk: &local.FS{}, other: remote}}

@@ -51,13 +51,13 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 
 func permits(a *peer.Access, r *http.Request) bool {
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/stat", "GET /v1/list":
+	case "GET /v1/stat", "GET /v1/list", "GET /v1/space":
 		return true
 	case "GET /v1/content":
 		return a.Rights == api.Read || a.Rights == api.ReadMove
 	case "DELETE /v1/entry":
 		return a.Rights == api.ReadMove
-	case "GET /v1/partial", "DELETE /v1/partial", "PUT /v1/content", "POST /v1/create",
+	case "POST /v1/sync", "GET /v1/partial", "DELETE /v1/partial", "PUT /v1/content", "POST /v1/create",
 		"POST /v1/mkdir", "POST /v1/symlink", "POST /v1/attributes":
 		return a.Rights == api.Write
 	default:
@@ -290,13 +290,27 @@ func (f *ticketFS) SetAttributes(ctx context.Context, p string, a files.Attribut
 }
 
 func (f *ticketFS) Rename(context.Context, string, string, bool) error { return unauthorized }
-func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {
+func (f *ticketFS) folder(p string) (*os.File, error) {
 	root, rel, err := f.root(p, true)
 	if err != nil {
-		return files.Space{}, err
+		return nil, err
 	}
 	defer root.Close()
 	dir, err := root.OpenFile(rel, unix.O_DIRECTORY|unix.O_RDONLY, 0)
+	return dir, files.Wrap(p, err)
+}
+
+func (f *ticketFS) Sync(ctx context.Context, p string) error {
+	dir, err := f.folder(p)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return files.Wrap(p, unix.Syncfs(int(dir.Fd())))
+}
+
+func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {
+	dir, err := f.folder(p)
 	if err != nil {
 		return files.Space{}, err
 	}

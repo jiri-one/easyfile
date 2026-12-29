@@ -64,7 +64,9 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err != nil {
 		return err
 	}
-	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}}
+	folder := archive
+	folder.Path = path.Dir(archive.Path)
+	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}, spec: api.JobSpec{Dest: &folder}}
 	if err := output.decide(answer); err != nil || target.skip {
 		return err
 	}
@@ -80,13 +82,14 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		writer.CloseWithError(err)
 		done <- err
 	}()
-	err = dest.Put(ctx, target.target, reader, files.PutOptions{Size: -1, Replace: target.replace})
+	opts := files.PutOptions{Size: -1, Replace: target.replace, Sync: perFileSync(dest, target.replace)}
+	err = dest.Put(ctx, target.target, reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
 	if err != nil {
 		return err
 	}
-	return writeErr
+	return errors.Join(writeErr, output.flush())
 }
 
 type archiveWriter struct {

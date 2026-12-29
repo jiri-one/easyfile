@@ -16,7 +16,7 @@ func TestCopyDuringMetadataChange(t *testing.T) {
 	disk := &FS{}
 	info, err := disk.Stat(t.Context(), src)
 	must(t, err)
-	err = disk.Copy(t.Context(), src, dst, info.Entry, files.PutOptions{Size: 4}, false, func(n int64) error {
+	err = disk.Copy(t.Context(), src, dst, info.Entry, files.PutOptions{Size: 4}, func(n int64) error {
 		return os.Chmod(src, 0644)
 	})
 	must(t, err)
@@ -39,7 +39,7 @@ func TestInterruptedCopyNeverPublishes(t *testing.T) {
 		info, err := disk.Stat(t.Context(), src)
 		must(t, err)
 		opts := files.PutOptions{Size: 4, Replace: replace}
-		err = disk.Copy(t.Context(), src, dst, info.Entry, opts, false, func(int64) error { return context.Canceled })
+		err = disk.Copy(t.Context(), src, dst, info.Entry, opts, func(int64) error { return context.Canceled })
 		if !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}

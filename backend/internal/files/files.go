@@ -41,7 +41,6 @@ type Space struct {
 	Total int64  `json:"total"`
 }
 
-// Attributes to set; a nil field stays as it is.
 type Attributes struct {
 	Modified *int64  `json:"modified,omitempty"`
 	Mode     *uint32 `json:"mode,omitempty"`
@@ -50,15 +49,14 @@ type Attributes struct {
 type PutOptions struct {
 	Attributes
 	Replace bool
-	// A new copy can use normal writeback because the original stays on disk.
-	Copy bool
-	// Size is the expected size of the whole file. A reader that ends sooner was
-	// interrupted.
-	Size int64
-	// Part names the unfinished file, so that an interrupted Put can go on from
-	// Offset. Without it nothing is kept.
-	Part   string
-	Offset int64
+	Sync    bool
+	Size    int64
+	Part    string
+	Offset  int64
+}
+
+type Syncer interface {
+	Sync(context.Context, string) error
 }
 
 // FS takes absolute paths with "/" separators and returns errors that carry a

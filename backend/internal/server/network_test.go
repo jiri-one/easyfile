@@ -74,6 +74,18 @@ func TestDeviceAndTicket(t *testing.T) {
 			t.Fatal(info, err)
 		}
 	}
+	if space, err := write.Space(ctx, base); err != nil || space.Total == 0 {
+		t.Fatal(space, err)
+	}
+	if err := write.Sync(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := read.Sync(ctx, base); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if err := write.Sync(ctx, s.Dirs.Home); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
 	file := base + "/file"
 	put := func(c *remote.Client, p string) error {
 		return c.Put(ctx, p, strings.NewReader("inside"), files.PutOptions{Size: 6, Replace: true, Part: "x"})

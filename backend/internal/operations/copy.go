@@ -48,9 +48,6 @@ func (p *plan) writeLink(task *item) error {
 		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, task.target, attrs)); err != nil {
 			return err
 		}
-		if p.spec.Kind == api.Move {
-			return local.SyncParent(task.target)
-		}
 	}
 	return nil
 }
@@ -67,14 +64,20 @@ func (p *plan) partID(task *item) string {
 	return fmt.Sprintf("%x", hash[:16])
 }
 
+func perFileSync(dest files.FS, required bool) bool {
+	_, batch := dest.(files.Syncer)
+	return required && !batch
+}
+
 func (p *plan) copyFile(task *item) error {
 	options := files.PutOptions{
-		Size: task.entry.Size, Replace: task.replace, Copy: p.spec.Kind == api.Copy,
+		Size: task.entry.Size, Replace: task.replace,
+		Sync:       perFileSync(p.dest, task.replace || p.spec.Kind == api.Move),
 		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
 	}
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place.(*local.FS)
-	if !localDest || !localSource || options.Size >= 1<<20 {
+	if options.Size >= 1<<20 {
 		options.Part = p.partID(task)
 		offset, err := p.dest.Partial(p.ctx, task.target, options.Part)
 		if err != nil {
@@ -100,7 +103,7 @@ func (p *plan) copyFile(task *item) error {
 	}
 	var err error
 	if localDest && localSource {
-		err = disk.Copy(p.ctx, task.source.Path, task.target, task.entry, options, p.spec.Kind == api.Move, advance)
+		err = disk.Copy(p.ctx, task.source.Path, task.target, task.entry, options, advance)
 	} else {
 		err = p.stream(task, options, advance)
 	}
