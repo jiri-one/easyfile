@@ -53,19 +53,21 @@ func Dial(ctx context.Context, conn api.Connection, password string) (*FS, error
 	}
 	f.home = local.Encode(home)
 	f.slots <- c
-	f.slots <- nil
+	if c.IsTimePreciseInList() {
+		f.slots <- nil
+	}
 	return f, nil
 }
 
 type timedConn struct{ net.Conn }
 
 func (t timedConn) Read(b []byte) (int, error) {
-	t.SetReadDeadline(time.Now().Add(45 * time.Second))
+	t.SetReadDeadline(time.Now().Add(30 * time.Second))
 	return t.Conn.Read(b)
 }
 
 func (t timedConn) Write(b []byte) (int, error) {
-	t.SetWriteDeadline(time.Now().Add(45 * time.Second))
+	t.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	return t.Conn.Write(b)
 }
 
@@ -89,7 +91,7 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 		}
 		return c, nil
 	}
-	opts := []ftp.DialOption{ftp.DialWithDialFunc(dial), ftp.DialWithLocation(time.Local), ftp.DialWithShutTimeout(10 * time.Second)}
+	opts := []ftp.DialOption{ftp.DialWithDialFunc(dial), ftp.DialWithShutTimeout(10 * time.Second)}
 	if f.tls != nil {
 		opts = append(opts, ftp.DialWithExplicitTLS(f.tls))
 	}
@@ -192,7 +194,17 @@ func wrap(p string, err error) error {
 		case 530:
 			code = files.NeedsPassword
 		case 550:
-			code = files.NotFound
+			message := strings.ToLower(e.Msg)
+			switch {
+			case strings.Contains(message, "not empty"):
+				code = files.NotEmpty
+			case strings.Contains(message, "denied"), strings.Contains(message, "permitted"):
+				code = files.Denied
+			case strings.Contains(message, "already exists"), strings.Contains(message, "file exists"):
+				code = files.Exists
+			default:
+				code = files.NotFound
+			}
 		case 452, 552:
 			code = files.NoSpace
 		case 553:

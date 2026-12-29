@@ -19,6 +19,7 @@ import (
 )
 
 type FS struct {
+	conn   *remote.Conn
 	client *sftp.Client
 	ssh    *ssh.Client
 	home   string
@@ -76,6 +77,7 @@ func (f *FS) entry(p string, i os.FileInfo) files.Entry {
 }
 
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	defer f.conn.Active()()
 	dir := local.Decode(p)
 	names, err := f.client.ReadDirContext(ctx, dir)
 	if err != nil {
@@ -95,6 +97,7 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 }
 
 func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
+	defer f.conn.Active()()
 	i, err := f.client.Lstat(local.Decode(p))
 	if err != nil {
 		return files.Details{}, wrap(p, err)
@@ -105,11 +108,17 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 
 type reader struct {
 	*sftp.File
+	conn *remote.Conn
 	ctx  context.Context
 	path string
 }
 
+func (r *reader) Close() error {
+	defer r.conn.Active()()
+	return r.File.Close()
+}
 func (r *reader) Read(buf []byte) (int, error) {
+	defer r.conn.Active()()
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -121,6 +130,7 @@ func (r *reader) Read(buf []byte) (int, error) {
 }
 
 func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
+	defer f.conn.Active()()
 	r, err := f.client.Open(local.Decode(p))
 	if err != nil {
 		return nil, wrap(p, err)
@@ -129,10 +139,11 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 		r.Close()
 		return nil, wrap(p, err)
 	}
-	return &reader{r, ctx, p}, nil
+	return &reader{r, f.conn, ctx, p}, nil
 }
 
 func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
+	defer f.conn.Active()()
 	tmp, err := remote.PartialName(local.Decode(p), part)
 	if err != nil {
 		return 0, err
@@ -147,9 +158,10 @@ func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
 	if !i.Mode().IsRegular() {
 		return 0, &files.Error{Code: files.Invalid, Path: p}
 	}
-	return i.Size(), nil
+	return prefix(i.Size()), nil
 }
 func (f *FS) DropPartial(ctx context.Context, p, part string) error {
+	defer f.conn.Active()()
 	tmp, err := remote.PartialName(local.Decode(p), part)
 	if err != nil {
 		return err
@@ -161,21 +173,56 @@ func (f *FS) DropPartial(ctx context.Context, p, part string) error {
 	return wrap(p, err)
 }
 
+const window = 1 << 20
+
+func prefix(size int64) int64 {
+	if size <= 32768 {
+		return size
+	}
+	// A broken connection can leave holes in the last batch of concurrent writes.
+	return (size - 1) / window * window
+}
+
+func upload(ctx context.Context, out *sftp.File, r io.Reader, size int64) (int64, error) {
+	buf := make([]byte, window)
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		n, err := io.ReadFull(r, buf)
+		if n > 0 {
+			wrote, e := out.Write(buf[:n])
+			total += int64(wrote)
+			if e != nil {
+				return total, e
+			}
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF && (size < 0 || total == size) {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
 func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	defer f.conn.Active()()
 	tmp, err := remote.UploadName(local.Decode(p), o)
 	if err != nil {
 		return err
 	}
-	flags := os.O_WRONLY
-	if o.Offset == 0 {
-		flags |= os.O_CREATE | os.O_EXCL
-	} else {
-		n, err := f.Partial(ctx, p, o.Part)
-		if err != nil {
-			return err
-		}
-		if n != o.Offset {
-			return &files.Error{Code: files.Invalid, Path: p}
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if o.Part != "" {
+		info, err := f.client.Lstat(tmp)
+		if err == nil {
+			if !info.Mode().IsRegular() || prefix(info.Size()) != o.Offset {
+				return &files.Error{Code: files.Invalid, Path: p}
+			}
+			flags = os.O_WRONLY
+		} else if !errors.Is(err, os.ErrNotExist) || o.Offset != 0 {
+			return wrap(p, err)
 		}
 	}
 	out, err := f.client.OpenFile(tmp, flags)
@@ -190,15 +237,13 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 	}
 	var n int64
 	if err == nil {
-		if o.Part == "" {
-			n, err = out.ReadFromWithConcurrency(r, 16)
-		} else {
-			// A resumable prefix must not contain holes from out-of-order writes.
-			n, err = out.ReadFrom(r)
-		}
+		n, err = upload(ctx, out, r, o.Size-o.Offset)
 	}
 	if err == nil && o.Size >= 0 && n+o.Offset != o.Size {
 		err = io.ErrUnexpectedEOF
+	}
+	if err == nil && flags == os.O_WRONLY {
+		err = out.Truncate(n + o.Offset)
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -222,15 +267,19 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 }
 
 func (f *FS) Mkdir(ctx context.Context, p string) error {
+	defer f.conn.Active()()
 	return wrap(p, f.client.Mkdir(local.Decode(p)))
 }
 func (f *FS) Symlink(ctx context.Context, target, p string) error {
+	defer f.conn.Active()()
 	return wrap(p, f.client.Symlink(local.Decode(target), local.Decode(p)))
 }
 func (f *FS) Remove(ctx context.Context, p string) error {
+	defer f.conn.Active()()
 	return wrap(p, f.client.Remove(local.Decode(p)))
 }
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
+	defer f.conn.Active()()
 	src, dst := local.Decode(from), local.Decode(to)
 	if replace {
 		if _, ok := f.client.HasExtension("posix-rename@openssh.com"); ok {
@@ -248,6 +297,7 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	return wrap(to, f.client.Rename(src, dst))
 }
 func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) error {
+	defer f.conn.Active()()
 	if a.Mode == nil && a.Modified == nil {
 		return nil
 	}
@@ -274,6 +324,7 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 	return nil
 }
 func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
+	defer f.conn.Active()()
 	if _, ok := f.client.HasExtension("statvfs@openssh.com"); !ok {
 		return files.Space{}, files.Wrap(p, errors.ErrUnsupported)
 	}

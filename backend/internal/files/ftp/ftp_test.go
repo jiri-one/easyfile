@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/textproto"
 	"os"
 	"strconv"
 	"strings"
@@ -166,5 +167,16 @@ func TestFTP(t *testing.T) {
 	}
 	if err = f.Remove(ctx, "/data"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAmbiguous550(t *testing.T) {
+	for message, code := range map[string]files.Code{
+		"No such file": files.NotFound, "Permission denied": files.Denied,
+		"File exists": files.Exists, "Directory not empty": files.NotEmpty,
+	} {
+		if files.CodeOf(wrap("", &textproto.Error{Code: 550, Msg: message})) != code {
+			t.Error(message)
+		}
 	}
 }

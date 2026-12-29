@@ -101,3 +101,18 @@ func TestResumeUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEarlyRefusal(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Expect") != "100-continue" {
+			t.Error("body sent without permission")
+		}
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"error":{"code":"denied","message":"denied"}}`)
+	})
+	data := strings.Repeat("x", 1<<20)
+	err := c.Put(t.Context(), "/file", strings.NewReader(data), files.PutOptions{Size: int64(len(data))})
+	if files.CodeOf(err) != files.Denied {
+		t.Fatal(err)
+	}
+}

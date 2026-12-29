@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -23,9 +23,9 @@ type Client struct {
 
 func New(id *peer.Identity, target api.Peer) *Client {
 	return &Client{target: target, transport: &http.Transport{
-		DialContext:     (&net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
-		TLSClientConfig: id.ClientTLS(target.Key), TLSHandshakeTimeout: 5 * time.Second,
-		IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 12, ResponseHeaderTimeout: 45 * time.Second,
+		DialContext: dial, TLSClientConfig: id.ClientTLS(target.Key),
+		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 25 * time.Second,
+		MaxIdleConnsPerHost: 12, ResponseHeaderTimeout: Timeout, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
 	}}
 }
@@ -56,6 +56,12 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	}
 	if body != nil && endpoint != "content" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if method == "PUT" && endpoint == "content" {
+		size, err := strconv.ParseInt(q.Get("size"), 10, 64)
+		if err != nil || size >= 256<<10 {
+			req.Header.Set("Expect", "100-continue")
+		}
 	}
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+number(offset)+"-")

@@ -2,10 +2,12 @@ package sftp
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	config "github.com/kevinburke/ssh_config"
 	sftp "github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -125,6 +128,41 @@ func knownHost(home, approved string) ssh.HostKeyCallback {
 	}
 }
 
+func knownAlgorithms(home, addr string, remote net.Addr) []string {
+	check, err := knownhosts.New(filepath.Join(home, ".ssh", "known_hosts"))
+	if err != nil {
+		return nil
+	}
+	// The knownhosts callback returns all matching keys on a mismatch.
+	empty, _ := ssh.NewPublicKey(make(ed25519.PublicKey, ed25519.PublicKeySize))
+	mismatch, ok := errors.AsType[*knownhosts.KeyError](check(addr, remote, empty))
+	if !ok {
+		return nil
+	}
+	algos := ssh.SupportedAlgorithms().HostKeys
+	known := func(algorithm string) bool {
+		if algorithm == ssh.KeyAlgoRSASHA256 || algorithm == ssh.KeyAlgoRSASHA512 {
+			algorithm = ssh.KeyAlgoRSA
+		}
+		for _, key := range mismatch.Want {
+			if key.Key.Type() == algorithm {
+				return true
+			}
+		}
+		return false
+	}
+	slices.SortStableFunc(algos, func(a, b string) int {
+		if known(a) == known(b) {
+			return 0
+		}
+		if known(a) {
+			return -1
+		}
+		return 1
+	})
+	return algos
+}
+
 func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connect) (*FS, error) {
 	cfg, err := c.read()
 	if err != nil {
@@ -154,7 +192,11 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 	for _, path := range keys {
 		if b, err := os.ReadFile(path); err == nil {
 			if s, err := ssh.ParsePrivateKey(b); err == nil {
-				signers = append(signers, s)
+				if host.KeyFile != "" {
+					signers = append([]ssh.Signer{s}, signers...)
+				} else {
+					signers = append(signers, s)
+				}
 			}
 		}
 	}
@@ -171,7 +213,11 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 	}
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
 	defer stop()
-	cc, ch, req, err := ssh.NewClientConn(raw, host.Address, &ssh.ClientConfig{User: host.User, Auth: methods, HostKeyCallback: knownHost(c.Home, answer.HostKey)})
+	bounded := remote.Bound(raw)
+	cc, ch, req, err := ssh.NewClientConn(bounded, host.Address, &ssh.ClientConfig{
+		User: host.User, Auth: methods, HostKeyCallback: knownHost(c.Home, answer.HostKey),
+		HostKeyAlgorithms: knownAlgorithms(c.Home, host.Address, raw.RemoteAddr()),
+	})
 	if err != nil {
 		raw.Close()
 		if e, ok := errors.AsType[*files.Error](err); ok {
@@ -183,7 +229,7 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 		return nil, &files.Error{Code: files.Offline, Err: err}
 	}
 	sshClient := ssh.NewClient(cc, ch, req)
-	client, err := sftp.NewClient(sshClient, sftp.MaxConcurrentRequestsPerFile(32))
+	client, err := sftp.NewClient(sshClient, sftp.MaxConcurrentRequestsPerFile(32), sftp.UseConcurrentWrites(true))
 	if err != nil {
 		sshClient.Close()
 		return nil, err
@@ -193,5 +239,5 @@ func (c Config) Dial(ctx context.Context, conn api.Connection, answer api.Connec
 		sshClient.Close()
 		return nil, err
 	}
-	return &FS{client: client, ssh: sshClient, home: local.Encode(dir)}, nil
+	return &FS{client: client, ssh: sshClient, home: local.Encode(dir), conn: bounded}, nil
 }

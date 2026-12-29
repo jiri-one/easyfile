@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"time"
 
@@ -26,7 +27,10 @@ func (c *Client) Watch(ctx context.Context, p string, changed func()) error {
 }
 
 func (c *Client) watch(ctx context.Context, p string, changed func()) {
-	client := &http.Client{Transport: c.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+	tr := c.transport.Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	ws, _, err := websocket.Dial(ctx, "wss://"+c.target.Address+"/v1/events", &websocket.DialOptions{HTTPClient: client})
