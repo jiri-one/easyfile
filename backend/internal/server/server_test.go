@@ -1,0 +1,158 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
+)
+
+func testServer(t *testing.T) *Server {
+	t.Helper()
+	d := t.TempDir()
+	s, err := New(config.Dirs{Home: d, Data: d + "/data", Config: d + "/cfg", State: d + "/state", Socket: d + "/socket"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func call(t *testing.T, s *Server, method, endpoint, body string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, "/v1/"+endpoint, strings.NewReader(body))
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("%s %s: %d %s", method, endpoint, w.Code, w.Body.String())
+	}
+	return w
+}
+func TestFiles(t *testing.T) {
+	s := testServer(t)
+	d := s.Dirs.Home + "/files"
+	p := d + "/a"
+	loc := func(path string) string { return fmt.Sprintf(`{"path":%q}`, path) }
+	call(t, s, "POST", "mkdir", loc(d), 204)
+	call(t, s, "POST", "mkdir", loc(d), 409)
+	call(t, s, "PUT", "content?path="+p+"&size=6", "abcdef", 204)
+	call(t, s, "POST", "create", loc(p), 409)
+	call(t, s, "POST", "symlink", fmt.Sprintf(`{"path":%q,"target":"a"}`, d+"/b"), 204)
+	call(t, s, "POST", "attributes", fmt.Sprintf(`{"path":%q,"mode":384}`, p), 204)
+	call(t, s, "GET", "stat?path="+p, "", 200)
+	call(t, s, "GET", "list?path="+d, "", 200)
+	call(t, s, "POST", "localpath", loc(d), 200)
+	size := call(t, s, "GET", "size?path="+d, "", 200)
+	if !strings.Contains(size.Body.String(), `"files":2`) {
+		t.Fatal(size.Body)
+	}
+	resp := call(t, s, "GET", "content?path="+p, "", 200)
+	tag := resp.Header().Get("ETag")
+	if tag == "" || resp.Body.String() != "abcdef" {
+		t.Fatal(resp.Body)
+	}
+	for _, match := range []bool{false, true} {
+		r := httptest.NewRequest("GET", "/v1/content?path="+p, nil)
+		r.Header.Set("Range", "bytes=1-3")
+		if match {
+			r.Header.Set("If-Range", tag)
+		} else {
+			r.Header.Set("If-Range", `"old"`)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if match && (w.Code != 206 || w.Body.String() != "bcd") || !match && w.Body.String() != "abcdef" {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	call(t, s, "PUT", "content?path="+d+"/../evil", "x", 400)
+	call(t, s, "PUT", "content?path=rel", "x", 400)
+	call(t, s, "PUT", "content?path="+p+"&offset=1", "x", 400)
+	call(t, s, "POST", "rename", fmt.Sprintf(`{"from":%q,"to":%q}`, p, d+"/c"), 204)
+	call(t, s, "DELETE", "entry?path="+d, "", 409)
+	call(t, s, "DELETE", "entry?path="+d+"/c", "", 204)
+	call(t, s, "GET", "stat?path="+p, "", 404)
+}
+func TestSettingsAndMachine(t *testing.T) {
+	s := testServer(t)
+	call(t, s, "PUT", "settings", `{"name":"nas"}`, 200)
+	next, err := New(s.Dirs)
+	if err != nil || next.Settings().Name != "nas" || next.Identity.Key() != s.Identity.Key() {
+		t.Fatal(err)
+	}
+	for _, route := range []string{"settings", "places?fs=phone", "localpath", "connections", "undo"} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(WithMachine(t.Context(), "peer", nil), "GET", "/v1/"+route, nil)
+		s.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatal(route, w.Code)
+		}
+	}
+}
+func TestSocketWatch(t *testing.T) {
+	s := testServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, 0) }()
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", s.Dirs.Socket)
+	}}
+	defer tr.CloseIdleConnections()
+	c := &http.Client{Transport: tr, Timeout: time.Second}
+	for {
+		if _, err := os.Stat(s.Dirs.Socket); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatal(err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	res, err := c.Get("http://backend/v1/info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info api.Info
+	err = json.NewDecoder(res.Body).Decode(&info)
+	io.Copy(io.Discard, res.Body)
+	res.Body.Close()
+	if err != nil || info.API != api.Version || info.Home != s.Dirs.Home {
+		t.Fatal(info, err)
+	}
+	ws, _, err := websocket.Dial(ctx, "ws://backend/v1/events", &websocket.DialOptions{HTTPClient: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	l := api.Location{FS: api.Local, Path: t.TempDir()}
+	if err := wsjson.Write(ctx, ws, api.Watch{Watch: []api.Location{l}}); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for ctx.Err() == nil {
+			os.WriteFile(l.Path+"/file", []byte("1"), 0600)
+			time.Sleep(25 * time.Millisecond)
+		}
+	}()
+	var event api.Event
+	if err := wsjson.Read(ctx, ws, &event); err != nil || event.Type != api.Changed || *event.Location != l {
+		t.Fatal(event, err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

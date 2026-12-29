@@ -1,0 +1,200 @@
+package local
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
+
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"golang.org/x/sys/unix"
+)
+
+type FS struct {
+	Home      string
+	DataDir   string
+	MountInfo string
+	Storage   string
+}
+
+var _ files.FS = (*FS)(nil)
+
+func kind(m fs.FileMode) files.Kind {
+	switch {
+	case m.IsRegular():
+		return files.File
+	case m.IsDir():
+		return files.Dir
+	case m&fs.ModeSymlink != 0:
+		return files.Link
+	default:
+		return files.Other
+	}
+}
+
+func entry(name string, i fs.FileInfo, dir string) (files.Entry, error) {
+	e := files.Entry{Name: Encode(name), Kind: kind(i.Mode()), Size: i.Size(), Modified: i.ModTime().UnixNano(), Mode: uint32(i.Mode().Perm())}
+	if e.Kind == files.Link {
+		p := filepath.Join(dir, name)
+		target, err := os.Readlink(p)
+		if err != nil {
+			return e, err
+		}
+		e.Target = Encode(target)
+		if dst, err := os.Stat(p); err == nil {
+			e.TargetKind = kind(dst.Mode())
+		}
+	}
+	return e, nil
+}
+
+func (f *FS) List(ctx context.Context, dir string) ([]files.Entry, error) {
+	if err := check(dir); err != nil {
+		return nil, err
+	}
+	p := Decode(dir)
+	d, err := os.OpenFile(p, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, files.Wrap(dir, err)
+	}
+	defer d.Close()
+	out := make([]files.Entry, 0)
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		names, err := d.Readdirnames(256)
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, files.Wrap(dir, err)
+		}
+		for _, name := range names {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			info, err := os.Lstat(p + "/" + name)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, files.Wrap(Encode(filepath.Join(p, name)), err)
+			}
+			e, err := entry(name, info, p)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, files.Wrap(Encode(filepath.Join(p, name)), err)
+			}
+			out = append(out, e)
+		}
+	}
+}
+
+func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
+	var d files.Details
+	if err := check(path); err != nil {
+		return d, err
+	}
+	p := Decode(path)
+	i, err := os.Lstat(p)
+	if err != nil {
+		return d, files.Wrap(path, err)
+	}
+	d.Entry, err = entry(i.Name(), i, filepath.Dir(p))
+	stat := i.Sys().(*syscall.Stat_t)
+	d.Inode = stat.Ino
+	d.Owner = strconv.FormatUint(uint64(stat.Uid), 10)
+	d.Group = strconv.FormatUint(uint64(stat.Gid), 10)
+	return d, files.Wrap(path, err)
+}
+
+func (f *FS) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
+	if err := check(path); err != nil {
+		return nil, err
+	}
+	in, err := os.OpenFile(Decode(path), os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, files.Wrap(path, err)
+	}
+	i, err := in.Stat()
+	if err == nil && !i.Mode().IsRegular() {
+		err = errors.ErrUnsupported
+	}
+	if err == nil && offset != 0 {
+		_, err = in.Seek(offset, io.SeekStart)
+	}
+	if err != nil {
+		in.Close()
+		return nil, files.Wrap(path, err)
+	}
+	return in, nil
+}
+
+func (f *FS) Mkdir(ctx context.Context, path string) error {
+	if err := check(path); err != nil {
+		return err
+	}
+	return files.Wrap(path, os.Mkdir(Decode(path), 0777))
+}
+
+func (f *FS) Symlink(ctx context.Context, target, path string) error {
+	if err := check(path); err != nil {
+		return err
+	}
+	return files.Wrap(path, os.Symlink(Decode(target), Decode(path)))
+}
+
+func rename(from, to string, replace bool) error {
+	if replace {
+		return unix.Rename(from, to)
+	}
+	return unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+}
+
+func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
+	if err := check(from); err != nil {
+		return err
+	}
+	if err := check(to); err != nil {
+		return err
+	}
+	return files.Wrap(to, rename(Decode(from), Decode(to), replace))
+}
+
+func (f *FS) Remove(ctx context.Context, path string) error {
+	if err := check(path); err != nil {
+		return err
+	}
+	return files.Wrap(path, os.Remove(Decode(path)))
+}
+
+func setTime(path string, modified int64) error {
+	times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(modified)}
+	return unix.UtimesNanoAt(unix.AT_FDCWD, path, times, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+func (f *FS) SetAttributes(ctx context.Context, path string, a files.Attributes) error {
+	if err := check(path); err != nil {
+		return err
+	}
+	p := Decode(path)
+	if a.Mode != nil {
+		if *a.Mode > 0777 {
+			return files.Wrap(path, unix.EINVAL)
+		}
+		if err := unix.Fchmodat(unix.AT_FDCWD, p, *a.Mode, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return files.Wrap(path, err)
+		}
+	}
+	if a.Modified != nil {
+		return files.Wrap(path, setTime(p, *a.Modified))
+	}
+	return nil
+}

@@ -1,0 +1,131 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+func putOptions(r *http.Request) (files.PutOptions, error) {
+	q := r.URL.Query()
+	o := files.PutOptions{Part: q.Get("part"), Size: -1, Replace: q.Get("replace") == "1"}
+	if q.Has("offset") {
+		v, err := strconv.ParseInt(q.Get("offset"), 10, 64)
+		if err != nil || v < 0 || o.Part == "" && v != 0 {
+			return o, invalid
+		}
+		o.Offset = v
+	}
+	if q.Has("size") {
+		v, err := strconv.ParseInt(q.Get("size"), 10, 64)
+		if err != nil || v < o.Offset {
+			return o, invalid
+		}
+		o.Size = v
+	} else if r.ContentLength >= 0 {
+		o.Size = r.ContentLength + o.Offset
+	}
+	if q.Has("mode") {
+		v, err := strconv.ParseUint(q.Get("mode"), 10, 9)
+		if err != nil {
+			return o, invalid
+		}
+		m := uint32(v)
+		o.Mode = &m
+	}
+	if q.Has("modified") {
+		v, err := strconv.ParseInt(q.Get("modified"), 10, 64)
+		if err != nil {
+			return o, invalid
+		}
+		o.Modified = &v
+	}
+	return o, nil
+}
+
+func getContent(w http.ResponseWriter, r *http.Request, f files.FS, p string) {
+	ctx := r.Context()
+	var size, modified int64
+	var content io.ReadSeeker
+	if _, ok := f.(*local.FS); ok {
+		in, err := f.Open(ctx, p, 0)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		defer in.Close()
+		file := in.(*os.File)
+		info, err := file.Stat()
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		size, modified = info.Size(), info.ModTime().UnixNano()
+		content = file
+	} else {
+		d, err := f.Stat(ctx, p)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		size, modified = d.Entry.Size, d.Entry.Modified
+		remote := &rangeReader{ctx: ctx, fs: f, path: p, size: size}
+		defer remote.close()
+		content = remote
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("ETag", fmt.Sprintf("\"%x-%x\"", size, modified))
+	http.ServeContent(w, r, "", time.Unix(0, modified), content)
+}
+
+type rangeReader struct {
+	ctx       context.Context
+	fs        files.FS
+	path      string
+	size, pos int64
+	reader    io.ReadCloser
+}
+
+func (s *rangeReader) close() {
+	if s.reader != nil {
+		s.reader.Close()
+		s.reader = nil
+	}
+}
+
+func (s *rangeReader) Read(p []byte) (int, error) {
+	if s.reader == nil {
+		r, err := s.fs.Open(s.ctx, s.path, s.pos)
+		if err != nil {
+			return 0, err
+		}
+		s.reader = r
+	}
+	n, err := s.reader.Read(p)
+	s.pos += int64(n)
+	return n, err
+}
+
+func (s *rangeReader) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekEnd:
+		offset += s.size
+	case io.SeekCurrent:
+		offset += s.pos
+	}
+	if offset < 0 {
+		return 0, invalid
+	}
+	if offset != s.pos {
+		s.close()
+		s.pos = offset
+	}
+	return offset, nil
+}
