@@ -54,13 +54,13 @@ class _Client extends FakeClient {
   Future<void> setMode(Location file, int mode) async => saved = (file, mode);
 
   @override
-  Stream<Found> search(
-    Location folder, {
-    String name = '',
-    String text = '',
-    bool hidden = false,
-  }) {
-    query = (folder, name, text, hidden);
+  Future<Stream<Found>> search(SearchQuery search) async {
+    query = (
+      search.folder,
+      search.name.pattern,
+      search.text.pattern,
+      search.hidden,
+    );
     return results.stream;
   }
 
@@ -227,6 +227,9 @@ void main() {
       for (final name in ['one.txt', 'two.txt']) {
         client.results.add((
           path: '/parent/$name',
+          line: 1,
+          offset: 0,
+          text: 'hello',
           entry: Entry(name: name, kind: EntryKind.file, size: 5),
         ));
         await tester.pumpAndSettle();

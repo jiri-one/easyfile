@@ -177,29 +177,24 @@ class BackendClient {
 
   Future<void> emptyTrash(String fs) => _post('trash/delete', {'fs': fs});
 
-  /// Cancelling the subscription stops the search.
-  Stream<Found> search(
-    Location folder, {
-    String name = '',
-    String text = '',
-    bool hidden = false,
-  }) async* {
+  Future<Stream<Found>> search(SearchQuery query) async {
     final request = await _open('POST', 'search');
-    _write(request, {
-      ...folder.toJson(),
-      'name': name,
-      'text': text,
-      'hidden': hidden,
-    });
+    _write(request, query.toJson());
     final response = await _close(request);
-    await for (final line
-        in response.transform(utf8.decoder).transform(const LineSplitter())) {
-      final json = jsonDecode(line) as Json;
-      yield (
-        path: json['path'] as String,
-        entry: Entry.fromJson(json['entry'] as Json),
-      );
-    }
+    return response
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .map((line) => jsonDecode(line) as Json)
+        .where((json) => !json.containsKey('done'))
+        .map(
+          (json) => (
+            path: json['path'] as String,
+            entry: Entry.fromJson(json['entry'] as Json),
+            line: json['line'] as int?,
+            offset: json['offset'] as int?,
+            text: json['text'] as String?,
+          ),
+        );
   }
 
   Future<WebSocket> events() =>

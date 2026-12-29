@@ -60,11 +60,15 @@ class _SearchState extends State<_Search> {
     final client = Services.of(context).backend.client;
     _subscription = client
         .search(
-          widget.folder,
-          name: _name.text,
-          text: _text.text,
-          hidden: _hidden,
+          SearchQuery(
+            widget.folder,
+            name: TextMatch(_name.text),
+            text: TextMatch(_text.text),
+            hidden: _hidden,
+          ),
         )
+        .asStream()
+        .asyncExpand((results) => results)
         .listen(
           (found) => setState(
             () => _files.add((

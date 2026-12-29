@@ -429,7 +429,13 @@ class Trashed {
 
 typedef Undo = ({String kind, int count});
 
-typedef Found = ({String path, Entry entry});
+typedef Found = ({
+  String path,
+  Entry entry,
+  int? line,
+  int? offset,
+  String? text,
+});
 
 /// What a name or a line of text must match, see docs/api.md.
 @immutable
