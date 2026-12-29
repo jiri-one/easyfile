@@ -3,7 +3,7 @@
 Every machine runs the same backend, and every backend serves the same HTTP API:
 
 - **to the app on the same machine** over a Unix socket. There is no authentication, because the folder of the socket belongs to the user alone.
-- **to paired machines** over TLS 1.3 on TCP port 13279. Both sides are known by their keys, see [Pairing](#pairing).
+- **to paired machines** over TLS 1.3 on TCP port 13279. The client knows the server by its key, the server knows the client by its token, see [Pairing](#pairing).
 
 The app talks only to the backend of its own machine. That backend browses the other machines for it, so the app sees one API and one list of jobs.
 
@@ -30,7 +30,7 @@ An error has an HTTP status of 400 or more and this body:
 | code | status | meaning |
 |---|---|---|
 | `invalid` | 400 | the request makes no sense, for example a folder copied into itself |
-| `unauthorized` | 401 | the machine is not paired, or its ticket does not cover the path |
+| `unauthorized` | 401 | the machine is not paired, or its token does not cover the path |
 | `denied` | 403 | the system refuses access |
 | `not_found` | 404 | no such file, job or connection |
 | `exists` | 409 | the target exists |
@@ -183,13 +183,13 @@ The backend of the app decides:
 
 A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend checks that both paths really are the same folder before it trusts this.
 
-In case 2 the running backend gets a **ticket** instead of an `fs`:
+In case 2 the running backend gets the address of the other machine and a **ticket** for it instead of an `fs`:
 
 ```json
-{"peer": {"address": "192.168.1.20:13279", "key": "3fq…", "ticket": "…"}, "path": "/srv/nfs1/film.mkv"}
+{"peer": {"address": "192.168.1.20:13279", "key": "3fq…", "token": "…"}, "path": "/srv/nfs1/film.mkv"}
 ```
 
-`POST /v1/tickets` `{"paths": […], "rights": "read", "holder": "key of the other machine"}` → `{"ticket", "id"}` creates it, `DELETE /v1/tickets/{id}` ends it. `rights` is `read`, `move` (read, then delete) or `write`. A ticket works only with the key of its holder, only below its paths and for at most seven days, and is sent as `Authorization: Ticket …`.
+`POST /v1/tickets` `{"paths": […], "rights": "read"}` → `{"id", "token"}` creates it, `DELETE /v1/tickets/{id}` ends it. `rights` is `read`, `move` (read, then delete) or `write`. A ticket is a token as in [Pairing](#pairing) that works only below its paths, only for its rights and for at most seven days.
 
 ### Undo
 
@@ -239,17 +239,25 @@ A request to an offline connection connects first. Passwords are stored only on 
 
 ## Pairing
 
-Each backend creates its key on the first start. The machine that wants in proves that it knows a one-time code shown on the machine that lets it in.
+The parts are common ones: TLS, a code that works like the join token of Docker Swarm, and a JWT for the machine that was let in.
+
+Each backend creates a key on its first start. Its certificate is self-signed, so a client does not trust a name but remembers the key, as SSH does.
 
 On the machine that lets in, over the socket:
 
 | request | |
 |---|---|
-| `POST /v1/pairing` | `{"code": "KD7F-M2QX-9RTA", "expires", "addresses"}`. Valid for ten minutes and one machine; five wrong attempts end it. |
+| `POST /v1/pairing` | `{"code": "KD7F-M2QX-9RTA-5HJK", "expires", "addresses"}`. Valid for ten minutes and one machine; five wrong attempts end it. |
 | `DELETE /v1/pairing` | |
-| `GET /v1/devices`, `DELETE /v1/devices/{key}` | Machines that are let in: `{"key", "name", "paired", "seen"}`. |
+| `GET /v1/devices`, `DELETE /v1/devices/{id}` | Machines that are let in: `{"id", "name", "paired", "seen"}`. |
 
-Over TLS, `POST /v1/pair` `{"name", "proof"}` → `{"name", "proof"}`. A proof is the HMAC-SHA256, keyed by the code, of the role (`client` or `server`) and a value exported from this very TLS session, so it is worthless to anyone in between. The code has 60 random bits, which cannot be guessed from a proof while it is valid.
+The code is ten bytes in Base32: the first seven of the SHA-256 of the server's public key, then three random ones. The client compares the first part with the key that it sees in the TLS connection, and only when they agree does it send the code. So the code never reaches a machine that stands in between:
+
+`POST /v1/pair` `{"name", "code"}` → `{"name", "token"}`
+
+The client stores the key and the token. From then on it refuses any other key at that address and sends `Authorization: Bearer <token>` with every request. The token is a JWT signed by the server for itself (HS256), `sub` is the id of the device. It works until the device is removed, and so do the tickets that the device asked for.
+
+Case, spaces and dashes in a code do not matter. Its letters leave out I, O, 0 and 1.
 
 Pairing works one way: the PC may then use the NAS, the NAS may not use the PC.
 

@@ -399,12 +399,12 @@ class Pairing {
 
 class Device {
   Device.fromJson(Json json)
-    : key = json['key'] as String,
+    : id = json['id'] as String,
       name = json['name'] as String,
       paired = json['paired'] as int,
       seen = json['seen'] as int;
 
-  final String key;
+  final String id;
   final String name;
   final int paired;
   final int seen;
