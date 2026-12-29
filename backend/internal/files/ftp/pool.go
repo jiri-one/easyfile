@@ -55,7 +55,7 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 				return nil
 			}
 			if answer.HostKey != "" && pin != answer.HostKey {
-				return &files.Error{Code: files.HostKeyChanged}
+				return &files.Error{Code: files.UnknownHost, Err: errors.New(pin)}
 			}
 			if answer.HostKey == "" {
 				chain := x509.NewCertPool()

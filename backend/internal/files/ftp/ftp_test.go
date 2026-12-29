@@ -231,6 +231,9 @@ func TestExplicitTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	pin := err.Error()
+	if _, _, err = Dial(ctx, conn, api.Connect{HostKey: "other"}, ""); files.CodeOf(err) != files.UnknownHost || err.Error() != pin {
+		t.Fatal(err)
+	}
 	f, saved, err := Dial(ctx, conn, api.Connect{HostKey: pin}, "")
 	if err != nil {
 		t.Fatal(err)
