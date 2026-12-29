@@ -163,6 +163,58 @@ void main() {
     },
   );
 
+  testWidgets('only a new trash failure offers permanent deletion once', (
+    tester,
+  ) async {
+    final old = job(
+      JobState.done,
+      kind: JobKind.trash,
+      error: 'no_trash',
+      finished: 1,
+    );
+    backend.jobs = [old];
+    await mount(tester, backend, child: const JobsIndicator());
+    expect(find.textContaining('no trash'), findsNothing);
+    final recent = job(
+      JobState.done,
+      id: '2',
+      kind: JobKind.trash,
+      error: 'no_trash',
+      finished: DateTime.now().microsecondsSinceEpoch * 1000,
+    );
+    backend.jobs = [old, recent];
+    backend.update();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Storage:/source/test.txt'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.specs, isEmpty);
+    backend.jobs = [];
+    backend.update();
+    backend.jobs = [old, recent];
+    backend.update();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('no trash'), findsNothing);
+  });
+
+  testWidgets('another client answering closes the conflict sheet', (
+    tester,
+  ) async {
+    backend.jobs = [job(JobState.asking, count: 1)];
+    await mount(tester, backend, child: const JobsIndicator());
+    expect(find.text('Apply'), findsOneWidget);
+    await tester.tap(find.text('0/test.txt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resolve conflicts'), findsOneWidget);
+    backend.jobs = [job(JobState.running)];
+    backend.update();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsNothing);
+    expect(find.text('Resolve conflicts'), findsNothing);
+    expect(client.all, isNull);
+  });
+
   testWidgets('progress is throttled and a successful job disappears', (
     tester,
   ) async {

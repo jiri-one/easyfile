@@ -36,9 +36,11 @@ class _Conflicts extends StatefulWidget {
 }
 
 class _ConflictsState extends State<_Conflicts> {
+  late final _backend = Services.of(context).backend;
   final _exceptions = <String, Resolution>{};
   final _controller = ScrollController();
   final _focus = FocusNode();
+  ModalRoute<Object?>? _chooser;
   Resolution _all = Resolution.skip;
   int _current = 0;
   bool _sending = false;
@@ -47,7 +49,28 @@ class _ConflictsState extends State<_Conflicts> {
   List<Conflict> get _items => widget.job.conflicts;
 
   @override
+  void initState() {
+    super.initState();
+    _backend.addListener(_updated);
+  }
+
+  void _updated() {
+    if (_sending) return;
+    final job = _backend.jobs.where((j) => j.id == widget.job.id).firstOrNull;
+    if (job?.state == JobState.asking) return;
+    _close();
+  }
+
+  void _close() {
+    final navigator = Navigator.of(context);
+    for (final route in [_chooser, ModalRoute.of(context)]) {
+      if (route != null && route.isActive) navigator.removeRoute(route);
+    }
+  }
+
+  @override
   void dispose() {
+    _backend.removeListener(_updated);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -57,9 +80,8 @@ class _ConflictsState extends State<_Conflicts> {
     if (_sending) return;
     setState(() => _sending = true);
     try {
-      await Services.of(context).backend.client
-          .answer(widget.job.id, _all, _exceptions);
-      if (mounted) Navigator.pop(context);
+      await _backend.client.answer(widget.job.id, _all, _exceptions);
+      if (mounted) _close();
     } catch (error) {
       if (!mounted) return;
       setState(() => _sending = false);
@@ -92,9 +114,9 @@ class _ConflictsState extends State<_Conflicts> {
     _select(index);
     final path = _items[index].path;
     final t = AppLocalizations.of(context);
-    final choice = await showSheet<Resolution>(
-      context,
-      (context) => FileDialog(
+    final choice = await showSheet<Resolution>(context, (context) {
+      _chooser = ModalRoute.of(context);
+      return FileDialog(
         title: t.jobAnswer,
         child: Column(
           children: [
@@ -108,8 +130,9 @@ class _ConflictsState extends State<_Conflicts> {
               ),
           ],
         ),
-      ),
-    );
+      );
+    });
+    _chooser = null;
     if (mounted && choice != null) {
       if (choice == Resolution.ask) {
         setState(() => _exceptions.remove(path));

@@ -24,8 +24,9 @@ Future<void> _act(BuildContext context, Future<void> Function() action) async {
 
 bool _unavailable(Job job) =>
     job.kind == JobKind.trash &&
-    job.state.isFinished &&
+    (job.state == JobState.done || job.state == JobState.failed) &&
     job.errors.isNotEmpty &&
+    job.errorCount == job.errors.length &&
     job.errors.every((e) => e.code == ErrorCode.noTrash) &&
     job.files.done == 0;
 
@@ -75,6 +76,7 @@ class JobsIndicator extends StatefulWidget {
 }
 
 class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
+  final _opened = DateTime.now().microsecondsSinceEpoch * 1000;
   final _shown = <String>{};
   bool _prompting = false;
 
@@ -93,11 +95,14 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
 
   void _prompt() {
     if (_prompting) return;
-    final waiting = backend.jobs
-        .where((j) => j.state == JobState.asking || _unavailable(j))
-        .toList();
-    _shown.retainAll(waiting.map((j) => j.id));
-    final next = waiting.where((j) => !_shown.contains(j.id)).firstOrNull;
+    final next = backend.jobs
+        .where(
+          (j) =>
+              !_shown.contains(j.id) &&
+              (j.state == JobState.asking ||
+                  j.finished >= _opened && _unavailable(j)),
+        )
+        .firstOrNull;
     if (next == null) return;
     _prompting = true;
     scheduleMicrotask(() async {

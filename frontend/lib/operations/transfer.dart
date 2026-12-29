@@ -126,9 +126,15 @@ Future<void> offerPermanent(
 ) async {
   if (sources.isEmpty) return;
   final t = AppLocalizations.of(context);
+  final backend = Services.of(context).backend;
+  final parent = sources.first.parent;
   final label = sources.length == 1
-      ? sources.first.name
-      : t.jobSummary(Formats.of(context).number(sources.length));
+      ? displayPath(backend, sources.first)
+      : [
+          t.jobSummary(Formats.of(context).number(sources.length)),
+          if (sources.every((s) => s.parent == parent))
+            displayPath(backend, parent),
+        ].join('\n');
   if (await confirmAction(
         context,
         t.cmdPermanent,

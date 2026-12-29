@@ -151,6 +151,7 @@ Job job(
   JobState state, {
   String id = '1',
   JobKind kind = JobKind.copy,
+  int finished = 0,
   int done = 50,
   int count = 0,
   String? error,
@@ -163,7 +164,7 @@ Job job(
   'speed': 10,
   'current': name ?? 'test.txt',
   'started': 1,
-  'finished': 0,
+  'finished': finished,
   'errorCount': error == null ? 0 : 1,
   'sources': [Location('/source/${name ?? 'test.txt'}', fs: 'nas').toJson()],
   'dest': const Location('/target').toJson(),
