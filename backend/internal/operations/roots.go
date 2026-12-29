@@ -1,0 +1,134 @@
+package operations
+
+import (
+	"path"
+	"slices"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+type sourceGroup struct {
+	place   files.FS
+	paths   []string
+	indices []int
+}
+
+type sourceKey struct {
+	fs   string
+	peer api.Peer
+}
+
+func (p *plan) roots(resolver Resolver) error {
+	used := names{}
+	for block := range slices.Chunk(p.spec.Sources, files.MaxStats) {
+		if err := p.control.Check(); err != nil {
+			return err
+		}
+		var roots []*item
+		groups := map[sourceKey]*sourceGroup{}
+		for _, src := range block {
+			src.Path = path.Clean(src.Path)
+			name := used.reserve(path.Base(src.Path))
+			if p.spec.Name != "" {
+				name = p.spec.Name
+			}
+			if wanted, _ := p.selection(src); !wanted {
+				continue
+			}
+			key := sourceKey{fs: orLocal(src.FS)}
+			if src.Peer != nil {
+				key.peer = *src.Peer
+			}
+			group := groups[key]
+			if group == nil {
+				place, err := resolver.Resolve(p.ctx, src)
+				if err != nil {
+					return err
+				}
+				if _, ok := place.(*local.FS); !ok {
+					p.workers = 8
+				}
+				group = &sourceGroup{place: place}
+				groups[key] = group
+			}
+			group.indices = append(group.indices, len(roots))
+			group.paths = append(group.paths, src.Path)
+			source := &paths{source: src, place: group.place, relative: name}
+			roots = append(roots, &item{paths: source})
+		}
+		input := make([]files.StatResult, len(roots))
+		for _, group := range groups {
+			found, err := files.Stats(p.ctx, group.place, group.paths)
+			if err != nil {
+				return err
+			}
+			for i, index := range group.indices {
+				input[index] = found[i]
+			}
+		}
+		if err := p.addRoots(roots, input); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
+	selected := roots[:0]
+	var targets []string
+	for i, t := range roots {
+		info, err := input[i].Details, input[i].Err
+		src := t.source()
+		if info.Mounted != "" && (p.spec.Kind == api.Delete || p.spec.Kind == api.Move || p.spec.Kind == api.Trash) {
+			err = &files.Error{Code: files.Mounted, Path: info.Mounted}
+		}
+		if err != nil {
+			if files.CodeOf(err) == files.Offline {
+				return err
+			}
+			if p.options.Resume && p.spec.Kind == api.Move && files.CodeOf(err) == files.NotFound {
+				continue
+			}
+			p.control.Problem(Failure{Location: src, Tree: true}, err)
+			continue
+		}
+		t.entry, t.paths.inode = info.Entry, info.Inode
+		if dest := p.spec.Dest; dest != nil {
+			t.setTarget(path.Join(dest.Path, t.relative()))
+			if err := p.restoreName(t); err != nil {
+				return err
+			}
+			if sameFS(src, *dest) {
+				if err := safeDestination(t.place(), src.Path, t.target(), t.entry.Kind); err != nil {
+					return err
+				}
+				if p.spec.Kind == api.Move {
+					_, disk := t.place().(*local.FS)
+					t.paths.direct = !disk || local.SameDevice(src.Path, dest.Path)
+				}
+			}
+			targets = append(targets, t.target())
+		}
+		selected = append(selected, t)
+	}
+	var output []files.StatResult
+	if len(targets) > 0 {
+		found, err := files.Stats(p.ctx, p.dest, targets)
+		if err != nil {
+			return err
+		}
+		output = found
+	}
+	for i, t := range selected {
+		var cached *files.StatResult
+		if output != nil {
+			cached = &output[i]
+		}
+		if err := p.add(t, cached); err != nil {
+			return err
+		}
+	}
+	return nil
+}

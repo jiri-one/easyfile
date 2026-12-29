@@ -52,7 +52,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	folder.Path = path.Dir(archive.Path)
 	spec.Dest = &folder
 	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}, spec: spec, options: options}
-	if err := output.inspectTarget(target); err != nil {
+	if err := output.inspectTarget(target, nil); err != nil {
 		return err
 	}
 	answer, err := control.Plan(int64(len(contents.items)), contents.bytes, output.conflicts)

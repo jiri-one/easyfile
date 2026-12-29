@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -241,6 +242,48 @@ func TestRetryDirectoryRemovalAndFailedListing(t *testing.T) {
 			if os.IsNotExist(err) != read || (len(control.errors) > 0) == read {
 				t.Fatal(kind, read, err, control.errors)
 			}
+		}
+	}
+}
+
+type batchDisk struct {
+	files.FS
+	sizes []int
+}
+
+func (d *batchDisk) Stats(ctx context.Context, paths []string) ([]files.StatResult, error) {
+	d.sizes = append(d.sizes, len(paths))
+	return files.Stats(ctx, d.FS, paths)
+}
+
+func TestSelectionBatchesRootsTargetsAndUndo(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	disk := &batchDisk{FS: &local.FS{}}
+	run := &testRun{other: disk}
+	spec := job(api.Copy, to, from+"/a", from+"/missing", from+"/b", from+"/c")
+	spec.Dest.FS = "other"
+	for i, src := range spec.Sources {
+		spec.Sources[i].FS = "other"
+		if i != 1 {
+			must(t, os.WriteFile(src.Path, []byte(src.Path), 0600))
+		}
+	}
+	undo, err := Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.NotFound {
+		t.Fatal(run.errors)
+	}
+	if !slices.Equal(disk.sizes, []int{4, 3, 3}) {
+		t.Fatal(disk.sizes)
+	}
+	if len(undo.Steps) != 3 {
+		t.Fatal(undo.Steps)
+	}
+	for _, step := range undo.Steps {
+		got, err := os.ReadFile(step.Location.Path)
+		must(t, err)
+		if string(got) != step.Original.Path || step.Identity == "" {
+			t.Fatal(step)
 		}
 	}
 }

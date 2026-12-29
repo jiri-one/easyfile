@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -92,3 +93,31 @@ func (c reverseControl) Plan(_, _ int64, conflicts Conflicts) (api.Answer, error
 	return api.Answer{}, nil
 }
 func (c reverseControl) Advance(string, int64, int64) {}
+
+func (p *plan) verifyUndo(steps []Step) []Step {
+	valid := steps[:0]
+	for block := range slices.Chunk(steps, files.MaxStats) {
+		var paths []string
+		for _, step := range block {
+			if step.DirectoryMode == nil {
+				paths = append(paths, step.Location.Path)
+			}
+		}
+		found, err := files.Stats(p.ctx, p.dest, paths)
+		if err != nil {
+			return nil
+		}
+		for _, step := range block {
+			if step.DirectoryMode == nil {
+				info := found[0]
+				found = found[1:]
+				if info.Err != nil || step.Identity != "" && step.Identity != info.Details.Identity() {
+					continue
+				}
+				step.Identity = info.Details.Identity()
+			}
+			valid = append(valid, step)
+		}
+	}
+	return valid
+}

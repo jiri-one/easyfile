@@ -166,7 +166,7 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		} else if child.Kind == files.Dir {
 			task.setTarget(task.target())
 		}
-		if err := x.inspectTarget(task); err != nil {
+		if err := x.inspectTarget(task, nil); err != nil {
 			return err
 		}
 		if task.size() > math.MaxInt64-x.bytes {

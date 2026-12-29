@@ -48,55 +48,8 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 			p.workers = 8
 		}
 	}
-	used := names{}
-	for _, src := range spec.Sources {
-		src.Path = path.Clean(src.Path)
-		name := used.reserve(path.Base(src.Path))
-		if spec.Name != "" {
-			name = spec.Name
-		}
-		if wanted, _ := p.selection(src); !wanted {
-			continue
-		}
-		place, err := resolver.Resolve(ctx, src)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := place.(*local.FS); !ok {
-			p.workers = 8
-		}
-		info, err := place.Stat(ctx, src.Path)
-		if err != nil {
-			if files.CodeOf(err) == files.Offline {
-				return nil, err
-			}
-			if options.Resume && spec.Kind == api.Move && files.CodeOf(err) == files.NotFound {
-				continue
-			}
-			control.Problem(Failure{Location: src, Tree: true}, err)
-			continue
-		}
-		if info.Mounted != "" && (spec.Kind == api.Delete || spec.Kind == api.Move || spec.Kind == api.Trash) {
-			control.Problem(Failure{Location: src, Tree: true}, &files.Error{Code: files.Mounted, Path: info.Mounted})
-			continue
-		}
-		if spec.Dest != nil && sameFS(src, *spec.Dest) {
-			if err := safeDestination(place, src.Path, path.Join(spec.Dest.Path, name), info.Entry.Kind); err != nil {
-				return nil, err
-			}
-		}
-		root := &paths{source: src, place: place, relative: name, inode: info.Inode}
-		if spec.Dest != nil {
-			root.target = path.Join(spec.Dest.Path, name)
-			if spec.Kind == api.Move && sameFS(src, *spec.Dest) {
-				_, disk := place.(*local.FS)
-				root.direct = !disk || local.SameDevice(src.Path, spec.Dest.Path)
-			}
-		}
-		err = p.add(&item{paths: root, entry: info.Entry})
-		if err != nil {
-			return nil, err
-		}
+	if err := p.roots(resolver); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -146,7 +99,7 @@ func (p *plan) selection(loc api.Location) (wanted, read bool) {
 	return wanted, read
 }
 
-func (p *plan) add(next *item) error {
+func (p *plan) add(next *item, cached *files.StatResult) error {
 	if err := p.control.Check(); err != nil {
 		return err
 	}
@@ -174,7 +127,7 @@ func (p *plan) add(next *item) error {
 		next.setTarget(next.target())
 	}
 	if p.dest != nil {
-		if err := p.inspectTarget(next); err != nil {
+		if err := p.inspectTarget(next, cached); err != nil {
 			if files.CodeOf(err) == files.Offline {
 				return err
 			}
@@ -229,7 +182,7 @@ func (p *plan) children(parent *item, entries []files.Entry) error {
 		}
 		child := &nodes[i]
 		child.parent, child.entry = parent, entry
-		if err := p.add(child); err != nil {
+		if err := p.add(child, nil); err != nil {
 			return err
 		}
 		if child.incomplete {

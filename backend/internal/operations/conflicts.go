@@ -31,14 +31,7 @@ func (a Approval) choice(answer api.Answer, name string) api.Resolution {
 	return api.Skip
 }
 
-func (p *plan) inspectTarget(task *item) error {
-	if p.options.Resume && (len(p.options.Approved) > 0 || len(p.options.Original) > 0) {
-		rel := task.relative()
-		if p.previous(rel) == api.Skip {
-			task.skip = true
-			return nil
-		}
-	}
+func (p *plan) restoreName(task *item) error {
 	if len(p.options.Names) > 0 {
 		if chosen := p.options.Names[task.relative()]; chosen != "" {
 			if !validName(chosen) {
@@ -47,10 +40,28 @@ func (p *plan) inspectTarget(task *item) error {
 			task.setTarget(join(path.Dir(task.target()), chosen))
 		}
 	}
+	return nil
+}
+
+func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
+	if p.options.Resume && (len(p.options.Approved) > 0 || len(p.options.Original) > 0) {
+		rel := task.relative()
+		if p.previous(rel) == api.Skip {
+			task.skip = true
+			return nil
+		}
+	}
 	if !task.mayExist() {
 		return nil
 	}
-	info, err := p.dest.Stat(p.ctx, task.target())
+	if cached == nil {
+		if err := p.restoreName(task); err != nil {
+			return err
+		}
+		info, err := p.dest.Stat(p.ctx, task.target())
+		cached = &files.StatResult{Details: info, Err: err}
+	}
+	info, err := cached.Details, cached.Err
 	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}

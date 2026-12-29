@@ -384,18 +384,15 @@ func (p *plan) undo() Undo {
 		if p.dest != nil {
 			step.Location = *p.spec.Dest
 			step.Location.Path = path.Clean(task.target())
-			if task.versions != nil && task.versions.output != "" {
+			if task.versions != nil {
 				step.Identity = task.versions.output
-			} else {
-				info, err := p.dest.Stat(p.ctx, step.Location.Path)
-				if err != nil {
-					continue
-				}
-				step.Identity = info.Identity()
 			}
 		}
 		result.Steps = append(result.Steps, step)
 		task.covered = true
+	}
+	if p.dest != nil {
+		result.Steps = p.verifyUndo(result.Steps)
 	}
 	return result
 }
