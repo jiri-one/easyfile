@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -19,13 +20,23 @@ import (
 )
 
 type FS struct {
-	conn   *remote.Conn
-	client *sftp.Client
-	ssh    *ssh.Client
-	home   string
+	conn      *remote.Conn
+	client    *sftp.Client
+	ssh       *ssh.Client
+	home      string
+	stale     atomic.Bool
+	Reconnect func(context.Context) (*FS, error)
 }
 
 var _ files.FS = (*FS)(nil)
+
+// A running job keeps the file system it scanned across connection losses.
+func (f *FS) session(ctx context.Context) (*FS, error) {
+	if f.stale.Load() && f.Reconnect != nil {
+		return f.Reconnect(ctx)
+	}
+	return f, nil
+}
 
 func (f *FS) Close() error { return f.ssh.Close() }
 func (f *FS) Places(context.Context) ([]api.Place, error) {
@@ -77,6 +88,10 @@ func (f *FS) entry(p string, i os.FileInfo) files.Entry {
 }
 
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	f, err := f.session(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer f.conn.Active()()
 	dir := local.Decode(p)
 	names, err := f.client.ReadDirContext(ctx, dir)
@@ -97,6 +112,10 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 }
 
 func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
+	f, err := f.session(ctx)
+	if err != nil {
+		return files.Details{}, err
+	}
 	defer f.conn.Active()()
 	i, err := f.client.Lstat(local.Decode(p))
 	if err != nil {
@@ -130,6 +149,10 @@ func (r *reader) Read(buf []byte) (int, error) {
 }
 
 func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
+	f, err := f.session(ctx)
+	if err != nil {
+		return nil, err
+	}
 	defer f.conn.Active()()
 	r, err := f.client.Open(local.Decode(p))
 	if err != nil {
@@ -143,6 +166,10 @@ func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, e
 }
 
 func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
+	f, err := f.session(ctx)
+	if err != nil {
+		return 0, err
+	}
 	defer f.conn.Active()()
 	tmp, err := remote.PartialName(local.Decode(p), part)
 	if err != nil {
@@ -161,6 +188,10 @@ func (f *FS) Partial(ctx context.Context, p, part string) (int64, error) {
 	return prefix(i.Size()), nil
 }
 func (f *FS) DropPartial(ctx context.Context, p, part string) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	tmp, err := remote.PartialName(local.Decode(p), part)
 	if err != nil {
@@ -208,6 +239,10 @@ func upload(ctx context.Context, out *sftp.File, r io.Reader, size int64) (int64
 }
 
 func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	tmp, err := remote.UploadName(local.Decode(p), o)
 	if err != nil {
@@ -267,18 +302,34 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 }
 
 func (f *FS) Mkdir(ctx context.Context, p string) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	return wrap(p, f.client.Mkdir(local.Decode(p)))
 }
 func (f *FS) Symlink(ctx context.Context, target, p string) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	return wrap(p, f.client.Symlink(local.Decode(target), local.Decode(p)))
 }
 func (f *FS) Remove(ctx context.Context, p string) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	return wrap(p, f.client.Remove(local.Decode(p)))
 }
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	src, dst := local.Decode(from), local.Decode(to)
 	if replace {
@@ -297,6 +348,10 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	return wrap(to, f.client.Rename(src, dst))
 }
 func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) error {
+	f, err := f.session(ctx)
+	if err != nil {
+		return err
+	}
 	defer f.conn.Active()()
 	if a.Mode == nil && a.Modified == nil {
 		return nil
@@ -324,6 +379,10 @@ func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) er
 	return nil
 }
 func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
+	f, err := f.session(ctx)
+	if err != nil {
+		return files.Space{}, err
+	}
 	defer f.conn.Active()()
 	if _, ok := f.client.HasExtension("statvfs@openssh.com"); !ok {
 		return files.Space{}, files.Wrap(p, errors.ErrUnsupported)
@@ -335,4 +394,4 @@ func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
 	return files.Space{Mount: "/", Type: "sftp", Free: int64(s.Bavail * s.Frsize), Total: int64(s.TotalSpace())}, nil
 }
 
-func (f *FS) Wait() { f.ssh.Wait() }
+func (f *FS) Wait() { f.ssh.Wait(); f.stale.Store(true) }

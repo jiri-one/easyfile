@@ -1,6 +1,7 @@
 package sftp
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -143,6 +144,15 @@ func TestSSH(t *testing.T) {
 	if err != nil || string(b) != "anged" {
 		t.Fatal(string(b), err)
 	}
+	f.Reconnect = func(ctx context.Context) (*FS, error) {
+		next, err := cfg.Dial(ctx, conn, api.Connect{Password: "test"})
+		if err == nil {
+			t.Cleanup(func() { next.Close() })
+		}
+		return next, err
+	}
+	f.Close()
+	f.Wait()
 	if err = f.Remove(ctx, p); err != nil {
 		t.Fatal(err)
 	}

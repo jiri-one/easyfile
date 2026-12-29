@@ -321,6 +321,24 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 	e.State, e.fs, e.password = api.Online, f, a.Password
 	m.changed(e)
 	if ssh, ok := f.(*sftp.FS); ok {
+		ssh.Reconnect = func(ctx context.Context) (*sftp.FS, error) {
+			m.mu.Lock()
+			valid := m.entries[id] == e
+			m.mu.Unlock()
+			if !valid {
+				return nil, missing
+			}
+			_, current, err := m.Connect(ctx, id, api.Connect{})
+			if err != nil {
+				return nil, err
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.entries[id] != e {
+				return nil, missing
+			}
+			return current.(*sftp.FS), nil
+		}
 		go func() {
 			ssh.Wait()
 			m.mu.Lock()
