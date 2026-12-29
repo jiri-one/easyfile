@@ -46,6 +46,27 @@ func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
 	return d, err
 }
 
+func (c *Client) Stats(ctx context.Context, paths []string) ([]files.StatResult, error) {
+	var reply []api.StatResult
+	if err := c.JSON(ctx, "POST", "stats", nil, map[string][]string{"paths": paths}, &reply); err != nil {
+		return nil, err
+	}
+	if len(reply) != len(paths) {
+		return nil, &files.Error{Code: files.Invalid}
+	}
+	out := make([]files.StatResult, len(paths))
+	for i, item := range reply {
+		if e := item.Error; e != nil && e.Code != "" && item.Details == nil {
+			out[i].Err = &files.Error{Code: e.Code, Path: e.Path, Err: errors.New(e.Message)}
+		} else if item.Details != nil && item.Error == nil {
+			out[i].Details = *item.Details
+		} else {
+			return nil, &files.Error{Code: files.Invalid}
+		}
+	}
+	return out, nil
+}
+
 type stream struct {
 	io.ReadCloser
 	ctx context.Context

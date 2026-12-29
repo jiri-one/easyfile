@@ -191,7 +191,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
 }
-func writeError(w http.ResponseWriter, err error) {
+func describeError(err error) api.Error {
 	e := api.Error{Code: files.CodeOf(err), Message: err.Error()}
 	if fe, ok := errors.AsType[*files.Error](err); ok {
 		e.Path = fe.Path
@@ -200,6 +200,11 @@ func writeError(w http.ResponseWriter, err error) {
 			e.Message = fe.Err.Error()
 		}
 	}
+	return e
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	e := describeError(err)
 	status := 409
 	switch e.Code {
 	case files.Invalid:

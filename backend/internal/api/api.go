@@ -148,6 +148,11 @@ type Error struct {
 	Path    string     `json:"path,omitempty"`
 }
 
+type StatResult struct {
+	Details *files.Details `json:"details,omitempty"`
+	Error   *Error         `json:"error,omitempty"`
+}
+
 type ConnectionKind string
 
 const (

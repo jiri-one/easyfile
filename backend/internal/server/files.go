@@ -19,6 +19,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("GET /v1/places", s.places)
 	s.Mux.HandleFunc("GET /v1/list", s.file(list))
 	s.Mux.HandleFunc("GET /v1/stat", s.file(stat))
+	s.Mux.HandleFunc("POST /v1/stats", s.stats)
 	s.Mux.HandleFunc("GET /v1/size", s.file(size))
 	s.Mux.HandleFunc("GET /v1/space", s.file(space))
 	s.Mux.HandleFunc("POST /v1/sync", s.file(syncFolder))
@@ -143,6 +144,51 @@ func list(ctx context.Context, req *fileRequest) (any, error) {
 		listing.Space = &space
 	}
 	return listing, nil
+}
+
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FS    string
+		Paths []string
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Paths) > files.MaxStats {
+		writeError(w, invalid)
+		return
+	}
+	place, err := s.Resolve(r.Context(), api.Location{FS: req.FS})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]api.StatResult, len(req.Paths))
+	var paths []string
+	var positions []int
+	for i, p := range req.Paths {
+		if !local.ValidPath(p) {
+			e := describeError(invalid)
+			out[i].Error = &e
+			continue
+		}
+		paths = append(paths, path.Clean(p))
+		positions = append(positions, i)
+	}
+	found, err := files.Stats(r.Context(), place, paths)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	for i, pos := range positions {
+		if err := found[i].Err; err != nil {
+			e := describeError(err)
+			out[pos].Error = &e
+		} else {
+			out[pos].Details = &found[i].Details
+		}
+	}
+	writeJSON(w, out)
 }
 
 func stat(ctx context.Context, req *fileRequest) (any, error) {

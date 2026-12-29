@@ -74,6 +74,18 @@ func TestDeviceAndTicket(t *testing.T) {
 			t.Fatal(info, err)
 		}
 	}
+	batch := []string{base, base + "/missing", s.Dirs.Home + "/outside", "relative", base}
+	for _, c := range []*remote.Client{read, write, move} {
+		found, err := files.Stats(ctx, c, batch)
+		if err != nil || len(found) != len(batch) {
+			t.Fatal(err, len(found))
+		}
+		if found[0].Details.Mounted != mounted || found[0].Details.ETag == "" || found[0] != found[4] ||
+			files.CodeOf(found[1].Err) != files.NotFound || files.CodeOf(found[2].Err) != files.Unauthorized ||
+			files.CodeOf(found[3].Err) != files.Invalid {
+			t.Fatal(found)
+		}
+	}
 	if space, err := write.Space(ctx, base); err != nil || space.Total == 0 {
 		t.Fatal(space, err)
 	}

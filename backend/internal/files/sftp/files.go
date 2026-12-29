@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -130,6 +131,21 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 		Entry: f.entry(local.Decode(p), i),
 		Owner: strconv.FormatUint(uint64(s.UID), 10), Group: strconv.FormatUint(uint64(s.GID), 10),
 	}, nil
+}
+
+func (f *FS) Stats(ctx context.Context, paths []string) ([]files.StatResult, error) {
+	out := make([]files.StatResult, len(paths))
+	const parallel = 8
+	var workers sync.WaitGroup
+	for first := range min(parallel, len(paths)) {
+		workers.Go(func() {
+			for i := first; i < len(paths) && ctx.Err() == nil; i += parallel {
+				out[i].Details, out[i].Err = f.Stat(ctx, paths[i])
+			}
+		})
+	}
+	workers.Wait()
+	return out, ctx.Err()
 }
 
 type reader struct {

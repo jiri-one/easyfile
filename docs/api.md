@@ -86,6 +86,7 @@ An **entry**:
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
 | `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "etag"?, "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
+| `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
 | `POST /v1/sync` | `{"fs", "path"}`. Flush the file system containing this folder. Available on a paired backend and with a write ticket. |
 | `GET /v1/size?fs=&path=` | `{"files", "dirs", "bytes"}` of a whole folder. Closing the request stops the counting. |

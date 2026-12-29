@@ -51,7 +51,7 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 
 func permits(a *peer.Access, r *http.Request) bool {
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/stat", "GET /v1/list", "GET /v1/space":
+	case "GET /v1/stat", "POST /v1/stats", "GET /v1/list", "GET /v1/space":
 		return true
 	case "GET /v1/content":
 		return a.Rights == api.Read || a.Rights == api.ReadMove
