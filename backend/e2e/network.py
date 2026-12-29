@@ -318,6 +318,84 @@ def test_crash_during_small_files(c):
     assert not leftovers(disk.data) and not source.exists()
 
 
+def power_cut(c, kind, stop):
+    pc, nas = c.pc, c.nas
+    disk = Disk(c, 8 << 20)
+    source, target = pc.home / 'work', disk.data / 'work'
+    source.mkdir()
+    big_file(source / '001-large', 64 << 20)
+    for i in range(300):
+        (source / f'{i:03d}-item').write_bytes(bytes([1 + i % 255]) * 4096)
+    expected = wire(source)
+    dest = disk.path if stop == 'local' else ('nas', disk.path)
+    job = pc.start_job(kind, [source], dest)
+    route = f"/v1/jobs/{job['id']}"
+    record = pc.root / 'state/easyfile/jobs' / (job['id'] + '.json')
+
+    disk.checkpoint()
+    pc.post(route + '/pause')
+    disk.release(22 << 20)
+    wait_for(lambda: json.loads(record.read_text()).get('Confirmed', {}).get('Parts'), 'flushed prefix')
+    pc.post(route + '/resume')
+    disk.checkpoint()
+    if stop == 'both':
+        pc.process.kill()
+    disk.interrupt(pc if stop == 'local' else nas)
+    if stop == 'both':
+        pc.crash()
+
+    point = json.loads(record.read_text())['Confirmed']
+    marker = point['Next'].split('/')[-1]
+    assert marker == '001-large', point
+    lost = tail = 0
+    for file in target.iterdir():
+        if file.name.endswith('.part'):
+            start = point['Parts'].get(file.name.split('.')[-2], 0)
+            tail += file.stat().st_size - start
+        elif file.name >= marker:
+            start = 0
+            lost += 1
+        else:
+            continue
+        info = file.stat()
+        with file.open('r+b') as out:
+            out.seek(start)
+            out.write(bytes(info.st_size - start))
+        os.utime(file, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert lost > 0 and tail > 0, (lost, tail)
+    if stop != 'local':
+        nas.start()
+    if stop != 'receiver':
+        pc.start()
+    success(pc.wait(job))
+    same(expected, wire(target))
+    assert not leftovers(disk.data)
+    if kind == 'move':
+        assert not source.exists()
+    else:
+        same(expected, wire(source))
+
+
+def test_power_cut_local_copy(c):
+    power_cut(c, 'copy', 'local')
+
+
+def test_power_cut_on_receiver_copy(c):
+    power_cut(c, 'copy', 'receiver')
+
+
+def test_power_cut_on_receiver_move(c):
+    power_cut(c, 'move', 'receiver')
+
+
+def test_power_cut_on_both_copy(c):
+    power_cut(c, 'copy', 'both')
+
+
+def test_power_cut_on_both_move(c):
+    power_cut(c, 'move', 'both')
+
+
 def interrupted_moves(c, *flags):
     pc, nas, server = c.pc, c.nas, c.server
     rng = random.Random(23)
