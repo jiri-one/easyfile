@@ -129,7 +129,7 @@ def main():
     start = time.monotonic()
     try:
         build(run)
-        selected.sort(key=lambda t: t[1] not in ('frozen_machine', 'long_pause', 'long_pause_on_servers', 'interrupted_moves', 'container', 'ftp_with_tls', 'ftp', 'old_ftp'))
+        selected.sort(key=lambda t: t[1] not in ('frozen_machine', 'long_pause', 'long_pause_on_servers', 'damaged_disk', 'damaged_disk_and_servers', 'interrupted_moves', 'container', 'ftp_with_tls', 'ftp', 'old_ftp'))
         results = []
         with ThreadPoolExecutor(max_workers=4) as pool:
             try:

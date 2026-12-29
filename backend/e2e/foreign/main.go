@@ -28,6 +28,7 @@ var (
 	fold    = flag.Bool("fold", false, "find names in any case, as shared storage on Android does")
 	lose    = flag.Bool("lose", false, "lose the writes that wait during a pause, as a power cut does")
 	cached  = flag.Bool("cache", false, "keep writes in the kernel until a flush, as shared storage on Android does")
+	damaged = flag.Duration("damaged", 0, "fail reads of a file named damaged after this time, from 1 MiB on")
 	pauses  atomic.Int64
 )
 
@@ -75,6 +76,23 @@ func (n *node) Create(ctx context.Context, name string, flags, mode uint32, out 
 	inode, file, more, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
 	n.mask(&out.Attr)
 	return inode, file, more, errno
+}
+
+func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	file, mode, errno := n.LoopbackNode.Open(ctx, flags)
+	if *damaged > 0 {
+		// Reading ahead would repeat every failure.
+		mode |= fuse.FOPEN_DIRECT_IO
+	}
+	return file, mode, errno
+}
+
+func (n *node) Read(ctx context.Context, file fs.FileHandle, data []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	if *damaged > 0 && off >= 1<<20 && filepath.Base(n.Path(n.Root())) == "damaged" {
+		time.Sleep(*damaged)
+		return nil, syscall.EIO
+	}
+	return file.(fs.FileReader).Read(ctx, data, off)
 }
 
 // A checkpoint keeps the copy in flight even on a very fast disk.

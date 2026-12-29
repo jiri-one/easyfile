@@ -53,6 +53,23 @@ def edit_preserving_date(source):
     os.utime(source, ns=(dates.st_atime_ns, dates.st_mtime_ns))
 
 
+def damaged_disk(c, targets):
+    pc, disk = c.pc, Disk(c, 0, '-damaged', '32s')
+    source = disk.data / 'work'
+    source.mkdir()
+    for name in ('damaged', 'film'):
+        big_file(source / name, 3 << 20)
+    (source / 'note').write_bytes(b'note')
+    # The disk searches longer than a machine waits for the next bytes of an upload.
+    jobs = [pc.start_job('copy', [disk.path / 'work'], place) for place in targets]
+    for job in jobs:
+        done = pc.wait(job, {'done'}, timeout=100)
+        assert [(e['path'], e['code']) for e in done['errors']] == [(str(disk.path / 'work/damaged'), 'internal')], done
+    for target in targets.values():
+        assert sorted(p.name for p in (target / 'work').iterdir()) == ['film', 'note']
+        assert digest(target / 'work/film') == digest(source / 'film')
+
+
 def interrupted_edit(c, src='local', dst='local', kind='move', disk=None):
     pc, disk = c.pc, disk or Disk(c, 32 << 20)
     source = pc.home / 'container'

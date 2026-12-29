@@ -14,7 +14,7 @@ import time
 from unittest import SkipTest
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
-from jobs import interrupted_edit
+from jobs import damaged_disk, interrupted_edit
 from search import found
 from machine import Disk, Failure, fails, require, stop, success, wait_for
 
@@ -355,6 +355,16 @@ def test_ftp_with_tls(c):
 
 def test_old_ftp(c):
     ftp(c, 'old', ftp_server(c, 'old'))
+
+
+def test_damaged_disk_and_servers(c):
+    if not importlib.util.find_spec('pyftpdlib'):
+        raise SkipTest('pyftpdlib is not installed')
+    c.ftp = c.run / 'ftp'
+    c.ftp.mkdir()
+    ftp = c.pc.post('/v1/connections', name='ftp', kind='ftp', address=f"127.0.0.1:{ftp_server(c, 'plain')}", user='tester')['id']
+    c.pc.post(f'/v1/connections/{ftp}/connect', password='test ž')
+    damaged_disk(c, {('box', c.remote): c.remote, (ftp, '/'): c.ftp})
 
 
 def test_long_pause_on_servers(c):

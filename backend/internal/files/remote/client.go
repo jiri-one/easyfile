@@ -62,6 +62,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	u := url.URL{Scheme: "https", Host: c.address(), Path: "/v1/" + endpoint, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
+		if body, ok := body.(io.Closer); ok {
+			body.Close()
+		}
 		return nil, &files.Error{Code: files.Invalid}
 	}
 	if c.target.Token != "" {

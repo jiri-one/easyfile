@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -213,6 +214,19 @@ func TestBadSource(t *testing.T) {
 	bad := iotest.ErrReader(syscall.EIO)
 	err := c.Put(t.Context(), "/bad", bad, files.PutOptions{Size: 1})
 	if files.CodeOf(err) != files.Internal || !errors.Is(err, syscall.EIO) {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceErrorAfterEarlyReply(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		http.NewResponseController(w).SetReadDeadline(time.Now())
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(w, `{"error":{"code":"offline","message":"no data"}}`)
+	})
+	source, disk := io.Pipe()
+	c.observe = func(error) { disk.CloseWithError(syscall.EIO) }
+	if err := c.Put(t.Context(), "/file", source, files.PutOptions{Size: 1}); !errors.Is(err, syscall.EIO) {
 		t.Fatal(err)
 	}
 }

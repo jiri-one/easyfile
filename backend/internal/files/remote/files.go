@@ -10,6 +10,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -189,6 +190,25 @@ func (r UploadReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type upload struct {
+	UploadReader
+	failure error
+	close   func()
+}
+
+func (u *upload) Read(p []byte) (int, error) {
+	n, err := u.UploadReader.Read(p)
+	if err != nil && err != io.EOF {
+		u.failure = err
+	}
+	return n, err
+}
+
+func (u *upload) Close() error {
+	u.close()
+	return nil
+}
+
 func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutOptions) error {
 	if o.Offset < 0 || (o.Size >= 0 && o.Offset > o.Size) || (o.Offset > 0 && o.Part == "") {
 		return &files.Error{Code: files.Invalid, Path: path}
@@ -216,8 +236,18 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 	if o.Modified != nil {
 		q.Set("modified", number(*o.Modified))
 	}
-	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(UploadReader{r}), 0, "")
+	closed := make(chan struct{})
+	body := &upload{UploadReader: UploadReader{r}, close: sync.OnceFunc(func() { close(closed) })}
+	resp, err := c.request(ctx, "PUT", "content", q, body, 0, "")
 	if err != nil {
+		// The other side can give up while a damaged disk still searches for the data.
+		select {
+		case <-closed:
+			if body.failure != nil {
+				return body.failure
+			}
+		case <-ctx.Done():
+		}
 		return err
 	}
 	defer resp.Body.Close()

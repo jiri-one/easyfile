@@ -12,7 +12,7 @@ import threading
 import time
 
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
-from jobs import edit_preserving_date, interrupted_edit
+from jobs import damaged_disk, edit_preserving_date, interrupted_edit
 from machine import Disk, Events, Machine, fails, mounts, require, success, wait_for
 from pairing import pair, raw, tickets, token
 from search import found
@@ -355,6 +355,10 @@ def test_long_pause(c):
     for name, machine in (('up', pc), ('down', nas), ('direct', nas)):
         same(wire(machine.home / 'film'), wire(disk.path / name / 'film'))
     assert not leftovers(disk.data)
+
+
+def test_damaged_disk(c):
+    damaged_disk(c, {('nas', c.nas.home): c.nas.home})
 
 
 def test_deleted_files_on_a_cached_disk(c):
