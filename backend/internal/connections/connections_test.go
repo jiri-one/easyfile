@@ -47,6 +47,10 @@ func TestConnections(t *testing.T) {
 	if i, err := os.Stat(m.path); err != nil || i.Mode().Perm() != 0600 {
 		t.Fatal(i, err)
 	}
+	other, err = m.Store("", api.Connection{Name: "Peer", Kind: api.EasyFile, Address: "127.0.0.1"})
+	if err != nil || other.ID != "peer-2" {
+		t.Fatal(other, err)
+	}
 	ftp, err := m.Store("", api.Connection{Name: "phone", Kind: api.FTP, Address: "ftp://phone"})
 	if err != nil {
 		t.Fatal(err)

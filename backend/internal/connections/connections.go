@@ -70,7 +70,7 @@ func Load(d config.Dirs, join func() peer.Join, publish func(api.Event)) (*Manag
 		return nil, err
 	}
 	for _, v := range values {
-		if !valid(v.Connection) || slug(v.ID) != v.ID || v.ID == api.Local || v.ID == "" || m.entries[v.ID] != nil {
+		if !valid(v.Connection) || slug(v.ID) != v.ID || reserved(v.ID) || m.entries[v.ID] != nil {
 			return nil, invalid
 		}
 		v.State, v.Error = api.Offline, nil
@@ -88,6 +88,31 @@ func (m *Manager) save() error {
 	}
 	slices.SortFunc(out, func(a, b saved) int { return strings.Compare(a.ID, b.ID) })
 	return config.Save(m.path, out)
+}
+
+func reserved(id string) bool {
+	return id == "" || id == api.Local || id == api.PeerFS
+}
+
+func (m *Manager) welcomeName(e *entry, name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return e.Name
+	}
+	taken := make(map[string]bool, len(m.entries))
+	for _, other := range m.entries {
+		if other != e {
+			taken[strings.ToLower(other.Name)] = true
+		}
+	}
+	candidate := name
+	for i := 2; taken[strings.ToLower(candidate)]; i++ {
+		candidate = name + "-" + strconv.Itoa(i)
+	}
+	if len(candidate) > 128 {
+		return e.Name
+	}
+	return candidate
 }
 
 func slug(s string) string {
@@ -162,7 +187,7 @@ func (m *Manager) Store(id string, c api.Connection) (api.Connection, error) {
 			base = "connection"
 		}
 		id = base
-		for i := 2; id == api.Local || m.entries[id] != nil; i++ {
+		for i := 2; reserved(id) || m.entries[id] != nil; i++ {
 			id = base + "-" + strconv.Itoa(i)
 		}
 	} else if old == nil {
@@ -290,7 +315,8 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		}
 	}
 	m.mu.Unlock()
-	f, target, err := m.dial(ctx, e, in, a)
+	next := in
+	f, err := m.dial(ctx, e, &next, a)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	close(e.dialing)
@@ -299,12 +325,15 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		closeFS(&entry{fs: f})
 		return api.Connection{}, nil, missing
 	}
-	if err == nil || in.Kind == api.FTP && target.Key != "" && files.CodeOf(err) == files.NeedsPassword {
-		e.Key, e.Token = target.Key, target.Token
+	if err == nil || in.Kind == api.FTP && next.Key != "" && files.CodeOf(err) == files.NeedsPassword {
+		e.Key, e.Token = next.Key, next.Token
+		if in.Kind == api.EasyFile && a.Code != "" && in.Name == in.Address {
+			e.Name = m.welcomeName(e, next.Name)
+		}
 		if err == nil && a.Save {
 			e.Password = a.Password
 		}
-		if e.Key != in.Key || e.Token != in.Token || e.Password != in.Password {
+		if e.Name != in.Name || e.Key != in.Key || e.Token != in.Token || e.Password != in.Password {
 			if saveErr := m.save(); saveErr != nil {
 				err = saveErr
 				e.saved = in
@@ -353,40 +382,40 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 	return e.Connection, f, nil
 }
 
-func (m *Manager) dial(ctx context.Context, e *entry, v saved, a api.Connect) (files.FS, api.Peer, error) {
-	var empty api.Peer
+func (m *Manager) dial(ctx context.Context, e *entry, v *saved, a api.Connect) (files.FS, error) {
 	switch v.Kind {
 	case api.SFTP:
 		f, err := m.SSH.Dial(ctx, v.Connection, a)
 		if err != nil {
-			return nil, empty, err
+			return nil, err
 		}
-		return f, empty, nil
+		return f, nil
 	case api.FTP:
 		f, key, err := ftp.Dial(ctx, v.Connection, a, v.Key)
-		target := api.Peer{Key: key}
+		v.Key = key
 		if err != nil {
-			return nil, target, err
+			return nil, err
 		}
-		return f, target, nil
+		return f, nil
 	}
 	target := api.Peer{Address: Address(v.Address), Key: v.Key, Token: v.Token}
 	if a.Code != "" {
 		var err error
 		join := m.join()
 		join.Code = a.Code
-		target, err = peer.Pair(ctx, target, join)
+		target, v.Name, err = peer.Pair(ctx, target, join)
+		v.Key, v.Token = target.Key, target.Token
 		if err != nil {
-			return nil, empty, err
+			return nil, err
 		}
 	}
 	if target.Key == "" || target.Token == "" {
-		return nil, empty, &files.Error{Code: files.NeedsCode}
+		return nil, &files.Error{Code: files.NeedsCode}
 	}
 	client := m.paired(e, target)
 	_, err := client.Info(ctx)
 	if files.CodeOf(err) == files.Unauthorized {
 		err = &files.Error{Code: files.NeedsCode}
 	}
-	return client, target, err
+	return client, err
 }

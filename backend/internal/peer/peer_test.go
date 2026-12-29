@@ -48,7 +48,8 @@ func TestJoinCode(t *testing.T) {
 	machine := load(t, t.TempDir()).Key()
 	pair := func(code string) (api.Peer, error) {
 		join := Join{Machine: machine, Name: "phone", Code: code}
-		return Pair(t.Context(), api.Peer{Address: address}, join)
+		target, _, err := Pair(t.Context(), api.Peer{Address: address}, join)
+		return target, err
 	}
 	code := id.Begin(nil).Code
 	if len(code) != 19 {

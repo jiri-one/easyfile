@@ -93,10 +93,10 @@ func (id *Identity) Accept(p Join) (string, api.Device, error) {
 	return token, d, nil
 }
 
-func Pair(ctx context.Context, target api.Peer, join Join) (api.Peer, error) {
+func Pair(ctx context.Context, target api.Peer, join Join) (api.Peer, string, error) {
 	raw, err := codes.DecodeString(normalize(join.Code))
 	if err != nil || len(raw) != 10 {
-		return api.Peer{}, errCode
+		return api.Peer{}, "", errCode
 	}
 	cfg := verify(func(hash [32]byte) error {
 		if subtle.ConstantTimeCompare(raw[:7], hash[:7]) != 1 {
@@ -108,29 +108,29 @@ func Pair(ctx context.Context, target api.Peer, join Join) (api.Peer, error) {
 	tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}
 	body, err := json.Marshal(join)
 	if err != nil {
-		return api.Peer{}, err
+		return api.Peer{}, "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	endpoint := "https://" + target.Address + "/v1/pair"
 	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(body))
 	if err != nil {
-		return api.Peer{}, err
+		return api.Peer{}, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := tr.RoundTrip(req)
 	if err != nil {
 		if e, ok := errors.AsType[*files.Error](err); ok {
-			return api.Peer{}, e
+			return api.Peer{}, "", e
 		}
-		return api.Peer{}, &files.Error{Code: files.Offline, Err: err}
+		return api.Peer{}, "", &files.Error{Code: files.Offline, Err: err}
 	}
 	defer resp.Body.Close()
 	var reply Welcome
 	decoder := json.NewDecoder(io.LimitReader(resp.Body, 8192))
 	if resp.StatusCode != 200 || decoder.Decode(&reply) != nil || reply.Token == "" {
-		return api.Peer{}, errCode
+		return api.Peer{}, "", errCode
 	}
 	target.Token = reply.Token
-	return target, nil
+	return target, reply.Name, nil
 }

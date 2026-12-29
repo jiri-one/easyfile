@@ -35,7 +35,8 @@ func pairDevice(t *testing.T, s *Server, address string) (api.Peer, error) {
 		t.Fatal(err)
 	}
 	join := peer.Join{Name: "phone", Machine: id.Key(), Code: s.Identity.Begin(nil).Code}
-	return peer.Pair(t.Context(), api.Peer{Address: address}, join)
+	target, _, err := peer.Pair(t.Context(), api.Peer{Address: address}, join)
+	return target, err
 }
 
 func TestDeviceAndTicket(t *testing.T) {
@@ -451,5 +452,41 @@ func TestPairingAgainReplacesDevice(t *testing.T) {
 	}
 	if _, err := pair().Stat(t.Context(), s.Dirs.Home); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPairingUsesWelcomeName(t *testing.T) {
+	pc, s := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	defer s.Jobs.Close()
+	call(t, s, "PUT", "settings", `{"name":"Desk"}`, 200)
+	addr := startPeer(t, s)
+	m := pc.net.connections
+	store := func(name string) api.Connection {
+		c, err := m.Store("", api.Connection{Name: name, Kind: api.EasyFile, Address: addr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	pair := func(c api.Connection, want string) {
+		t.Helper()
+		got, _, err := m.Connect(t.Context(), c.ID, api.Connect{Code: s.Identity.Begin(nil).Code})
+		if err != nil || got.Name != want || got.ID != c.ID {
+			t.Fatalf("got %q on %q, want %q on %q, error %v", got.Name, got.ID, want, c.ID, err)
+		}
+	}
+	pair(store("Home"), "Home")
+	pair(store(addr), "Desk")
+	pair(store(addr), "Desk-2")
+	again, err := New(pc.Dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Jobs.Close()
+	defer again.closeNetwork()
+	if got := again.net.connections.List(); len(got) != 3 || got[0].Name != "Desk" || got[1].Name != "Desk-2" {
+		t.Fatal(got)
 	}
 }
