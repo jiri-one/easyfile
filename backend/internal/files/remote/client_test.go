@@ -234,3 +234,21 @@ func TestRepeatedInterruptions(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyValueLimit(t *testing.T) {
+	for _, field := range []string{"path", "extra"} {
+		body := `{"entries":[],"` + field + `":"` + strings.Repeat("x", 1<<20+5) + `"}`
+		for _, size := range []int64{-1, int64(len(body))} {
+			r := &http.Response{Body: io.NopCloser(strings.NewReader(body)), ContentLength: size}
+			var list api.Listing
+			if err := decodeReply(r, &list, 128<<20); files.CodeOf(err) != files.Invalid {
+				t.Errorf("field %s, length %d, error %v", field, size, err)
+			}
+		}
+	}
+	r := &http.Response{Body: http.NoBody, ContentLength: 16<<20 + 1}
+	var job api.Job
+	if err := decodeReply(r, &job, replySize(&job)); files.CodeOf(err) != files.Invalid {
+		t.Error("job reply limit", err)
+	}
+}

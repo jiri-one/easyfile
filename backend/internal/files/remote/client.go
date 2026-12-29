@@ -126,9 +126,7 @@ func replySize(out any) int64 {
 	switch out.(type) {
 	case *api.Listing, *[]api.Trashed:
 		return 128 << 20
-	case *api.Job:
-		return 64 << 20
-	case *[]api.Place, *[]api.StatResult:
+	case *api.Job, *[]api.Place, *[]api.StatResult:
 		return 16 << 20
 	default:
 		return 1 << 20
@@ -154,19 +152,44 @@ var replyLimits = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
 	limitItems[api.Error](101),
 ))
 
+// The decoder buffers an entire unfinished string, even in an unknown field.
+type valueReader struct {
+	io.Reader
+	decoder *jsontext.Decoder
+	read    int64
+}
+
+func (r *valueReader) Read(p []byte) (int, error) {
+	left := 1<<20 - (r.read - r.decoder.InputOffset())
+	if left <= 0 {
+		return 0, &files.Error{Code: files.Invalid, Err: errors.New("JSON value too large")}
+	}
+	n, err := r.Reader.Read(p[:min(int64(len(p)), left)])
+	r.read += int64(n)
+	return n, err
+}
+
 func decodeReply(resp *http.Response, out any, limit int64) error {
 	large := &files.Error{Code: files.Invalid, Err: errors.New("JSON reply too large")}
 	if resp.ContentLength > limit {
 		return large
 	}
+	opts := replyLimits
 	// Up to 3 MiB, even an array of empty objects cannot reach the entry limit.
 	if list, ok := out.(*api.Listing); ok && resp.ContentLength > 0 && resp.ContentLength <= 3<<20 {
 		const typicalEntryBytes = 80
 		list.Entries = make([]files.Entry, 0, min(1<<14, resp.ContentLength/typicalEntryBytes))
-		return jsonv2.UnmarshalRead(io.LimitReader(resp.Body, resp.ContentLength), out)
+		opts = nil
 	}
 	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
-	err := jsonv2.UnmarshalRead(body, out, replyLimits)
+	reader := &valueReader{Reader: body}
+	reader.decoder = jsontext.NewDecoder(reader, jsontext.AllowDuplicateNames(true))
+	err := jsonv2.UnmarshalDecode(reader.decoder, out, opts)
+	if err == nil {
+		if _, end := reader.decoder.ReadToken(); end != io.EOF {
+			err = &files.Error{Code: files.Invalid, Err: errors.New("data after JSON reply")}
+		}
+	}
 	if body.N == 0 {
 		return large
 	}
