@@ -41,7 +41,7 @@ func TestCopyOnSynchronousMount(t *testing.T) {
 			GidMappings: []syscall.SysProcIDMap{{HostID: os.Getegid(), Size: 1}},
 		}
 		log, err := cmd.CombinedOutput()
-		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EINVAL) || err == nil && bytes.Contains(log, []byte("--- SKIP: TestCopyOnSynchronousMount ")) {
+		if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EINVAL) || err == nil && bytes.Contains(log, []byte("--- SKIP: TestCopyOnSynchronousMount ")) {
 			t.Skip(err, string(log))
 		}
 		if err != nil {
@@ -64,7 +64,7 @@ func TestCopyOnSynchronousMount(t *testing.T) {
 	dir := t.TempDir()
 	dst, src := dir+"/out", dir+"/data"
 	must(t, os.Mkdir(dst, 0700))
-	if err := unix.Mount("test", dst, "tmpfs", unix.MS_SYNCHRONOUS, "size=32m"); errors.Is(err, unix.EPERM) {
+	if err := unix.Mount("test", dst, "tmpfs", unix.MS_SYNCHRONOUS, "size=32m"); errors.Is(err, os.ErrPermission) {
 		t.Skip(err)
 	} else {
 		must(t, err)
