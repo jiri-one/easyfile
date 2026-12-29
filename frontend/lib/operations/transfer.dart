@@ -24,55 +24,54 @@ String selection(BuildContext context, List<FileRef> files) {
       .opSelection(fmt.number(folders), fmt.number(files.length - folders));
 }
 
-Future<void> transferFiles(
+Future<bool> transferFiles(
   BuildContext context,
   List<FileRef> files,
   Location target, {
   required bool move,
 }) => chooseTarget(context, files, target, move ? JobKind.move : JobKind.copy);
 
-Future<void> packFiles(
+Future<bool> packFiles(
   BuildContext context,
   List<FileRef> files,
   Location target,
 ) => chooseTarget(context, files, target, JobKind.pack);
 
-Future<void> unpackFiles(
+Future<bool> unpackFiles(
   BuildContext context,
   List<FileRef> archives,
   Location target,
 ) => chooseTarget(context, archives, target, JobKind.unpack);
 
-Future<void> chooseTarget(
+/// Whether the user started the job.
+Future<bool> chooseTarget(
   BuildContext context,
   List<FileRef> files,
   Location target,
   JobKind kind,
 ) async {
-  if (files.isEmpty) return;
+  if (files.isEmpty) return false;
   final spec = await showSheet<JobSpec>(
     context,
     (_) => _Target(files, target, kind),
   );
-  if (spec == null || !context.mounted) return;
-  if (kind == JobKind.unpack) {
-    for (final source in spec.sources) {
-      if (!context.mounted) break;
-      await startJob(
-        context,
-        JobSpec(kind: kind, sources: [source], dest: spec.dest),
-      );
-    }
-  } else {
-    await startJob(context, spec);
+  if (spec == null || !context.mounted) return false;
+  if (kind != JobKind.unpack) return startJob(context, spec);
+  var started = true;
+  for (final source in spec.sources) {
+    if (!context.mounted) return false;
+    final job = JobSpec(kind: kind, sources: [source], dest: spec.dest);
+    started = await startJob(context, job) && started;
   }
+  return started;
 }
 
-Future<void> startJob(BuildContext context, JobSpec spec) async {
+Future<bool> startJob(BuildContext context, JobSpec spec) async {
   try {
     await Services.of(context).backend.client.start(spec);
+    return true;
   } catch (error) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     if (spec.kind == JobKind.trash &&
         error is BackendError &&
         error.code == ErrorCode.noTrash) {
@@ -80,6 +79,7 @@ Future<void> startJob(BuildContext context, JobSpec spec) async {
     } else {
       await showProblem(context, error);
     }
+    return false;
   }
 }
 

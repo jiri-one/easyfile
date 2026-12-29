@@ -134,6 +134,10 @@ extension _Actions on _FileWindowState {
       } while (command == Command.fileMenu);
     }
     late final sources = menuFiles ?? p.files;
+    Future<void> start(Future<bool> job) async {
+      if (await job && mounted) p.select(false);
+    }
+
     switch (command) {
       case Command.other:
         activatePanel(1 - side);
@@ -239,11 +243,13 @@ extension _Actions on _FileWindowState {
           }
         }
       case Command.copy || Command.move:
-        await transferFiles(
-          context,
-          sources,
-          target,
-          move: command == Command.move,
+        await start(
+          transferFiles(
+            context,
+            sources,
+            target,
+            move: command == Command.move,
+          ),
         );
       case Command.delete || Command.trash || Command.permanent:
         await deleteFiles(
@@ -308,9 +314,9 @@ extension _Actions on _FileWindowState {
       case Command.openWith:
         await openWith(context, sources);
       case Command.pack:
-        await packFiles(context, sources, target);
+        await start(packFiles(context, sources, target));
       case Command.unpack:
-        await unpackFiles(context, sources, target);
+        await start(unpackFiles(context, sources, target));
       case Command.jobs:
         await showJobs(context);
       case Command.connections:

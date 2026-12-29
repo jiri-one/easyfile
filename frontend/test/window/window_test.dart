@@ -184,6 +184,23 @@ void main() {
     },
   );
 
+  testWidgets('a started copy drops the selection, a cancelled one keeps it', (
+    tester,
+  ) async {
+    final s = Screen();
+    await s.show(tester);
+    final panel = tester.widget<PanelView>(find.byType(PanelView).first).panel;
+    await press(tester, LogicalKeyboardKey.keyA, ctrl: true);
+    await press(tester, LogicalKeyboardKey.f5);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(panel.selected, hasLength(3));
+    await press(tester, LogicalKeyboardKey.f5);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(s.client.lastJob?.sources, hasLength(3));
+    expect(panel.selected, isEmpty);
+  });
+
   testWidgets('Enter in the path returns keys to the panel', (tester) async {
     final s = Screen();
     await s.show(tester);
