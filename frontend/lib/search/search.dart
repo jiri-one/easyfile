@@ -214,7 +214,7 @@ class _SearchState extends State<_Search> {
               Expanded(child: right),
             ],
           );
-    return FileDialog(
+    final dialog = FileDialog(
       title: t.cmdSearch,
       width: 1000,
       actions: [
@@ -285,26 +285,32 @@ class _SearchState extends State<_Search> {
         ),
       ),
     );
+    return InputDecorationTheme(
+      data: InputDecorationTheme.of(context)
+          .copyWith(constraints: BoxConstraints(minHeight: phone ? 48 : 44)),
+      child: dialog,
+    );
   }
-}
 
-Widget _choice<T>(
-  String label,
-  T value,
-  Map<T, String> items,
-  ValueChanged<T> change,
-) => DropdownButtonFormField<T>(
-  initialValue: value,
-  isExpanded: true,
-  decoration: InputDecoration(labelText: label),
-  items: [
-    for (final MapEntry(:key, :value) in items.entries)
-      DropdownMenuItem(
-        value: key,
-        child: Text(value, overflow: TextOverflow.ellipsis),
-      ),
-  ],
-  onChanged: (v) {
-    if (v != null) change(v);
-  },
-);
+  Widget _choice<T>(
+    String label,
+    T value,
+    Map<T, String> items,
+    ValueChanged<T> change,
+  ) => DropdownButtonFormField<T>(
+    initialValue: value,
+    style: Theme.of(context).textTheme.bodyLarge,
+    isExpanded: true,
+    decoration: InputDecoration(labelText: label),
+    items: [
+      for (final MapEntry(:key, :value) in items.entries)
+        DropdownMenuItem(
+          value: key,
+          child: Text(value, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: (v) {
+      if (v != null) change(v);
+    },
+  );
+}

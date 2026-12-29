@@ -46,6 +46,42 @@ void main() {
     client = _Client();
   });
 
+  for (final (size, scale) in [
+    (const Size(1600, 900), 1.71),
+    (const Size(1100, 825), 1.71),
+    (const Size(360, 640), 1.0),
+  ]) {
+    testWidgets('filter menus match the size fields at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final context = await mount(tester, Live(client), scale: scale);
+      askSearch(context, query);
+      await tester.pumpAndSettle();
+      final input = field('Minimum size');
+      final height = tester.getSize(input).height;
+      if (size.width < 600) expect(height, greaterThanOrEqualTo(48));
+      final editor = tester.widget<EditableText>(
+        find.descendant(of: input, matching: find.byType(EditableText)),
+      );
+      for (final (label, value) in [
+        ('Kind', 'All files and folders'),
+        ('Modified', 'Any time'),
+      ]) {
+        final menu = find.byWidgetPredicate(
+          (w) => w is InputDecorator && w.decoration.labelText == label,
+        );
+        final style = DefaultTextStyle.of(tester.element(find.text(value)))
+            .style;
+        expect(style.fontSize, editor.style.fontSize);
+        expect(style.height, editor.style.height);
+        expect(tester.getSize(menu).height, closeTo(height, 1));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+  }
+
   testWidgets('Enter submits from the name field with a physical keyboard', (
     tester,
   ) async {
