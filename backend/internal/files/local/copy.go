@@ -36,7 +36,7 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 	options.Mode = nil
 	options.Modified = nil
 	write := func(out *os.File) error {
-		if err := copyData(in, out, options.Offset, e.Size, st.Blocks*512 < e.Size, advance); err != nil {
+		if err := copyData(ctx, in, out, options.Offset, e.Size, st.Blocks*512 < e.Size, advance); err != nil {
 			return err
 		}
 		now, err := os.Lstat(Decode(src))
@@ -57,8 +57,11 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 }
 
 func compareContents(ctx context.Context, in, out *os.File, size int64) error {
-	buf := buffers.Get().(*[1 << 20]byte)
-	defer buffers.Put(buf)
+	buf := takeBlock(ctx)
+	if buf == nil {
+		return ctx.Err()
+	}
+	defer func() { blocks <- buf }()
 	for pos := int64(0); pos < size; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -82,8 +85,28 @@ func changed(p string) error {
 	return &files.Error{Code: files.Invalid, Path: p, Err: errors.New("source changed during copy")}
 }
 
-func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64) error) error {
-	if pos != 0 {
+func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse bool, advance func(int64) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	parallel := synchronous(out)
+	if parallel && pos > 0 {
+		// A later write may have extended the part past an unfinished block.
+		repeat := min(pos, writeWindow)
+		pos -= repeat
+		if sparse {
+			if err := out.Truncate(pos); err != nil {
+				return err
+			}
+		}
+		report := advance
+		advance = func(n int64) error {
+			skip := min(n, repeat)
+			repeat -= skip
+			return report(n - skip)
+		}
+	}
+	if !parallel && pos != 0 {
 		if _, err := in.Seek(pos, io.SeekStart); err != nil {
 			return err
 		}
@@ -92,7 +115,7 @@ func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64
 		end := size
 		if sparse {
 			data, err := in.Seek(pos, unix.SEEK_DATA)
-			if errors.Is(err, unix.ENXIO) {
+			if errors.Is(err, unix.ENXIO) || err == nil && data >= size {
 				if err := out.Truncate(size); err != nil {
 					return err
 				}
@@ -119,7 +142,13 @@ func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64
 				return err
 			}
 		}
-		if err := copyExtent(in, out, end-pos, advance); err != nil {
+		var err error
+		if parallel {
+			err = copySynchronous(ctx, in, out, pos, end-pos, advance)
+		} else {
+			err = copyExtent(in, out, end-pos, advance)
+		}
+		if err != nil {
 			return err
 		}
 		pos = end
@@ -128,7 +157,7 @@ func copyData(in, out *os.File, pos, size int64, sparse bool, advance func(int64
 }
 
 func copyExtent(in, out *os.File, size int64, advance func(int64) error) error {
-	// ReadFrom falls back to 32 KiB writes, too small on synchronous mounts.
+	// ReadFrom would fall back to 32 KiB writes across disks.
 	if size > 32<<10 {
 		n, err := unix.CopyFileRange(int(in.Fd()), nil, int(out.Fd()), nil, int(min(size, 1<<20)), 0)
 		switch err {
