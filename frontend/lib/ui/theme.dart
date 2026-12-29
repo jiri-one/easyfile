@@ -67,6 +67,7 @@ ThemeData fileTheme({
   );
   final theme = ThemeData(
     fontFamily: fontFamily,
+    visualDensity: VisualDensity.standard,
     colorScheme: const ColorScheme.light(
       primary: ink,
       onPrimary: Colors.white,

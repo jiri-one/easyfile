@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 String? _locale(String variable, Map<String, String> environment) {
   for (final key in ['LC_ALL', variable, 'LANG']) {
@@ -27,9 +27,10 @@ class Formats {
   Formats({required String numeric, required String time})
     : _integer = NumberFormat.decimalPattern(numeric),
       _decimal = NumberFormat('#,##0.0', numeric),
-      _date = time.startsWith('cs')
-          ? DateFormat('dd.MM.yy H:mm', time)
-          : DateFormat.yMd(time).add_jm();
+      _day = time.startsWith('cs')
+          ? DateFormat('dd.MM.yy', time)
+          : DateFormat.yMd(time),
+      _time = DateFormat.jm(time);
 
   static Formats of(BuildContext context) =>
       system(Localizations.localeOf(context).toString());
@@ -55,10 +56,15 @@ class Formats {
   static final _cache = <(String?, String?, String), Formats>{};
   final NumberFormat _integer;
   final NumberFormat _decimal;
-  final DateFormat _date;
+  final DateFormat _day;
+  final DateFormat _time;
 
   String number(int value) => _integer.format(value);
-  String date(DateTime value) => _date.format(value);
+  String date(DateTime value) => '${_day.format(value)} ${_time.format(value)}';
+
+  /// Only the time for a file of today, only the day for an older one.
+  String shortDate(DateTime value) =>
+      (DateUtils.isSameDay(value, DateTime.now()) ? _time : _day).format(value);
   String size(int bytes) {
     if (bytes < 1024) return '${number(bytes)} B';
     const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];

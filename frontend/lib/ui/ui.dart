@@ -11,6 +11,16 @@ bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
 String withKeys(String label, String keys) =>
     keys.isEmpty ? label : '$label ($keys)';
 
+double boldWidth(BuildContext context, String text) => TextPainter.computeWidth(
+  text: TextSpan(
+    text: text,
+    style: Theme.of(context).textTheme.bodyMedium!
+        .copyWith(fontWeight: FontWeight.bold),
+  ),
+  textScaler: MediaQuery.textScalerOf(context),
+  textDirection: Directionality.of(context),
+).ceilToDouble();
+
 class ToolButton extends StatelessWidget {
   const ToolButton(this.icon, this.tooltip, this.onPressed, {super.key});
   final IconData icon;

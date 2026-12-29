@@ -13,6 +13,8 @@ import 'edit.dart';
 import 'order.dart';
 import 'tabs.dart';
 
+final _longDate = DateTime(2028, 12, 28, 22, 58);
+
 class FileTable extends StatefulWidget {
   const FileTable({
     super.key,
@@ -96,6 +98,7 @@ class _FileTableState extends State<FileTable> {
     Formats formats,
     AppLocalizations t,
     List<double> widths,
+    bool shortDate,
   ) {
     final row = panel.item(i);
     final name = row?.entry.name ?? '..';
@@ -112,7 +115,11 @@ class _FileTableState extends State<FileTable> {
     final cursor = panel.cursor == i;
     final dark = widget.active && cursor;
     final color = dark ? Colors.white : ink;
-    final date = row == null ? '' : formats.date(row.entry.modifiedTime);
+    final date = row == null
+        ? ''
+        : shortDate
+        ? formats.shortDate(row.entry.modifiedTime)
+        : formats.date(row.entry.modifiedTime);
     final size = panel.counting(id)
         ? '…'
         : panel.sizes.containsKey(id)
@@ -345,40 +352,30 @@ class _FileTableState extends State<FileTable> {
     );
   }
 
-  List<double> _layout(double width, double font) {
-    if (width < math.max(380, font * 18) || isPhone(context)) return [width];
-    double boldWidth(String label) =>
-        10 +
-        TextPainter.computeWidth(
-          text: TextSpan(
-            text: label,
-            style: Theme.of(context).textTheme.bodyMedium!
-                .copyWith(fontWeight: FontWeight.bold),
-          ),
-          textScaler: MediaQuery.textScalerOf(context),
-          textDirection: Directionality.of(context),
-        ).ceilToDouble();
+  double _column(String longest) => boldWidth(context, longest) + 10;
 
-    final other =
-        widget.tabs.widths ??
-        [
-          math.max(boldWidth('docx'), font * 2.9),
-          math.max(
-            boldWidth(AppLocalizations.of(context).panelFolder),
-            boldWidth('999,9 GiB'),
-          ),
-          math.max(boldWidth('30.09.26 23:59'), font * 7.7),
-        ];
+  List<double> _layout(double width, double font, double fullDate) {
+    if (width < math.max(380, font * 18) || isPhone(context)) return [width];
+    final t = AppLocalizations.of(context);
+    final ext = math.max(_column('docx'), font * 2.9);
+    final size = math.max(_column(t.panelFolder), _column('999,9 GiB'));
+    final date = width - ext - size - fullDate < width * .4
+        ? math.max(
+            _column(Formats.of(context).shortDate(_longDate)),
+            _column(t.panelModified),
+          )
+        : fullDate;
+    final other = widget.tabs.widths ?? [ext, size, date];
     final total = other.reduce((a, b) => a + b);
     final minimum = widget.tabs.widths == null
         ? math.max(96.0, width * .27)
         : 80.0;
-    final ext = math.min(other.first, (width - minimum) * .4);
+    final first = math.min(other.first, (width - minimum) * .4);
     final rest = total - other.first;
-    final factor = math.min(1.0, (width - minimum - ext) / rest);
+    final factor = math.min(1.0, (width - minimum - first) / rest);
     return [
-      width - ext - rest * factor,
-      ext,
+      width - first - rest * factor,
+      first,
       other[1] * factor,
       other[2] * factor,
     ];
@@ -390,9 +387,11 @@ class _FileTableState extends State<FileTable> {
     final formats = Formats.of(context);
     final font = MediaQuery.textScalerOf(context).scale(14);
     final header = math.max(isPhone(context) ? 48.0 : 36.0, font * 1.2 + 6);
+    final fullDate = _column(formats.date(_longDate));
     return LayoutBuilder(
       builder: (context, constraints) {
-        final widths = _widths ?? _layout(constraints.maxWidth, font);
+        final widths = _widths ?? _layout(constraints.maxWidth, font, fullDate);
+        final shortDate = widths.length == 4 && widths[3] < fullDate;
         final height = widths.length == 1
             ? math.max(48.0, font * 2.15 + 8)
             : header;
@@ -427,7 +426,14 @@ class _FileTableState extends State<FileTable> {
                           builder: (context, cursor, _) {
                             if (highlighted != (index == cursor)) {
                               highlighted = index == cursor;
-                              row = _row(index, font, formats, t, widths);
+                              row = _row(
+                                index,
+                                font,
+                                formats,
+                                t,
+                                widths,
+                                shortDate,
+                              );
                             }
                             return row!;
                           },

@@ -206,12 +206,22 @@ class FunctionBar extends StatelessWidget {
             Command.fileMenu,
           ]
         : _buttons;
+    final labels = [
+      for (final cmd in commands)
+        [?cmd.bindings(settings).firstOrNull, cmd.label(t)].join(' '),
+    ];
+    final widths = [for (final label in labels) boldWidth(context, label)];
+    const padding = 12.0;
+    // Widths follow the labels, so that all of them get the same size.
+    final room = MediaQuery.sizeOf(context).width - padding * labels.length;
+    final scale = math.min(1.0, room / widths.reduce((a, b) => a + b));
     return SizedBox(
       height: height,
       child: Row(
         children: [
-          for (final cmd in commands)
+          for (final (i, cmd) in commands.indexed)
             Expanded(
+              flex: phone ? 1 : (widths[i] * scale + padding).round(),
               child: Tooltip(
                 message: cmd.tooltip(context, settings),
                 child: TextButton(
@@ -229,11 +239,7 @@ class FunctionBar extends StatelessWidget {
                       : FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            [
-                              if (cmd.bindings(settings).isNotEmpty)
-                                cmd.bindings(settings).first,
-                              cmd.label(t),
-                            ].join(' '),
+                            labels[i],
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),

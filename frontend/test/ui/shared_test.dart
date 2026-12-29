@@ -18,6 +18,10 @@ void main() {
       expect(messageLocale(env), const Locale('en'));
       final f = Formats.system('en', env);
       expect(f.date(DateTime(2022, 9, 2, 3, 8)), '02.09.22 3:08');
+      expect(f.shortDate(DateTime(2022, 9, 2, 3, 8)), '02.09.22');
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day, 3, 8);
+      expect(f.shortDate(today), '3:08');
       expect(f.size(1216), '1,2 KiB');
       expect(f.size(0), '0 B');
       expect(f.number(12345), '12\u00a0345');

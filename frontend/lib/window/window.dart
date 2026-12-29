@@ -346,13 +346,17 @@ class _FileWindowState extends State<FileWindow> {
           '${AppLocalizations.of(context).panelLine(Formats.of(context).number(line))}  $text';
     } else if (current != null) {
       final entry = current.entry;
-      final type = host.typeOf(entry);
+      final formats = Formats.of(context);
       label = [
         entry.name,
         if (entry.target != null) '→ ${entry.target}',
-        if (!entry.isFolder) '(${Formats.of(context).size(entry.size)})',
-        type.description,
+        if (!entry.isFolder) '(${formats.size(entry.size)})',
+        formats.date(entry.modifiedTime),
+        host.typeOf(entry).description,
       ].join('  ');
+    } else if (panel.length > 0) {
+      final up = panel.results ? panel.folder : panel.folder.parent;
+      label = '..  → ${backend.address(up)}';
     }
     return Align(
       alignment: Alignment.centerLeft,
