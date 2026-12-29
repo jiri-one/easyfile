@@ -60,6 +60,8 @@ Kód platí jednou a deset minut. Potom se zařízení poznají podle svých kl�
 
 Spárované zařízení může v EasyFile se soubory dělat všechno, co váš účet. Párujte jen zařízení, kterým věříte, a port TCP 13279 nechte jen ve své síti. `easyfile-backend devices` vypíše spárovaná zařízení a `easyfile-backend forget ID` jedno odebere.
 
+Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho nestačí, protože mohlo přečíst i tajný klíč zařízení, na které mělo přístup. Tam zvolte **Odebrat všechna a změnit klíč**, nebo spusťte `easyfile-backend forget --all`. Ostatní pak spárujte znovu.
+
 ## Klávesy
 
 | Klávesa | |

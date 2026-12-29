@@ -60,6 +60,8 @@ The code works once and for ten minutes. Then the machines know each other by th
 
 The paired machine can do in EasyFile everything that your account can do with the files there. Pair only machines you trust, and keep TCP port 13279 inside your network. `easyfile-backend devices` lists the paired machines and `easyfile-backend forget ID` removes one.
 
+Removing is not enough for a **lost or stolen machine**, because it could read the secret key of the machine that let it in. There choose **Revoke all and change the key**, or run `easyfile-backend forget --all`. Then pair the others again.
+
 ## Keyboard
 
 | Key | |

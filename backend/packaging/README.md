@@ -21,10 +21,12 @@ systemctl --user enable --now easyfile-backend
 
 Run the commands as the same user over SSH. The CLI uses the service's Unix
 socket in `$XDG_RUNTIME_DIR/easyfile`. `easyfile-backend forget ID` stops
-letting a device in. After updating the executable, run
-`systemctl --user restart easyfile-backend`. The service blocks privilege
-elevation, including setuid FUSE helpers. For desktop use, let the app start
-its own backend.
+letting a device in. If a device was stolen, run `easyfile-backend forget --all`
+instead, which also changes the server's key, and pair the others again.
+
+After updating the executable, run `systemctl --user restart easyfile-backend`.
+The service blocks privilege elevation, including setuid FUSE helpers. For
+desktop use, let the app start its own backend.
 
 ## Container
 

@@ -19,11 +19,12 @@ import (
 
 const usage = `Usage: easyfile-backend COMMAND
 
-  serve       run the backend; --listen lets paired devices in
-  pair        show a one-time code for a new device
-  devices     list the devices that are let in
-  forget ID   stop letting a device in
-  version     show the version
+  serve          run the backend; --listen lets paired devices in
+  pair           show a one-time code for a new device
+  devices        list the devices that are let in
+  forget ID      stop letting a device in
+  forget --all   let no device in and change the key of this machine
+  version        show the version
 `
 
 func main() {
