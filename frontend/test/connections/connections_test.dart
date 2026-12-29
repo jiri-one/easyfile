@@ -26,6 +26,7 @@ class _Client extends FakeClient {
   final attempts =
       <({String? code, String? password, bool save, String? hostKey})>[];
   Connection? stored;
+  Object? refusal;
   String? removed;
   String? disconnected;
   String? revoked;
@@ -52,6 +53,7 @@ class _Client extends FakeClient {
 
   @override
   Future<Connection> addConnection(Connection connection) async {
+    if (refusal case final error?) throw error;
     stored = connection;
     return nas;
   }
@@ -95,6 +97,9 @@ class _Client extends FakeClient {
 
   @override
   Future<void> removeDevice(String id) async => revoked = id;
+
+  @override
+  Future<void> removeDevices() async => revoked = 'all';
 }
 
 void main() {
@@ -126,6 +131,31 @@ void main() {
       expect(await location, const Location('/data', fs: 'nas'));
     },
   );
+
+  testWidgets('a refused form shows why above the keyboard', (tester) async {
+    tester.view.physicalSize = const Size(384, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    client.refusal = const BackendError(ErrorCode.invalid, 'address');
+    final context = await mount(tester, backend);
+    showConnections(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add connection'));
+    await tester.pumpAndSettle();
+    final connect = find.text('Connect');
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    final hint = find.textContaining('Enter an address').hitTestable();
+    expect(hint, findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'nas:x');
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(hint, findsOneWidget);
+    client.refusal = const BackendError(ErrorCode.internal, 'disk');
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('disk').hitTestable(), findsOneWidget);
+  });
 
   testWidgets(
     'invalid codes stay local and wrong codes explain machine mismatch',
@@ -181,10 +211,31 @@ void main() {
     },
   );
 
-  testWidgets('a changed host key blocks continuing', (tester) async {
+  testWidgets('a machine with a new key needs a new code', (tester) async {
     client.replies.add(const BackendError(ErrorCode.hostKeyChanged, ''));
     final context = await mount(tester, backend);
     final success = connectTo(context, nas);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('has a new key'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'KD7F-M2QX-9RTA-5HJK');
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
+    expect(client.attempts.last.code, 'KD7FM2QX9RTA5HJK');
+    expect(await success, isTrue);
+  });
+
+  testWidgets('a changed host key blocks continuing', (tester) async {
+    client.replies.add(const BackendError(ErrorCode.hostKeyChanged, ''));
+    final context = await mount(tester, backend);
+    final success = connectTo(
+      context,
+      const Connection(
+        id: 'office',
+        name: 'Office',
+        kind: ConnectionKind.sftp,
+        address: 'office',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('has changed'), findsOneWidget);
     expect(find.text('Trust this key'), findsNothing);
@@ -302,6 +353,12 @@ void main() {
       await tester.tap(find.text('Revoke access').last);
       await tester.pumpAndSettle();
       expect(client.revoked, 'old');
+      await tester.tap(find.text('Revoke all and change the key'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revoke all and change the key').last);
+      await tester.pumpAndSettle();
+      expect(client.revoked, 'all');
+      expect(find.text('No machines paired'), findsOneWidget);
       await tester.tap(find.text('Show pairing code'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 11));

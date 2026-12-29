@@ -38,8 +38,13 @@ class _ConnectState extends State<_Connect> {
 
   ErrorCode? get _reason =>
       _error is BackendError ? (_error as BackendError).code : null;
+  bool get _newKey =>
+      _reason == ErrorCode.hostKeyChanged &&
+      widget.connection.kind == ConnectionKind.easyfile;
   bool get _code =>
-      _reason == ErrorCode.needsCode || _reason == ErrorCode.wrongCode;
+      _reason == ErrorCode.needsCode ||
+      _reason == ErrorCode.wrongCode ||
+      _newKey;
   bool get _password => _reason == ErrorCode.needsPassword;
   bool get _unknown => _reason == ErrorCode.unknownHost;
 
@@ -127,6 +132,7 @@ class _ConnectState extends State<_Connect> {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ] else ...[
+            if (_newKey) Text(t.connNewKey),
             if (_code) Text(t.connPairHint),
             if (_reason == ErrorCode.wrongCode) Text(t.dialogWrongCode),
             FileField(

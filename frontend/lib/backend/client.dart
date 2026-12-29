@@ -159,6 +159,8 @@ class BackendClient {
 
   Future<void> removeDevice(String id) => _send('DELETE', 'devices/$id');
 
+  Future<void> removeDevices() => _send('DELETE', 'devices');
+
   Future<List<Trashed>> trash([String fs = local]) =>
       _getList('trash', Trashed.fromJson, {'fs': fs});
 

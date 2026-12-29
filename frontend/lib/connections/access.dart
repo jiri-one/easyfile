@@ -132,6 +132,22 @@ class _AccessState extends State<_Access> {
     }
   }
 
+  Future<void> _removeAll() async {
+    final t = AppLocalizations.of(context);
+    if (await confirmAction(
+          context,
+          t.connRevokeAll,
+          t.connRevokeAllQuestion,
+          t.connRevokeAll,
+        ) &&
+        mounted) {
+      await _run(() async {
+        await _client.removeDevices();
+        _devices.clear();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
@@ -153,7 +169,7 @@ class _AccessState extends State<_Access> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (_error != null) ErrorMessage(_error!),
+          if (_error != null) Revealed(child: ErrorMessage(_error!)),
           if (settings == null && _busy) Text(t.dialogLoading),
           if (settings != null) ...[
             Padding(
@@ -225,6 +241,11 @@ class _AccessState extends State<_Access> {
                     _busy ? null : () => _remove(device),
                   ),
                 ],
+              ),
+            if (_devices.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FileButton(t.connRevokeAll, _busy ? null : _removeAll),
               ),
           ],
         ],
