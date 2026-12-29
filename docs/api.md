@@ -92,7 +92,7 @@ An **entry**:
 | `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. |
 | `POST /v1/mkdir` | `{"fs", "path"}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
-| `POST /v1/symlink` | `{"fs", "path", "target"}` |
+| `POST /v1/symlink` | `{"fs", "path", "target"}`. Backends may send `"replace": true` to replace an existing entry atomically on the receiving machine. |
 | `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. |
 | `POST /v1/attributes` | `{"fs", "path", "mode", "modified"}`. Missing fields stay as they are. |
 | `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |

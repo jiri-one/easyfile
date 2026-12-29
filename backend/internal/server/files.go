@@ -201,7 +201,13 @@ func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
 }
 
 func symlink(ctx context.Context, req *fileRequest) (any, error) {
-	return nil, req.place.Symlink(ctx, req.Target, req.Path)
+	// A write ticket cannot rename or delete even a temporary link.
+	if grant, ok := req.place.(*ticketFS); ok && req.Replace {
+		return nil, grant.write(req.Path, false, func(at string) error {
+			return operations.WriteLink(ctx, grant.disk, req.Target, at, true)
+		})
+	}
+	return nil, operations.WriteLink(ctx, req.place, req.Target, req.Path, req.Replace)
 }
 
 func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {

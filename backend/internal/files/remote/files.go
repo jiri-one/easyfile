@@ -151,6 +151,11 @@ func (c *Client) Symlink(ctx context.Context, target, path string) error {
 	return c.JSON(ctx, "POST", "symlink", nil, map[string]string{"path": path, "target": target}, nil)
 }
 
+func (c *Client) ReplaceSymlink(ctx context.Context, target, path string) error {
+	body := map[string]any{"path": path, "target": target, "replace": true}
+	return c.JSON(ctx, "POST", "symlink", nil, body, nil)
+}
+
 func (c *Client) Rename(ctx context.Context, from, to string, replace bool) error {
 	return c.JSON(ctx, "POST", "rename", nil, map[string]any{"from": from, "to": to, "replace": replace}, nil)
 }

@@ -76,9 +76,18 @@ func TestDirectJobs(t *testing.T) {
 			if err := os.WriteFile(b.Dirs.Home+"/file", []byte("old"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Symlink("file", a.Dirs.Home+"/link"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("old", b.Dirs.Home+"/link"); err != nil {
+				t.Fatal(err)
+			}
 			spec := api.JobSpec{Kind: api.Move, Conflicts: api.Ask,
-				Sources: []api.Location{{FS: from, Path: a.Dirs.Home + "/file"}},
-				Dest:    &api.Location{FS: to, Path: b.Dirs.Home},
+				Sources: []api.Location{
+					{FS: from, Path: a.Dirs.Home + "/file"},
+					{FS: from, Path: a.Dirs.Home + "/link"},
+				},
+				Dest: &api.Location{FS: to, Path: b.Dirs.Home},
 			}
 			data, _ := json.Marshal(spec)
 			resp := call(t, pc, "POST", "jobs", string(data), 200)
@@ -119,8 +128,13 @@ func TestDirectJobs(t *testing.T) {
 			if done.ErrorCount != 0 || contents(t, b.Local, b.Dirs.Home+"/file") != "original" {
 				t.Fatal(done)
 			}
-			if _, err := os.Stat(a.Dirs.Home + "/file"); !os.IsNotExist(err) {
-				t.Fatal("move source remained")
+			if link, err := os.Readlink(b.Dirs.Home + "/link"); err != nil || link != "file" {
+				t.Fatal("wrong link", link, err)
+			}
+			for _, name := range []string{"file", "link"} {
+				if _, err := os.Lstat(a.Dirs.Home + "/" + name); !os.IsNotExist(err) {
+					t.Fatal("move source remained", name)
+				}
 			}
 			for _, s := range []*Server{a, b} {
 				data, err := os.ReadFile(s.Dirs.State + "/identity.json")

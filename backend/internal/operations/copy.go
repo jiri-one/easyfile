@@ -21,19 +21,27 @@ func (p *plan) copyLink(task *item) error {
 	return p.writeLink(task)
 }
 
-func (p *plan) writeLink(task *item) error {
-	name := task.target
-	if task.replace {
-		name = path.Join(path.Dir(name), "."+rand.Text()+".part")
+func WriteLink(ctx context.Context, dest files.FS, target, name string, replace bool) error {
+	if !replace {
+		return dest.Symlink(ctx, target, name)
 	}
-	if err := p.dest.Symlink(p.ctx, task.entry.Target, name); err != nil {
+	if client, ok := dest.(*remote.Client); ok {
+		return client.ReplaceSymlink(ctx, target, name)
+	}
+	tmp := path.Join(path.Dir(name), "."+rand.Text()+".part")
+	if err := dest.Symlink(ctx, target, tmp); err != nil {
 		return err
 	}
-	if task.replace {
-		if err := p.dest.Rename(p.ctx, name, task.target, true); err != nil {
-			p.dest.Remove(p.ctx, name)
-			return err
-		}
+	if err := dest.Rename(ctx, tmp, name, true); err != nil {
+		dest.Remove(context.WithoutCancel(ctx), tmp)
+		return err
+	}
+	return nil
+}
+
+func (p *plan) writeLink(task *item) error {
+	if err := WriteLink(p.ctx, p.dest, task.entry.Target, task.target, task.replace); err != nil {
+		return err
 	}
 	if _, ok := p.dest.(*local.FS); ok {
 		attrs := files.Attributes{Modified: &task.entry.Modified}

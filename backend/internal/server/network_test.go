@@ -76,6 +76,15 @@ func TestDeviceAndTicket(t *testing.T) {
 	if err = put(write, base+"/link/outside"); err == nil {
 		t.Fatal("write escaped")
 	}
+	if err = write.ReplaceSymlink(ctx, "file", base+"/link/outside"); err == nil {
+		t.Fatal("link replacement escaped")
+	}
+	if err = write.Rename(ctx, file, base+"/other", true); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal("write ticket allowed a rename", err)
+	}
+	if err = write.Remove(ctx, file); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal("write ticket allowed a deletion", err)
+	}
 	if err = move.Remove(ctx, base+"/link/outside"); err == nil {
 		t.Fatal("delete escaped")
 	}
