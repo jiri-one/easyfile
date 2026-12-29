@@ -1,0 +1,113 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:easyfile/backend/backend.dart';
+import 'package:easyfile/backend/client.dart';
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/platform/host.dart';
+
+Entry file(String name, {int size = 10, int modified = 0}) =>
+    Entry(name: name, kind: EntryKind.file, size: size, modified: modified);
+Entry dir(String name) => Entry(name: name, kind: EntryKind.dir);
+
+class TestBackend extends Backend {
+  TestBackend(super.client);
+  final updates = StreamController<Location>.broadcast();
+  final peers = <String, Connection>{};
+  Set<Location> folders = {};
+
+  @override
+  Stream<Location> get changes => updates.stream;
+  @override
+  Connection? connection(String id) => peers[id];
+  @override
+  List<Connection> get connections => peers.values.toList();
+  @override
+  set watched(Set<Location> value) => folders = value;
+  @override
+  void dispose() {
+    updates.close();
+    super.dispose();
+  }
+}
+
+class TestClient extends Fake implements BackendClient {
+  List<Entry> entries = [dir('Projects'), file('notes.txt'), file('data.csv')];
+  final requests = <Location>[];
+  final aborted = <Location>[];
+  final delayed = <Location, Completer<Listing>>{};
+  final errors = <Location, Object>{};
+  Space? space;
+  JobSpec? lastJob;
+  Location? renamed;
+  String? newPath;
+
+  @override
+  Future<Listing> list(Location folder, {Future<void>? abort}) async {
+    requests.add(folder);
+    abort?.then((_) => aborted.add(folder));
+    if (delayed[folder] case final c?) return c.future;
+    if (errors[folder] case final error?) throw error;
+    return Listing(path: folder.path, entries: entries, space: space);
+  }
+
+  @override
+  Future<void> rename(Location from, String to, {bool replace = false}) async {
+    renamed = from;
+    newPath = to;
+    entries = [
+      for (final entry in entries)
+        entry.name == from.name ? file(Location(to).name) : entry,
+    ];
+  }
+
+  @override
+  Future<TreeSize> size(Location folder, {Future<void>? abort}) async =>
+      TreeSize.fromJson({'files': 2, 'dirs': 1, 'bytes': 123});
+  @override
+  Future<List<Place>> places([String fs = local]) async => [
+    Place.fromJson({'kind': 'home', 'path': '/home'}),
+  ];
+  @override
+  void close() {}
+}
+
+class TestHost extends Fake implements Host {
+  List<Location>? opened;
+  ClipboardFiles? clipboard;
+  String? command;
+  @override
+  Stream<String> get requestedFolders => const Stream.empty();
+  @override
+  Stream<WindowState> get windowState => const Stream.empty();
+  @override
+  FileType typeOf(Entry entry) => (mime: 'text/plain', description: 'Text');
+  @override
+  Future<void> open(
+    BackendClient client,
+    List<Location> files, [
+    Program? program,
+  ]) async {
+    opened = files;
+  }
+
+  @override
+  Future<void> copyFiles(BackendClient client, ClipboardFiles files) async {
+    clipboard = (
+      files: [for (final f in files.files) Location('/clipboard/${f.name}')],
+      cut: files.cut,
+    );
+  }
+
+  @override
+  Future<ClipboardFiles?> pasteFiles() async => clipboard;
+  @override
+  Future<void> openTerminal(
+    Location folder, {
+    Connection? connection,
+    String? command,
+    String? terminal,
+  }) async {
+    this.command = command;
+  }
+}

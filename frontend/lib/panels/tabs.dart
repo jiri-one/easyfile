@@ -1,0 +1,137 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../backend/backend.dart';
+import '../backend/models.dart';
+import 'controller.dart';
+import 'order.dart';
+
+class PanelTabs extends ChangeNotifier {
+  PanelTabs(this.backend, Location home, {required this.hidden, Json? saved}) {
+    if (saved?['tabs'] case final List tabs) {
+      for (final data in tabs) {
+        if (data case {'fs': final String fs, 'path': final String path}
+            when path.startsWith('/')) {
+          _tabs.add(
+            PanelController(
+              backend,
+              Location(path, fs: fs),
+              hidden: hidden,
+              sort:
+                  ColumnId.values
+                      .where((v) => v.name == data['sort'])
+                      .firstOrNull ??
+                  ColumnId.name,
+              descending: data['descending'] == true,
+            ),
+          );
+        }
+      }
+    }
+    if (_tabs.isEmpty) {
+      _tabs.add(PanelController(backend, home, hidden: hidden));
+    }
+    if (saved?['index'] case final int index) {
+      active = index.clamp(0, _tabs.length - 1);
+    }
+    if (saved?['widths'] case final List widths
+        when widths.length == 3 && widths.every((n) => n is num && n > 0)) {
+      this.widths = widths.cast<num>().map((n) => n.toDouble()).toList();
+    }
+    _changes = backend.changes.listen((location) {
+      if (location == panel.folder) panel.changed();
+    });
+    backend.addListener(_connectionChanged);
+    _activate();
+  }
+
+  final Backend backend;
+  final _tabs = <PanelController>[];
+  late final StreamSubscription<Location> _changes;
+  bool hidden;
+  int active = 0;
+  List<double>? widths;
+  bool _offline = false;
+  int get count => _tabs.length;
+  PanelController get panel => _tabs[active];
+  PanelController operator [](int index) => _tabs[index];
+
+  Json toJson() => {
+    'index': active,
+    'tabs': [
+      for (final tab in _tabs)
+        {
+          ...tab.folder.toJson(),
+          'sort': tab.sort.name,
+          'descending': tab.descending,
+        },
+    ],
+    'widths': ?widths,
+  };
+
+  void _connectionChanged() {
+    if (_offline != panel.offline) panel.reload();
+    notifyListeners();
+  }
+
+  void _activate() {
+    _offline = panel.offline;
+    panel.hidden = hidden;
+    panel.addListener(_panelChanged);
+    panel.reload();
+  }
+
+  void _panelChanged() {
+    _offline = panel.offline;
+    notifyListeners();
+  }
+
+  void show(int index) {
+    panel.removeListener(_panelChanged);
+    active = index % count;
+    _activate();
+  }
+
+  void add([Location? folder]) {
+    _tabs.add(
+      PanelController(
+        backend,
+        folder ?? panel.folder,
+        hidden: hidden,
+        sort: panel.sort,
+        descending: panel.descending,
+      ),
+    );
+    show(count - 1);
+  }
+
+  void close([int? index]) {
+    if (count == 1) return;
+    final i = index ?? active;
+    final wasActive = i == active;
+    _tabs.removeAt(i).dispose();
+    if (i < active || active == count) active--;
+    if (wasActive) {
+      _activate();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void showHidden(bool value) {
+    if (hidden == value) return;
+    hidden = panel.hidden = value;
+    panel.reload(cached: true);
+  }
+
+  @override
+  void dispose() {
+    _changes.cancel();
+    backend.removeListener(_connectionChanged);
+    for (final tab in _tabs) {
+      tab.dispose();
+    }
+    super.dispose();
+  }
+}

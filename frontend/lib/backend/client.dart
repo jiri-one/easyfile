@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'models.dart';
@@ -31,8 +32,20 @@ class BackendClient {
   Future<List<Place>> places([String fs = local]) =>
       _getList('places', Place.fromJson, {'fs': fs});
 
-  Future<Listing> list(Location folder) async =>
-      Listing.fromJson(await _get('list', folder.toQuery()));
+  Future<Listing> list(Location folder, {Future<void>? abort}) async {
+    final request = await _open('GET', 'list', folder.toQuery());
+    unawaited(abort?.then((_) => request.abort()));
+    final response = await _close(request);
+    final buffer = BytesBuilder(copy: false);
+    await response.forEach(buffer.add);
+    return _listing(buffer.takeBytes());
+  }
+
+  static Future<Listing> _listing(Uint8List bytes) async {
+    Listing decode() => Listing.fromJson(_decoder.convert(bytes) as Json);
+    if (bytes.length < 256 * 1024) return decode();
+    return Isolate.run(decode);
+  }
 
   Future<Details> stat(Location file) async =>
       Details.fromJson(await _get('stat', file.toQuery()));
