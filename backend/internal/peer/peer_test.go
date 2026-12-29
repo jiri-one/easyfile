@@ -2,6 +2,7 @@ package peer
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,7 +131,7 @@ func TestTokenValidation(t *testing.T) {
 	id = load(t, dir)
 	a, err := id.Authorize(ticket.Token)
 	if err != nil || a.Subject != d.ID || a.Rights != api.Read ||
-		a.ID != ticket.ID || a.Paths[0] != req.Paths[0] {
+		a.ID != ticket.ID || !a.Paths[req.Paths[0]] {
 		t.Fatal("ticket lost on restart")
 	}
 	if err = id.Revoke(d.ID, ticket.ID); err != nil {
@@ -151,5 +152,29 @@ func TestTokenValidation(t *testing.T) {
 		if _, err = id.Authorize(tok); err == nil {
 			t.Fatal("removed device still works")
 		}
+	}
+}
+
+func TestTicketSizeIndependentOfSelection(t *testing.T) {
+	dir := t.TempDir()
+	id := load(t, dir)
+	_, d, err := id.Accept(Join{Name: "phone", Code: id.Begin(nil).Code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := make([]string, 20000)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("/share/document-%d", i)
+	}
+	ticket, err := id.Issue(d.ID, api.TicketRequest{Paths: paths, Rights: api.Read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ticket.Token) > 1024 {
+		t.Fatalf("ticket has %d bytes", len(ticket.Token))
+	}
+	a, err := load(t, dir).Authorize(ticket.Token)
+	if err != nil || len(a.Paths) != len(paths) {
+		t.Fatal("lost selection after restart", err)
 	}
 }

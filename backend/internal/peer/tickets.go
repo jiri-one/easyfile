@@ -11,14 +11,26 @@ import (
 )
 
 type grant struct {
-	ID, Device string
-	Expires    int64
+	Access
+	Expires int64
 }
 
 type Access struct {
+	ID, Subject string
+	Paths       map[string]bool
+	Rights      api.Rights
+}
+
+type claims struct {
 	jwt.RegisteredClaims
-	Paths  []string   `json:"paths,omitempty"`
-	Rights api.Rights `json:"rights,omitempty"`
+}
+
+func set(names []string) map[string]bool {
+	out := make(map[string]bool, len(names))
+	for _, name := range names {
+		out[name] = true
+	}
+	return out
 }
 
 func (id *Identity) Devices() []api.Device {
@@ -38,12 +50,12 @@ func (id *Identity) Forget(device string) error {
 		return &files.Error{Code: files.NotFound}
 	}
 	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
-		return g.Device == device
+		return g.Subject == device
 	})
 	return id.save(next)
 }
 
-func (id *Identity) sign(device string, a Access) (string, error) {
+func (id *Identity) sign(device string, a claims) (string, error) {
 	a.Issuer, a.Subject, a.IssuedAt = id.Key(), device, jwt.NewNumericDate(time.Now())
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, a).SignedString(id.state.Secret)
 }
@@ -59,7 +71,7 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 	}) {
 		return api.Ticket{}, &files.Error{Code: files.Unauthorized}
 	}
-	a := Access{Paths: req.Paths, Rights: req.Rights}
+	var a claims
 	a.ID = rand.Text()
 	a.ExpiresAt = jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour))
 	token, err := id.sign(device, a)
@@ -69,7 +81,10 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 	next := id.state
 	now := time.Now().Unix()
 	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Expires <= now })
-	next.Tickets = append(next.Tickets, grant{ID: a.ID, Device: device, Expires: a.ExpiresAt.Unix()})
+	next.Tickets = append(next.Tickets, grant{
+		Access:  Access{ID: a.ID, Subject: device, Paths: set(req.Paths), Rights: req.Rights},
+		Expires: a.ExpiresAt.Unix(),
+	})
 	if err := id.save(next); err != nil {
 		return api.Ticket{}, err
 	}
@@ -81,7 +96,7 @@ func (id *Identity) Revoke(device, tid string) error {
 	defer id.mu.Unlock()
 	next := id.state
 	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
-		return g.Device == device && g.ID == tid
+		return g.Subject == device && g.ID == tid
 	})
 	if len(next.Tickets) == len(id.state.Tickets) {
 		return &files.Error{Code: files.NotFound}
@@ -93,7 +108,7 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 	id.mu.Lock()
 	secret := id.state.Secret
 	id.mu.Unlock()
-	var a Access
+	var a claims
 	_, err := jwt.ParseWithClaims(token, &a, func(*jwt.Token) (any, error) { return secret, nil },
 		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(id.Key()), jwt.WithIssuedAt())
 	denied := &files.Error{Code: files.Unauthorized}
@@ -102,12 +117,15 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 	}
 	id.mu.Lock()
 	defer id.mu.Unlock()
+	access := Access{Subject: a.Subject}
 	if a.ID != "" {
-		if a.ExpiresAt == nil || !slices.ContainsFunc(id.state.Tickets, func(g grant) bool {
-			return g.ID == a.ID && g.Device == a.Subject && g.Expires > time.Now().Unix()
-		}) {
+		i := slices.IndexFunc(id.state.Tickets, func(g grant) bool {
+			return g.ID == a.ID && g.Subject == a.Subject && g.Expires > time.Now().Unix()
+		})
+		if a.ExpiresAt == nil || i < 0 {
 			return nil, denied
 		}
+		access = id.state.Tickets[i].Access
 	}
 	for i, d := range id.state.Devices {
 		if d.ID == a.Subject {
@@ -115,7 +133,7 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 				id.state.Devices[i].Seen = time.Now().UnixNano()
 				_ = id.save(id.state)
 			}
-			return &a, nil
+			return &access, nil
 		}
 	}
 	return nil, denied

@@ -71,38 +71,39 @@ type ticketFS struct {
 }
 
 func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
-	for _, base := range f.access.Paths {
-		if p != base && !strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/") {
-			continue
-		}
-		raw := local.Decode(base)
-		info, err := os.Lstat(raw)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, "", files.Wrap(p, err)
-		}
-		if info == nil || !info.IsDir() {
-			if tree || p != base {
-				return nil, "", unauthorized
-			}
-			root, err := os.OpenRoot(path.Dir(raw))
-			return root, path.Base(raw), files.Wrap(p, err)
-		}
-		root, err := os.OpenRoot(raw)
-		if err != nil {
-			return nil, "", files.Wrap(p, err)
-		}
-		current, err := root.Stat(".")
-		if err != nil || !os.SameFile(info, current) {
-			root.Close()
+	base := p
+	for !f.access.Paths[base] {
+		if base == "/" || base == "." {
 			return nil, "", unauthorized
 		}
-		rel := strings.TrimPrefix(strings.TrimPrefix(local.Decode(p), raw), "/")
-		if rel == "" {
-			rel = "."
-		}
-		return root, rel, nil
+		base = path.Dir(base)
 	}
-	return nil, "", unauthorized
+	raw := local.Decode(base)
+	info, err := os.Lstat(raw)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, "", files.Wrap(p, err)
+	}
+	if info == nil || !info.IsDir() {
+		if tree || p != base {
+			return nil, "", unauthorized
+		}
+		root, err := os.OpenRoot(path.Dir(raw))
+		return root, path.Base(raw), files.Wrap(p, err)
+	}
+	root, err := os.OpenRoot(raw)
+	if err != nil {
+		return nil, "", files.Wrap(p, err)
+	}
+	current, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, current) {
+		root.Close()
+		return nil, "", unauthorized
+	}
+	rel := strings.TrimPrefix(strings.TrimPrefix(local.Decode(p), raw), "/")
+	if rel == "" {
+		rel = "."
+	}
+	return root, rel, nil
 }
 
 func detail(dir *os.Root, rel, name string) (files.Details, error) {

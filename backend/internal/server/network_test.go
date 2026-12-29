@@ -179,7 +179,7 @@ func TestTicketForOneFile(t *testing.T) {
 	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	grant := &ticketFS{access: &peer.Access{Paths: []string{file}}, disk: s.Local}
+	grant := &ticketFS{access: &peer.Access{Paths: map[string]bool{file: true}}, disk: s.Local}
 	if contents(t, grant, file) != "original" {
 		t.Fatal("wrong file")
 	}

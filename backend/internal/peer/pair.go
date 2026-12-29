@@ -71,7 +71,7 @@ func (id *Identity) Accept(p Join) (string, api.Device, error) {
 		return "", api.Device{}, errCode
 	}
 	d := api.Device{ID: rand.Text(), Name: p.Name, Paired: now, Seen: now}
-	token, err := id.sign(d.ID, Access{})
+	token, err := id.sign(d.ID, claims{})
 	if err != nil {
 		return "", api.Device{}, err
 	}
