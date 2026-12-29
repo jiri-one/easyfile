@@ -102,6 +102,8 @@ Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho 
 - `backend/`: backend v Go. `go test -race ./...`
 - `backend/e2e/run.sh` pustí v Linuxu několik skutečných backendů proti sobě: kopie mezi stroji, pády, výpadky spojení, SSH, FTP. Testy FTP potřebují `pip install -r backend/e2e/requirements.txt`.
 - `frontend/`: aplikace ve Flutteru. `flutter analyze`, `flutter test`
+- `frontend/integration_test/run.sh` otestuje aplikaci v Linuxu klávesnicí pod Xvfb se skutečnými backendy.
+- `frontend/integration_test/run.sh emulator-5580` otestuje dotykové ovládání na emulátoru Androidu nebo na testovacím telefonu. Zadejte jeho sériové číslo z adb.
 - [`docs/api.md`](docs/api.md): API mezi nimi (anglicky)
 
 Pythonový prototyp z let 2021 a 2022 je pod značkou [`python-prototype`](https://github.com/jiri-one/easyfile/tree/python-prototype).
