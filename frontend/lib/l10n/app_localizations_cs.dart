@@ -530,6 +530,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobForget => 'Skrýt';
 
   @override
+  String get jobForgetAll => 'Skrýt hotové';
+
+  @override
   String get jobFrom => 'Odkud';
 
   @override

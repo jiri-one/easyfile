@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../backend/backend.dart';
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../services.dart';
@@ -23,43 +23,6 @@ String selection(BuildContext context, List<FileRef> files) {
   return AppLocalizations.of(context)
       .opSelection(fmt.number(folders), fmt.number(files.length - folders));
 }
-
-String displayPath(Backend backend, Location location) {
-  if (location.isLocal) return location.path;
-  final name = backend.connection(location.fs)?.name;
-  if (name == null ||
-      name.contains(':/') ||
-      name.startsWith('/') ||
-      backend.connections.where((c) => c.name == name).length != 1) {
-    return location.toString();
-  }
-  return '$name:${location.path}';
-}
-
-Location? _parse(Backend backend, String input, Location target) {
-  if (input.contains('\x00')) return null;
-  final delimiter = input.startsWith('/') ? -1 : input.indexOf(':/');
-  var path = delimiter < 0 ? input : input.substring(delimiter + 1);
-  if (!path.startsWith('/')) return null;
-  while (path.length > 1 && path.endsWith('/')) {
-    path = path.substring(0, path.length - 1);
-  }
-  if (delimiter < 0) return Location(path);
-  final name = input.substring(0, delimiter);
-  final matches = backend.connections.where(
-    (c) => c.name == name || c.id == name,
-  );
-  if (matches.length == 1) return Location(path, fs: matches.first.id);
-  if (matches.isEmpty && name == target.fs) return Location(path, fs: name);
-  return null;
-}
-
-bool validName(String name) =>
-    name.isNotEmpty &&
-    name != '.' &&
-    name != '..' &&
-    !name.contains('/') &&
-    !name.contains('\x00');
 
 Future<void> transferFiles(
   BuildContext context,
@@ -129,11 +92,10 @@ Future<void> offerPermanent(
   final backend = Services.of(context).backend;
   final parent = sources.first.parent;
   final label = sources.length == 1
-      ? displayPath(backend, sources.first)
+      ? backend.address(sources.first)
       : [
           t.jobSummary(Formats.of(context).number(sources.length)),
-          if (sources.every((s) => s.parent == parent))
-            displayPath(backend, parent),
+          if (sources.every((s) => s.parent == parent)) backend.address(parent),
         ].join('\n');
   if (await confirmAction(
         context,
@@ -188,9 +150,8 @@ class _Target extends StatefulWidget {
 class _TargetState extends State<_Target> {
   static const _formats = ['.zip', '.tar.gz', '.tar.zst'];
   late final _backend = Services.of(context).backend;
-  late final _path = TextEditingController(
-    text: displayPath(_backend, widget.target),
-  );
+  late Location _base = widget.target;
+  late final _path = TextEditingController(text: _backend.address(_base));
   late final _name = TextEditingController(
     text: widget.files.first.location.name + (_pack ? '.zip' : ''),
   );
@@ -210,7 +171,7 @@ class _TargetState extends State<_Target> {
 
   void _start() {
     final t = AppLocalizations.of(context);
-    final dest = _parse(_backend, _path.text, widget.target);
+    final dest = _backend.locate(_path.text, _base);
     if (dest == null || (_rename && !validName(_name.text))) {
       setState(
         () => _error = dest == null ? t.opInvalidTarget : t.opInvalidName,
@@ -259,7 +220,7 @@ class _TargetState extends State<_Target> {
           children: [
             for (final p in places)
               FileRow(
-                autofocus: p.folder.fs == widget.target.fs,
+                autofocus: p.folder.fs == _base.fs,
                 child: Text(p.name),
                 onPressed: () => Navigator.pop(context, p.folder),
               ),
@@ -268,7 +229,10 @@ class _TargetState extends State<_Target> {
       ),
     );
     if (folder != null && mounted) {
-      setState(() => _path.text = displayPath(_backend, folder));
+      setState(() {
+        _base = folder;
+        _path.text = _backend.address(folder);
+      });
     }
   }
 
@@ -276,12 +240,12 @@ class _TargetState extends State<_Target> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final title = operation(t, widget.kind);
-    final dest = _parse(_backend, _path.text, widget.target);
+    final dest = _backend.locate(_path.text, _base);
     final machine = dest == null
         ? null
         : dest.isLocal
         ? t.opLocal
-        : _backend.connection(dest.fs)?.name ?? dest.fs;
+        : _backend.machine(dest.fs);
     return FileDialog(
       title: title,
       width: 760,

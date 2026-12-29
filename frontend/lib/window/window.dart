@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../commands/bindings.dart';
 import '../commands/command.dart';
@@ -15,7 +16,6 @@ import '../operations/common.dart';
 import '../operations/operations.dart';
 import '../operations/programs.dart';
 import '../panels/controller.dart';
-import '../panels/edit.dart';
 import '../panels/panel.dart';
 import '../panels/tabs.dart';
 import '../platform/host.dart';
@@ -199,7 +199,7 @@ class _FileWindowState extends State<FileWindow> {
       }
       final folder = path == '~'
           ? widget.home
-          : resolvePath(path, panel.folder, backend.connections);
+          : backend.locate(path, panel.folder);
       if (folder != null) {
         panel.go(folder);
       } else {
@@ -395,6 +395,7 @@ class _FileWindowState extends State<FileWindow> {
                   children: [
                     WindowHeader(
                       action: action,
+                      panels: [for (final side in sides) side.panel],
                       right: side == 1,
                       go: (location) => panel.go(location),
                       state: _state,

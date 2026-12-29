@@ -137,7 +137,7 @@ void main() {
       await tester.drag(find.text('data.csv'), const Offset(-220, 0));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.check), findsNothing);
-      await tester.tap(find.text('Left'));
+      await tester.tap(find.byTooltip('Left'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.check), findsNWidgets(2));
     },
@@ -287,7 +287,7 @@ void main() {
           tester.getCenter(find.text(name).last).dy,
       ];
       expect(order, orderedEquals([...order]..sort()));
-      expect(find.text('nas:/data'), findsOneWidget);
+      expect(find.text('My server:/data'), findsOneWidget);
       expect(find.byIcon(Icons.usb_outlined), findsOneWidget);
       expect(find.byIcon(Icons.lan_outlined).hitTestable(), findsOneWidget);
       await press(tester, LogicalKeyboardKey.arrowDown);

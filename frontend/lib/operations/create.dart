@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 import 'common.dart';
 import 'programs.dart';
-import 'transfer.dart';
 
 Future<Location?> createFolder(BuildContext context, Location parent) =>
     showSheet<Location>(context, (_) => _Create(parent, folder: true));
@@ -81,7 +81,7 @@ class _CreateState extends State<_Create> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          Text(displayPath(Services.of(context).backend, widget.parent)),
+          Text(Services.of(context).backend.address(widget.parent)),
           FileField(
             t.opName,
             controller: _name,

@@ -169,6 +169,7 @@
   "jobFailed": "Failed",
   "jobFiles": "Files",
   "jobForget": "Dismiss",
+  "jobForgetAll": "Dismiss finished",
   "jobFrom": "From",
   "jobInstructions": "1–4 for this file, Shift+1–4 for all",
   "jobKeep": "Keep both",

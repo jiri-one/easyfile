@@ -2,10 +2,10 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
-import '../panels/edit.dart' show displayPath, resolvePath;
 import '../services.dart';
 import '../ui/file_types.dart';
 import '../ui/ui.dart';
@@ -57,7 +57,9 @@ String _size(int value) => value == 0 ? '' : '$value';
 class _SearchState extends State<_Search> {
   SearchQuery get _last => widget.last;
 
-  late final _folder = TextEditingController(text: displayPath(_last.folder));
+  late final _folder = TextEditingController(
+    text: Services.of(context).backend.address(_last.folder),
+  );
   late final _name = PatternController(_last.name)
     ..selection = TextSelection(
       baseOffset: 0,
@@ -106,14 +108,8 @@ class _SearchState extends State<_Search> {
     final t = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).toString();
     final base = _last.folder;
-    final folder = resolvePath(
-      _folder.text.startsWith('${base.fs}:/')
-          ? _folder.text.substring(base.fs.length + 1)
-          : _folder.text,
-      base,
-      Services.of(context).backend.connections,
-    );
-    if (folder == null || folder.path.contains('\x00')) {
+    final folder = Services.of(context).backend.locate(_folder.text, base);
+    if (folder == null) {
       _errors[_folder] = t.panelBadPath;
     }
     final size = _range(

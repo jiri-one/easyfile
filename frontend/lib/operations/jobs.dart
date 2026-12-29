@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
@@ -30,6 +31,9 @@ bool _unavailable(Job job) =>
     job.errors.every((e) => e.code == ErrorCode.noTrash) &&
     job.files.done == 0;
 
+bool _needsAttention(Job job) =>
+    job.state == JobState.failed || job.errorCount > 0;
+
 mixin _LiveJobs<T extends StatefulWidget> on State<T> {
   late final backend = Services.of(context).backend;
   Timer? _timer;
@@ -42,17 +46,7 @@ mixin _LiveJobs<T extends StatefulWidget> on State<T> {
     _read();
   }
 
-  void _read() {
-    jobs = backend.jobs
-        .where(
-          (j) =>
-              !j.state.isFinished ||
-              j.state == JobState.failed ||
-              j.errorCount > 0 ||
-              j.errors.isNotEmpty,
-        )
-        .toList();
-  }
+  void _read() => jobs = backend.jobs;
 
   void _changed() {
     _timer ??= Timer(const Duration(seconds: 1), () {
@@ -122,15 +116,16 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
 
   @override
   Widget build(BuildContext context) {
-    if (jobs.isEmpty) return const SizedBox.shrink();
-    final t = AppLocalizations.of(context);
     final active = jobs.where((j) => !j.state.isFinished).toList();
+    final problems = jobs.where(_needsAttention).length;
+    if (active.isEmpty && problems == 0) return const SizedBox.shrink();
+    final t = AppLocalizations.of(context);
     final total = active.fold(0, (n, j) => n + j.bytes.total);
     final done = active.fold(0, (n, j) => n + j.bytes.done);
     final single = active.length == 1 ? active.single : null;
     final paused = single?.state == JobState.paused;
     final needsHelp =
-        active.length < jobs.length ||
+        problems > 0 ||
         active.any(
           (j) => j.state == JobState.asking || j.state == JobState.waiting,
         );
@@ -146,7 +141,7 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
           child: TextButton(
             onPressed: () => showJobs(context),
             child: Text(
-              '${needsHelp ? '! ' : ''}${total > 0 ? '${done * 100 ~/ total}%' : jobs.length}',
+              '${needsHelp ? '! ' : ''}${total > 0 ? '${done * 100 ~/ total}%' : active.length + problems}',
             ),
           ),
         ),
@@ -176,16 +171,32 @@ class _JobListState extends State<_JobList> with _LiveJobs {
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
+    final finished = jobs.where((j) => j.state.isFinished).toList();
+    final shown = [
+      ...jobs.where((j) => !j.state.isFinished),
+      ...finished.reversed,
+    ];
     return FileDialog(
       title: t.cmdJobs,
       width: 900,
       scrollable: false,
+      actions: [
+        if (finished.length > 1)
+          FileButton(
+            t.jobForgetAll,
+            () => _act(context, () async {
+              for (final job in finished) {
+                await backend.client.forget(job.id);
+              }
+            }),
+          ),
+      ],
       child: jobs.isEmpty
           ? Text(t.jobEmpty)
           : ListView.separated(
-              itemCount: jobs.length,
+              itemCount: shown.length,
               separatorBuilder: (_, _) => const Divider(height: 24),
-              itemBuilder: (_, i) => _JobView(jobs[jobs.length - i - 1]),
+              itemBuilder: (_, i) => _JobView(shown[i]),
             ),
     );
   }
@@ -208,8 +219,7 @@ class _JobView extends StatelessWidget {
     final fmt = Formats.of(context);
     final id = job.id;
     final state = job.state;
-    String machine(String fs) =>
-        fs == local ? t.opLocal : backend.connection(fs)?.name ?? fs;
+    String machine(String fs) => fs == local ? t.opLocal : backend.machine(fs);
     final other = [
       if (job.dest != null) job.dest!.fs,
       for (final f in job.sources) f.fs,
@@ -228,22 +238,25 @@ class _JobView extends StatelessWidget {
     final rate = job.speed;
     final files = job.files;
     final first = job.sources.firstOrNull;
+    final finished = state.isFinished
+        ? fmt.date(DateTime.fromMicrosecondsSinceEpoch(job.finished ~/ 1000))
+        : '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 5,
       children: [
         Text(
-          '${operation(t, job.kind)} · $status',
+          '${operation(t, job.kind)} · $status $finished',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         if (first != null)
           Text(
-            '${t.jobFrom}  ${displayPath(backend, first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
+            '${t.jobFrom}  ${backend.address(first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
           ),
         if (job.dest case final dest?)
-          Text('${t.jobTo}  ${displayPath(backend, dest)}'),
-        Text('${t.jobMachine}  ${machine(job.machine)}'),
-        if (bytes.total > 0)
+          Text('${t.jobTo}  ${backend.address(dest)}'),
+        if (!state.isFinished) Text('${t.jobMachine}  ${machine(job.machine)}'),
+        if (!state.isFinished && bytes.total > 0)
           LinearProgressIndicator(
             value: (bytes.done / bytes.total).clamp(0, 1),
             minHeight: 6,
@@ -312,10 +325,11 @@ class _JobView extends StatelessWidget {
                   t.cmdPermanent,
                   () => offerPermanent(context, job.sources),
                 ),
-              FileButton(
-                t.dialogRetry,
-                () => _act(context, () => client.retry(id)),
-              ),
+              if (_needsAttention(job) || state == JobState.cancelled)
+                FileButton(
+                  t.dialogRetry,
+                  () => _act(context, () => client.retry(id)),
+                ),
               FileButton(
                 t.jobForget,
                 () => _act(context, () => client.forget(id)),

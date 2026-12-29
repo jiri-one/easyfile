@@ -532,6 +532,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobForget => 'Dismiss';
 
   @override
+  String get jobForgetAll => 'Dismiss finished';
+
+  @override
   String get jobFrom => 'From';
 
   @override

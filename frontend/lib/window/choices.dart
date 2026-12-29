@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
-import '../panels/edit.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 
@@ -121,7 +121,7 @@ Future<Location?> chooseStart(BuildContext context, List<Place> places) {
       PlaceKind.root => t.panelFileSystem,
       _ => connections[item] ?? item.name,
     },
-    detail: displayPath,
+    detail: services.backend.address,
     icon: (item) => switch (local[item]) {
       PlaceKind.home => Icons.home_outlined,
       PlaceKind.root => Icons.account_tree_outlined,
@@ -144,7 +144,7 @@ Future<Location?> choosePlace(
   context,
   title,
   places,
-  displayPath,
+  Services.of(context).backend.address,
   icon: (folder) => folder.isLocal ? Icons.folder_outlined : Icons.lan_outlined,
 );
 

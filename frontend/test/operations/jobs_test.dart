@@ -250,7 +250,7 @@ void main() {
     expect(client.all, isNull);
   });
 
-  testWidgets('progress is throttled and a successful job disappears', (
+  testWidgets('progress is throttled and a successful job leaves the header', (
     tester,
   ) async {
     backend.jobs = [job(JobState.running)];
@@ -278,7 +278,8 @@ void main() {
     backend.jobs = [job(JobState.done)];
     backend.update();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('No jobs'), findsOneWidget);
+    expect(find.textContaining('Finished'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
   });
 
   testWidgets(

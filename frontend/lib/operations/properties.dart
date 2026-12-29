@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/host.dart';
@@ -169,7 +170,7 @@ class _PropertiesState extends State<_Properties> {
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
           if (widget.files.every((f) => f.location.parent == parent))
-            _field(t.opPlace, displayPath(_services.backend, parent)),
+            _field(t.opPlace, _services.backend.address(parent)),
           if (_type != null) _field(t.opType, _type!.description),
           if (entry?.target case final target?) _field(t.opLink, target),
           if (entry != null && entry.kind != EntryKind.dir)

@@ -1109,6 +1109,12 @@ abstract class AppLocalizations {
   /// **'Dismiss'**
   String get jobForget;
 
+  /// No description provided for @jobForgetAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss finished'**
+  String get jobForgetAll;
+
   /// No description provided for @jobFrom.
   ///
   /// In en, this message translates to:

@@ -2,11 +2,13 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/operations.dart';
-import '../panels/edit.dart';
+import '../panels/controller.dart';
+import '../panels/panel.dart';
 import '../platform/host.dart';
 import '../services.dart';
 import '../ui/ui.dart';
@@ -18,12 +20,14 @@ class WindowHeader extends StatelessWidget {
   const WindowHeader({
     super.key,
     required this.action,
+    required this.panels,
     required this.right,
     required this.go,
     required this.state,
     required this.mobile,
   });
   final ActionFor action;
+  final List<PanelController> panels;
   final bool right;
   final ValueChanged<Location> go;
   final WindowState state;
@@ -46,6 +50,7 @@ class WindowHeader extends StatelessWidget {
     final t = AppLocalizations.of(context);
     final settings = Services.of(context).settings;
     final host = Services.of(context).host;
+    final backend = Services.of(context).backend;
     final pins = settings.pinned;
     final phone = isPhone(context);
     final height = math.max(
@@ -61,16 +66,20 @@ class WindowHeader extends StatelessWidget {
       ),
     );
     Widget panelSwitch(bool second) => Expanded(
-      child: TextButton(
-        style: TextButton.styleFrom(
-          backgroundColor: right == second ? ink : Colors.white,
-          foregroundColor: right == second ? Colors.white : ink,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-        ),
-        onPressed: right == second ? () {} : action(Command.other),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(second ? t.panelRight : t.panelLeft),
+      child: Tooltip(
+        message: second ? t.panelRight : t.panelLeft,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            backgroundColor: right == second ? ink : Colors.white,
+            foregroundColor: right == second ? Colors.white : ink,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          ),
+          onPressed: right == second ? () {} : action(Command.other),
+          child: Text(
+            panelTitle(context, panels[second ? 1 : 0]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ),
     );
@@ -109,7 +118,7 @@ class WindowHeader extends StatelessWidget {
                           width: 136,
                           child: Tooltip(
                             message: withKeys(
-                              displayPath(pins[i]),
+                              backend.address(pins[i]),
                               i < 9
                                   ? Command.values[Command.pin1.index + i]
                                         .bindings(settings)
@@ -125,7 +134,7 @@ class WindowHeader extends StatelessWidget {
                               ),
                               onPressed: () => go(pins[i]),
                               child: Text(
-                                pins[i].name,
+                                backend.title(pins[i]),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

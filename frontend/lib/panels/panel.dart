@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../commands/command.dart';
 import '../connections/connections.dart';
@@ -14,6 +15,10 @@ import 'controller.dart';
 import 'edit.dart';
 import 'table.dart';
 import 'tabs.dart';
+
+String panelTitle(BuildContext context, PanelController panel) => panel.results
+    ? AppLocalizations.of(context).panelResults
+    : panel.backend.title(panel.folder);
 
 class PanelView extends StatelessWidget {
   const PanelView({
@@ -75,10 +80,20 @@ class PanelView extends StatelessWidget {
                       Icon(
                         panel.results
                             ? Icons.folder_open_outlined
-                            : Icons.storage_outlined,
+                            : folder.isLocal
+                            ? Icons.storage_outlined
+                            : Icons.computer_outlined,
                         size: 19,
                       ),
                       const SizedBox(width: 6),
+                      if (!panel.results && !folder.isLocal) ...[
+                        Text(
+                          panel.backend.machine(folder.fs),
+                          maxLines: 1,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: panel.results
                             ? ValueListenableBuilder<int>(
@@ -86,7 +101,7 @@ class PanelView extends StatelessWidget {
                                 builder: (context, _, _) {
                                   final row = panel.current;
                                   return _fit(
-                                    displayPath(
+                                    panel.backend.address(
                                       row == null
                                           ? folder
                                           : panel.file(row).location,
@@ -96,7 +111,7 @@ class PanelView extends StatelessWidget {
                               )
                             : _fit(
                                 space == null
-                                    ? displayPath(folder)
+                                    ? panel.backend.address(folder)
                                     : t.panelSpace(
                                         formats.size(space.free),
                                         '${space.mount} [${space.type}]',
@@ -212,7 +227,7 @@ class PanelView extends StatelessWidget {
                   if (panel.searching) t.panelRunning,
                   query.name.pattern,
                   query.text.pattern,
-                  displayPath(folder),
+                  panel.backend.address(folder),
                 ].where((s) => s.isNotEmpty).join('  '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -267,7 +282,9 @@ class PanelView extends StatelessWidget {
                               ),
                               constraints: BoxConstraints(minWidth: extent),
                               child: Text(
-                                item.isRoot ? displayPath(item) : item.name,
+                                item.isRoot
+                                    ? panel.backend.address(item)
+                                    : item.name,
                                 style: TextStyle(
                                   color: active ? ink : secondaryInk,
                                   fontWeight: item == folder
@@ -419,9 +436,7 @@ class _TabBarState extends State<_TabBar> {
                             const Icon(Icons.cloud_off_outlined, size: 18),
                           Expanded(
                             child: Text(
-                              tab.results
-                                  ? AppLocalizations.of(context).panelResults
-                                  : tab.folder.name,
+                              panelTitle(context, tab),
                               textAlign: TextAlign.center,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,

@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
-import '../panels/edit.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 import 'choices.dart';
@@ -59,7 +59,7 @@ class _CommandLineState extends State<CommandLine> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Text(
-                '${displayPath(widget.folder)}>',
+                '${Services.of(context).backend.address(widget.folder)}>',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
