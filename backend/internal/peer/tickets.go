@@ -1,143 +1,116 @@
 package peer
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"errors"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
-	"syscall"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 type grant struct {
-	ID, Owner, Holder string
-	Digest            [32]byte
-	Expires           int64
-	Rights            api.Rights
-	Roots             []anchor
+	ID, Device string
+	Expires    int64
 }
 
-type anchor struct {
-	Path     []byte
-	Dir      bool
-	Dev, Ino uint64
+type Access struct {
+	jwt.RegisteredClaims
+	Paths  []string   `json:"paths,omitempty"`
+	Rights api.Rights `json:"rights,omitempty"`
 }
 
-func clean(path string) bool {
-	return filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.ContainsRune(path, 0)
+func (id *Identity) Devices() []api.Device {
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	return append([]api.Device{}, id.state.Devices...)
 }
 
-func randomID(size int) string {
-	b := make([]byte, size)
-	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-func (id *Identity) Issue(owner string, req api.TicketRequest) (api.Ticket, error) {
-	if len(req.Paths) == 0 || len(req.Holder) != 52 || (req.Rights != api.Read && req.Rights != api.ReadMove && req.Rights != api.Write) {
-		return api.Ticket{}, &files.Error{Code: files.Invalid}
-	}
-	t := api.Ticket{ID: randomID(16), Ticket: randomID(32)}
-	g := grant{ID: t.ID, Owner: owner, Holder: req.Holder, Digest: sha256.Sum256([]byte(t.Ticket)), Expires: time.Now().Add(7 * 24 * time.Hour).UnixNano(), Rights: req.Rights}
-	for _, p := range req.Paths {
-		if !clean(p) {
-			return api.Ticket{}, &files.Error{Code: files.Invalid}
-		}
-		info, err := os.Lstat(p)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return api.Ticket{}, files.Wrap(p, err)
-		}
-		dir := err == nil && info.IsDir()
-		if !dir {
-			info, err = os.Stat(filepath.Dir(p))
-			if err != nil {
-				return api.Ticket{}, files.Wrap(p, err)
-			}
-		}
-		s := info.Sys().(*syscall.Stat_t)
-		g.Roots = append(g.Roots, anchor{Path: []byte(p), Dir: dir, Dev: uint64(s.Dev), Ino: s.Ino})
-	}
+func (id *Identity) Forget(device string) error {
 	id.mu.Lock()
 	defer id.mu.Unlock()
 	next := id.state
-	now := time.Now().UnixNano()
-	next.Tickets = append(slices.DeleteFunc(slices.Clone(next.Tickets), func(old grant) bool { return old.Expires <= now }), g)
+	next.Devices = slices.DeleteFunc(slices.Clone(next.Devices), func(d api.Device) bool { return d.ID == device })
+	if len(next.Devices) == len(id.state.Devices) {
+		return &files.Error{Code: files.NotFound}
+	}
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Device == device })
+	return id.save(next)
+}
+
+func (id *Identity) sign(device string, a Access) (string, error) {
+	a.Issuer, a.Subject, a.IssuedAt = id.Key(), device, jwt.NewNumericDate(time.Now())
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, a).SignedString(id.state.Secret)
+}
+
+func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, error) {
+	if len(req.Paths) == 0 || (req.Rights != api.Read && req.Rights != api.ReadMove && req.Rights != api.Write) {
+		return api.Ticket{}, &files.Error{Code: files.Invalid}
+	}
+	id.mu.Lock()
+	defer id.mu.Unlock()
+	if !slices.ContainsFunc(id.state.Devices, func(d api.Device) bool { return d.ID == device }) {
+		return api.Ticket{}, &files.Error{Code: files.Unauthorized}
+	}
+	a := Access{Paths: req.Paths, Rights: req.Rights}
+	a.ID = rand.Text()
+	a.ExpiresAt = jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour))
+	token, err := id.sign(device, a)
+	if err != nil {
+		return api.Ticket{}, err
+	}
+	next := id.state
+	now := time.Now().Unix()
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Expires <= now })
+	next.Tickets = append(next.Tickets, grant{ID: a.ID, Device: device, Expires: a.ExpiresAt.Unix()})
 	if err := id.save(next); err != nil {
 		return api.Ticket{}, err
 	}
-	return t, nil
+	return api.Ticket{ID: a.ID, Token: token}, nil
 }
 
-func (id *Identity) Revoke(owner, tid string) error {
+func (id *Identity) Revoke(device, tid string) error {
 	id.mu.Lock()
 	defer id.mu.Unlock()
 	next := id.state
-	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool { return g.Owner == owner && g.ID == tid })
+	next.Tickets = slices.DeleteFunc(slices.Clone(next.Tickets), func(g grant) bool {
+		return g.Device == device && g.ID == tid
+	})
 	if len(next.Tickets) == len(id.state.Tickets) {
 		return &files.Error{Code: files.NotFound}
 	}
 	return id.save(next)
 }
 
-type Access struct{ grant }
-
-func (id *Identity) Authorize(key, token string) (*Access, error) {
-	digest := sha256.Sum256([]byte(token))
+func (id *Identity) Authorize(token string) (*Access, error) {
+	id.mu.Lock()
+	secret := id.state.Secret
+	id.mu.Unlock()
+	var a Access
+	_, err := jwt.ParseWithClaims(token, &a, func(*jwt.Token) (any, error) { return secret, nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(id.Key()), jwt.WithIssuedAt())
+	denied := &files.Error{Code: files.Unauthorized}
+	if err != nil || a.IssuedAt == nil || a.Subject == "" {
+		return nil, denied
+	}
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	for _, g := range id.state.Tickets {
-		if hmac.Equal(digest[:], g.Digest[:]) && key == g.Holder && g.Expires > time.Now().UnixNano() {
-			return &Access{g}, nil
+	if a.ID != "" {
+		if a.ExpiresAt == nil || !slices.ContainsFunc(id.state.Tickets, func(g grant) bool {
+			return g.ID == a.ID && g.Device == a.Subject && g.Expires > time.Now().Unix()
+		}) {
+			return nil, denied
 		}
 	}
-	return nil, errUnauthorized
-}
-
-// An absolute grant can be replaced while the service is down.
-func (a *Access) Root(path string) (*os.Root, string, error) {
-	if clean(path) {
-		for _, r := range a.Roots {
-			base := string(r.Path)
-			if path != base && (!r.Dir || !strings.HasPrefix(path, strings.TrimSuffix(base, "/")+"/")) {
-				continue
+	for i, d := range id.state.Devices {
+		if d.ID == a.Subject {
+			if time.Since(time.Unix(0, d.Seen)) >= time.Minute {
+				id.state.Devices[i].Seen = time.Now().UnixNano()
+				_ = id.save(id.state)
 			}
-			if !r.Dir {
-				base = filepath.Dir(base)
-			}
-			root, err := os.OpenRoot(base)
-			if err != nil {
-				return nil, "", files.Wrap(path, err)
-			}
-			info, err := root.Stat(".")
-			if err == nil {
-				st := info.Sys().(*syscall.Stat_t)
-				if uint64(st.Dev) == r.Dev && st.Ino == r.Ino {
-					rel, err := filepath.Rel(base, path)
-					if err == nil {
-						return root, rel, nil
-					}
-				}
-			}
-			root.Close()
+			return &a, nil
 		}
 	}
-	return nil, "", errUnauthorized
-}
-
-func (a *Access) Tree(p string) bool {
-	for _, r := range a.Roots {
-		base := string(r.Path)
-		if r.Dir && (p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")) {
-			return true
-		}
-	}
-	return false
+	return nil, denied
 }

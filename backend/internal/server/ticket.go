@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -38,7 +39,7 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 			writeError(w, invalid)
 			return
 		}
-		req.Paths[i] = local.Decode(path.Clean(p))
+		req.Paths[i] = path.Clean(p)
 	}
 	t, err := s.Identity.Issue(owner, req)
 	if err != nil {
@@ -69,6 +70,54 @@ type ticketFS struct {
 	disk   *local.FS
 }
 
+func (f *ticketFS) tree(p string) bool {
+	for _, base := range f.access.Paths {
+		if strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/") && p != base {
+			return true
+		}
+		if p == base {
+			info, err := os.Lstat(local.Decode(p))
+			return err == nil && info.IsDir()
+		}
+	}
+	return false
+}
+
+func (f *ticketFS) root(p string) (*os.Root, string, error) {
+	for _, base := range f.access.Paths {
+		if p != base && !strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/") {
+			continue
+		}
+		raw := local.Decode(base)
+		info, err := os.Lstat(raw)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, "", files.Wrap(p, err)
+		}
+		if info == nil || !info.IsDir() {
+			if p != base {
+				return nil, "", unauthorized
+			}
+			root, err := os.OpenRoot(path.Dir(raw))
+			return root, path.Base(raw), files.Wrap(p, err)
+		}
+		root, err := os.OpenRoot(raw)
+		if err != nil {
+			return nil, "", files.Wrap(p, err)
+		}
+		current, err := root.Stat(".")
+		if err != nil || !os.SameFile(info, current) {
+			root.Close()
+			return nil, "", unauthorized
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(local.Decode(p), raw), "/")
+		if rel == "" {
+			rel = "."
+		}
+		return root, rel, nil
+	}
+	return nil, "", unauthorized
+}
+
 func detail(dir *os.Root, rel, name string) (files.Details, error) {
 	info, err := dir.Lstat(rel)
 	if err != nil {
@@ -95,7 +144,7 @@ func detail(dir *os.Root, rel, name string) (files.Details, error) {
 }
 
 func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
-	root, rel, err := f.access.Root(local.Decode(p))
+	root, rel, err := f.root(p)
 	if err != nil {
 		return files.Details{}, err
 	}
@@ -104,13 +153,12 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 }
 
 func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
-	raw := local.Decode(p)
-	root, rel, err := f.access.Root(raw)
+	root, rel, err := f.root(p)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	if !f.access.Tree(raw) {
+	if !f.tree(p) {
 		return nil, unauthorized
 	}
 	dir, err := root.OpenRoot(rel)
@@ -146,8 +194,7 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 
 // Pin the parent through the atomic rename, even when another process swaps a link.
 func (f *ticketFS) parent(p string) (*os.File, string, error) {
-	raw := local.Decode(p)
-	root, rel, err := f.access.Root(raw)
+	root, rel, err := f.root(p)
 	if err != nil {
 		return nil, "", err
 	}
@@ -186,8 +233,7 @@ func (f *ticketFS) Open(ctx context.Context, p string, offset int64) (io.ReadClo
 }
 
 func (f *ticketFS) Remove(ctx context.Context, p string) error {
-	raw := local.Decode(p)
-	root, rel, err := f.access.Root(raw)
+	root, rel, err := f.root(p)
 	if err != nil {
 		return err
 	}
@@ -195,6 +241,7 @@ func (f *ticketFS) Remove(ctx context.Context, p string) error {
 	if rel != "." {
 		return files.Wrap(p, root.Remove(rel))
 	}
+	raw := local.Decode(p)
 	if raw == "/" {
 		return unauthorized
 	}
@@ -224,13 +271,13 @@ func (f *ticketFS) write(p string, fn func(string) error) error {
 }
 
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
-	if o.Part != "" && !f.access.Tree(local.Decode(p)) {
+	if o.Part != "" && !f.tree(p) {
 		return unauthorized
 	}
 	return f.write(p, func(at string) error { return f.disk.Put(ctx, at, r, o) })
 }
 func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err error) {
-	if !f.access.Tree(local.Decode(p)) {
+	if !f.tree(p) {
 		return 0, unauthorized
 	}
 	err = f.write(p, func(at string) error {
@@ -241,7 +288,7 @@ func (f *ticketFS) Partial(ctx context.Context, p, part string) (n int64, err er
 	return
 }
 func (f *ticketFS) DropPartial(ctx context.Context, p, part string) error {
-	if !f.access.Tree(local.Decode(p)) {
+	if !f.tree(p) {
 		return unauthorized
 	}
 	return f.write(p, func(at string) error { return f.disk.DropPartial(ctx, at, part) })
@@ -257,7 +304,7 @@ func (f *ticketFS) SetAttributes(ctx context.Context, p string, a files.Attribut
 }
 func (f *ticketFS) Rename(context.Context, string, string, bool) error { return unauthorized }
 func (f *ticketFS) Space(ctx context.Context, p string) (files.Space, error) {
-	root, rel, err := f.access.Root(local.Decode(p))
+	root, rel, err := f.root(p)
 	if err != nil {
 		return files.Space{}, err
 	}

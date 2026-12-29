@@ -23,18 +23,14 @@ func serve(t *testing.T, handler http.HandlerFunc) *Client {
 	srv.TLS = id.ServerTLS()
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	client, err := peer.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := New(client, api.Peer{Key: id.Key(), Address: srv.Listener.Addr().String(), Ticket: "opaque"})
+	c := New(api.Peer{Key: id.Key(), Address: srv.Listener.Addr().String(), Token: "opaque"})
 	t.Cleanup(func() { c.Close() })
 	return c
 }
 
 func TestInterruptedRead(t *testing.T) {
 	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Ticket opaque" || r.URL.Query().Get("path") != "/a + #?" {
+		if r.Header.Get("Authorization") != "Bearer opaque" || r.URL.Query().Get("path") != "/a + #?" {
 			t.Error("wrong request")
 		}
 		switch r.Header.Get("Range") {

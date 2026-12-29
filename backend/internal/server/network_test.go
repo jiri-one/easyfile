@@ -1,0 +1,125 @@
+package server
+
+import (
+	"context"
+	"io"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	"github.com/jiri-one/easyfile/backend/internal/peer"
+)
+
+func startPeer(t *testing.T, s *Server) string {
+	t.Helper()
+	s.ListenOn("127.0.0.1:0")
+	if err := s.setListen(true); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.closeNetwork)
+	return s.net.listener.Addr().String()
+}
+
+func TestDeviceAndTicket(t *testing.T) {
+	s := testServer(t)
+	address := startPeer(t, s)
+	ctx := t.Context()
+	target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := remote.New(target)
+	defer client.Close()
+	if _, err = client.Info(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = client.JSON(ctx, "GET", "settings", nil, nil, nil); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	base := s.Dirs.Home + "/shared"
+	if err = client.Mkdir(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(s.Dirs.Home+"/outside", []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink("..", base+"/link"); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(rights api.Rights) *remote.Client {
+		var ticket api.Ticket
+		req := api.TicketRequest{Rights: rights, Paths: []string{base}}
+		if err := client.JSON(ctx, "POST", "tickets", nil, req, &ticket); err != nil {
+			t.Fatal(err)
+		}
+		p := target
+		p.Token = ticket.Token
+		c := remote.New(p)
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	read, write, move := issue(api.Read), issue(api.Write), issue(api.ReadMove)
+	file := base + "/file"
+	put := func(c *remote.Client, p string) error {
+		return c.Put(ctx, p, strings.NewReader("inside"), files.PutOptions{Size: 6, Replace: true, Part: "x"})
+	}
+	if err = put(write, file); err != nil {
+		t.Fatal(err)
+	}
+	if err = put(read, file); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if err = put(write, base+"/link/outside"); err == nil {
+		t.Fatal("write escaped")
+	}
+	if err = move.Remove(ctx, base+"/link/outside"); err == nil {
+		t.Fatal("delete escaped")
+	}
+	for _, name := range []string{s.Dirs.Home + "/outside", base + "/link/outside", base + "/../outside"} {
+		if r, err := read.Open(ctx, name, 0); err == nil {
+			r.Close()
+			t.Fatal("read escaped")
+		}
+	}
+	if _, err := write.Open(ctx, file, 0); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if err = read.Remove(ctx, file); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if _, err = read.Info(ctx); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if got := contents(t, read, file); got != "inside" {
+		t.Fatal(got)
+	}
+	if err = move.Remove(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Identity.Forget(s.Identity.Devices()[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Info(ctx); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if _, err = read.List(ctx, base); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+}
+
+func contents(t *testing.T, f files.FS, p string) string {
+	t.Helper()
+	r, err := f.Open(context.Background(), p, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}

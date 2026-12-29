@@ -19,7 +19,7 @@ type Location struct {
 type Peer struct {
 	Address string `json:"address"`
 	Key     string `json:"key"`
-	Ticket  string `json:"ticket"`
+	Token   string `json:"token"`
 }
 
 type Info struct {
@@ -196,7 +196,7 @@ type Pairing struct {
 }
 
 type Device struct {
-	Key    string `json:"key"`
+	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Paired int64  `json:"paired"`
 	Seen   int64  `json:"seen"`
@@ -213,12 +213,11 @@ const (
 type TicketRequest struct {
 	Paths  []string `json:"paths"`
 	Rights Rights   `json:"rights"`
-	Holder string   `json:"holder"`
 }
 
 type Ticket struct {
-	ID     string `json:"id"`
-	Ticket string `json:"ticket"`
+	ID    string `json:"id"`
+	Token string `json:"token"`
 }
 
 type Trashed struct {

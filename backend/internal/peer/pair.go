@@ -1,15 +1,13 @@
 package peer
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/base64"
+	"crypto/subtle"
+	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -20,24 +18,24 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-type Proof struct {
-	Name  string `json:"name"`
-	Proof string `json:"proof"`
-}
-
+var codes = base32.NewEncoding("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").WithPadding(base32.NoPadding)
 var errCode = &files.Error{Code: files.WrongCode}
+
+func normalize(code string) string {
+	return strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(code))
+}
 
 func (id *Identity) Begin(addresses []string) api.Pairing {
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	var b [12]byte
-	rand.Read(b[:])
-	for i, v := range b {
-		b[i] = alphabet[v&31]
+	var b [10]byte
+	copy(b[:7], id.digest[:])
+	rand.Read(b[7:])
+	code := codes.EncodeToString(b[:])
+	id.pairing = api.Pairing{
+		Code:    code[:4] + "-" + code[4:8] + "-" + code[8:12] + "-" + code[12:],
+		Expires: time.Now().Add(10 * time.Minute).UnixNano(), Addresses: addresses,
 	}
-	code := string(b[:4]) + "-" + string(b[4:8]) + "-" + string(b[8:])
-	id.pairing = api.Pairing{Code: code, Expires: time.Now().Add(10 * time.Minute).UnixNano(), Addresses: addresses}
 	id.attempts = 0
 	return id.pairing
 }
@@ -48,102 +46,83 @@ func (id *Identity) End() {
 	id.pairing = api.Pairing{}
 }
 
-func (id *Identity) Pairing() bool {
-	id.mu.Lock()
-	defer id.mu.Unlock()
-	return id.pairing.Expires > time.Now().UnixNano()
+type Join struct {
+	Name string `json:"name"`
+	Code string `json:"code"`
 }
 
-func proof(s *tls.ConnectionState, code, role string) (string, error) {
-	binding, err := s.ExportKeyingMaterial("EXPORTER-EasyFile-pair-v1", nil, 32)
-	if err != nil {
-		return "", err
-	}
-	mac := hmac.New(sha256.New, []byte(strings.ToUpper(strings.ReplaceAll(code, "-", ""))))
-	mac.Write([]byte(role))
-	mac.Write(binding)
-	return base64.RawStdEncoding.EncodeToString(mac.Sum(nil)), nil
+type Welcome struct {
+	Name  string `json:"name"`
+	Token string `json:"token"`
 }
 
-func (id *Identity) Accept(s *tls.ConnectionState, name string, p Proof) (Proof, api.Device, error) {
+func (id *Identity) Accept(p Join) (string, api.Device, error) {
 	id.mu.Lock()
 	defer id.mu.Unlock()
-	key := Key(s)
 	now := time.Now().UnixNano()
-	if key == "" || id.pairing.Expires <= now {
-		return Proof{}, api.Device{}, errCode
+	if id.pairing.Expires <= now {
+		return "", api.Device{}, errCode
 	}
-	want, err := proof(s, id.pairing.Code, "client")
-	if err != nil || !hmac.Equal([]byte(want), []byte(p.Proof)) {
+	if subtle.ConstantTimeCompare([]byte(normalize(p.Code)), []byte(normalize(id.pairing.Code))) != 1 {
 		id.attempts++
 		if id.attempts >= 5 {
 			id.pairing = api.Pairing{}
 		}
-		return Proof{}, api.Device{}, errCode
+		return "", api.Device{}, errCode
 	}
-	reply, err := proof(s, id.pairing.Code, "server")
+	d := api.Device{ID: rand.Text(), Name: p.Name, Paired: now, Seen: now}
+	token, err := id.sign(d.ID, Access{})
 	if err != nil {
-		return Proof{}, api.Device{}, err
+		return "", api.Device{}, err
 	}
-	d := api.Device{Key: key, Name: p.Name, Paired: now, Seen: now}
 	next := id.state
-	next.Devices = append(slices.DeleteFunc(slices.Clone(next.Devices), func(old api.Device) bool { return old.Key == key }), d)
+	next.Devices = append(slices.Clone(next.Devices), d)
 	if err := id.save(next); err != nil {
-		return Proof{}, api.Device{}, err
+		return "", api.Device{}, err
 	}
 	id.pairing = api.Pairing{}
-	return Proof{Name: name, Proof: reply}, d, nil
+	return token, d, nil
 }
 
-func (id *Identity) Pair(ctx context.Context, address, name, code string) (string, error) {
+func Pair(ctx context.Context, target api.Peer, name, code string) (api.Peer, error) {
+	raw, err := codes.DecodeString(normalize(code))
+	if err != nil || len(raw) != 10 {
+		return api.Peer{}, errCode
+	}
+	cfg := verify(func(hash [32]byte) error {
+		if target.Key != "" && target.Key != key(hash) {
+			return &files.Error{Code: files.HostKeyChanged}
+		}
+		if subtle.ConstantTimeCompare(raw[:7], hash[:7]) != 1 {
+			return errCode
+		}
+		target.Key = key(hash)
+		return nil
+	})
+	tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}
+	body, err := json.Marshal(Join{Name: name, Code: code})
+	if err != nil {
+		return api.Peer{}, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cfg := id.ClientTLS("")
-	// Only this connection uses a mutual proof in place of a stored pin.
-	cfg.VerifyConnection = func(s tls.ConnectionState) error {
-		if Key(&s) == "" {
-			return errUnauthorized
-		}
-		return nil
-	}
-	dial := tls.Dialer{Config: cfg}
-	conn, err := dial.DialContext(ctx, "tcp", address)
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://"+target.Address+"/v1/pair", bytes.NewReader(body))
 	if err != nil {
-		return "", &files.Error{Code: files.Offline, Err: err}
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	s := conn.(*tls.Conn).ConnectionState()
-	client, err := proof(&s, code, "client")
-	if err != nil {
-		return "", err
-	}
-	body, err := json.Marshal(Proof{Name: name, Proof: client})
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+address+"/v1/pair", bytes.NewReader(body))
-	if err != nil {
-		return "", err
+		return api.Peer{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Close = true
-	if err := req.Write(conn); err != nil {
-		return "", &files.Error{Code: files.Offline, Err: err}
-	}
-	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
+	resp, err := tr.RoundTrip(req)
 	if err != nil {
-		return "", &files.Error{Code: files.Offline, Err: err}
+		if e, ok := errors.AsType[*files.Error](err); ok {
+			return api.Peer{}, e
+		}
+		return api.Peer{}, &files.Error{Code: files.Offline, Err: err}
 	}
 	defer resp.Body.Close()
-	var reply Proof
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&reply) != nil {
-		return "", errCode
+	var reply Welcome
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&reply) != nil || reply.Token == "" {
+		return api.Peer{}, errCode
 	}
-	want, err := proof(&s, code, "server")
-	if err != nil || !hmac.Equal([]byte(want), []byte(reply.Proof)) {
-		return "", errCode
-	}
-	return Key(&s), nil
+	target.Token = reply.Token
+	return target, nil
 }

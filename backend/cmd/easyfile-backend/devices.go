@@ -62,7 +62,7 @@ func devices(command string, args []string) error {
 			return err
 		}
 		for _, d := range devices {
-			fmt.Printf("%q\t%s\t%s\n", strings.TrimSpace(d.Name), d.Key, time.Unix(0, d.Seen).Format(time.RFC3339))
+			fmt.Printf("%q\t%s\t%s\n", strings.TrimSpace(d.Name), d.ID, time.Unix(0, d.Seen).Format(time.RFC3339))
 		}
 	}
 	return nil

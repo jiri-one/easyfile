@@ -27,7 +27,7 @@ type network struct {
 }
 
 func (s *Server) registerNetwork() error {
-	m, err := connections.Load(s.Dirs, s.Identity, func() string { return s.Settings().Name }, s.Publish)
+	m, err := connections.Load(s.Dirs, func() string { return s.Settings().Name }, s.Publish)
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func (s *Server) registerNetwork() error {
 		"POST /v1/connections/{id}/connect", "POST /v1/connections/{id}/disconnect", "GET /v1/ssh-hosts"} {
 		s.Mux.HandleFunc(route, s.connection)
 	}
-	for _, route := range []string{"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices", "DELETE /v1/devices/{key}"} {
+	for _, route := range []string{"POST /v1/pairing", "DELETE /v1/pairing", "GET /v1/devices", "DELETE /v1/devices/{id}"} {
 		s.Mux.HandleFunc(route, s.devices)
 	}
 	s.Mux.HandleFunc("POST /v1/tickets", s.tickets)
@@ -101,49 +101,49 @@ func (s *Server) closeNetwork() {
 }
 
 func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
-	key := peer.Key(r.TLS)
-	if key == "" || r.URL.RawPath != "" || !strings.HasPrefix(r.URL.Path, "/v1/") {
+	if r.TLS == nil || r.URL.RawPath != "" || !strings.HasPrefix(r.URL.Path, "/v1/") {
 		writeError(w, unauthorized)
 		return
 	}
 	if r.Method == "POST" && r.URL.Path == "/v1/pair" {
-		if !s.Identity.Pairing() {
-			writeError(w, unauthorized)
-			return
-		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 		defer http.NewResponseController(w).SetReadDeadline(time.Time{})
-		var p peer.Proof
+		var p peer.Join
 		if !decode(w, r, &p) {
 			return
 		}
-		reply, d, err := s.Identity.Accept(r.TLS, s.Settings().Name, p)
+		token, d, err := s.Identity.Accept(p)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
 		s.Publish(api.Event{Type: api.Paired, Device: &d})
-		writeJSON(w, reply)
+		writeJSON(w, peer.Welcome{Name: s.Settings().Name, Token: token})
+		return
+	}
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		writeError(w, unauthorized)
+		return
+	}
+	a, err := s.Identity.Authorize(token)
+	if err != nil {
+		writeError(w, unauthorized)
 		return
 	}
 	var restricted files.FS
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		token, ok := strings.CutPrefix(auth, "Ticket ")
-		a, err := s.Identity.Authorize(key, token)
-		if !ok || err != nil || !permits(a, r) {
+	if a.ID != "" {
+		if !permits(a, r) {
 			writeError(w, unauthorized)
 			return
 		}
 		restricted = &ticketFS{access: a, disk: s.Local}
-	} else if !s.Identity.Recognize(key) {
-		writeError(w, unauthorized)
-		return
 	}
 	if r.Method != "PUT" || r.URL.Path != "/v1/content" {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
 	}
-	s.ServeHTTP(w, r.WithContext(WithMachine(r.Context(), key, restricted)))
+	s.ServeHTTP(w, r.WithContext(WithMachine(r.Context(), a.Subject, restricted)))
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		s.Identity.End()
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		if err := s.Identity.Forget(r.PathValue("key")); err != nil {
+		if err := s.Identity.Forget(r.PathValue("id")); err != nil {
 			writeError(w, err)
 			return
 		}

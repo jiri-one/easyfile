@@ -21,9 +21,9 @@ type Client struct {
 	transport *http.Transport
 }
 
-func New(id *peer.Identity, target api.Peer) *Client {
+func New(target api.Peer) *Client {
 	return &Client{target: target, transport: &http.Transport{
-		DialContext: dial, TLSClientConfig: id.ClientTLS(target.Key),
+		DialContext: dial, TLSClientConfig: peer.ClientTLS(target.Key),
 		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 25 * time.Second,
 		MaxIdleConnsPerHost: 12, ResponseHeaderTimeout: Timeout, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
@@ -51,8 +51,8 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	if err != nil {
 		return nil, &files.Error{Code: files.Invalid}
 	}
-	if c.target.Ticket != "" {
-		req.Header.Set("Authorization", "Ticket "+c.target.Ticket)
+	if c.target.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.target.Token)
 	}
 	if body != nil && endpoint != "content" {
 		req.Header.Set("Content-Type", "application/json")

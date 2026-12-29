@@ -12,9 +12,6 @@ import (
 )
 
 func (c *Client) Watch(ctx context.Context, p string, changed func()) error {
-	if c.target.Ticket != "" {
-		return nil
-	}
 	for {
 		c.watch(ctx, p, changed)
 		select {
@@ -33,7 +30,9 @@ func (c *Client) watch(ctx context.Context, p string, changed func()) {
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	ws, _, err := websocket.Dial(ctx, "wss://"+c.target.Address+"/v1/events", &websocket.DialOptions{HTTPClient: client})
+	ws, _, err := websocket.Dial(ctx, "wss://"+c.target.Address+"/v1/events", &websocket.DialOptions{
+		HTTPClient: client, HTTPHeader: http.Header{"Authorization": {"Bearer " + c.target.Token}},
+	})
 	if err != nil {
 		return
 	}

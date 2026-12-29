@@ -27,6 +27,7 @@ import (
 type saved struct {
 	api.Connection
 	Key      string `json:"key,omitempty"`
+	Token    string `json:"token,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 
@@ -41,7 +42,6 @@ type Manager struct {
 	mu      sync.Mutex
 	path    string
 	entries map[string]*entry
-	id      *peer.Identity
 	name    func() string
 	publish func(api.Event)
 	SSH     sftp.Config
@@ -52,8 +52,8 @@ var (
 	missing = &files.Error{Code: files.NotFound}
 )
 
-func Load(d config.Dirs, id *peer.Identity, name func() string, publish func(api.Event)) (*Manager, error) {
-	m := &Manager{path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry), id: id, name: name, publish: publish,
+func Load(d config.Dirs, name func() string, publish func(api.Event)) (*Manager, error) {
+	m := &Manager{path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry), name: name, publish: publish,
 		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")}}
 	b, err := os.ReadFile(m.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -166,7 +166,7 @@ func (m *Manager) Store(id string, c api.Connection) (api.Connection, error) {
 	c.ID, c.State, c.Error = id, api.Offline, nil
 	e := &entry{saved: saved{Connection: c}}
 	if old != nil && old.Kind == c.Kind {
-		e.Key = old.Key
+		e.Key, e.Token = old.Key, old.Token
 		if old.Address == c.Address && old.User == c.User {
 			e.Password, e.password = old.Password, old.password
 		}
@@ -246,10 +246,10 @@ func (m *Manager) Peer(id string) (api.Peer, bool) {
 
 func (m *Manager) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
 	if l.Peer != nil {
-		if l.Peer.Ticket == "" || l.Peer.Key == "" {
+		if l.Peer.Token == "" || l.Peer.Key == "" {
 			return nil, invalid
 		}
-		return remote.New(m.id, *l.Peer), nil
+		return remote.New(*l.Peer), nil
 	}
 	_, f, err := m.Connect(ctx, l.FS, api.Connect{})
 	return f, err
@@ -289,7 +289,7 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		}
 	}
 	m.mu.Unlock()
-	f, key, err := m.dial(ctx, in, a)
+	f, target, err := m.dial(ctx, in, a)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	close(e.dialing)
@@ -299,11 +299,11 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		return api.Connection{}, nil, missing
 	}
 	if err == nil {
-		e.Key = key
+		e.Key, e.Token = target.Key, target.Token
 		if a.Save {
 			e.Password = a.Password
 		}
-		if e.Key != in.Key || e.Password != in.Password {
+		if e.Key != in.Key || e.Token != in.Token || e.Password != in.Password {
 			if err = m.save(); err != nil {
 				e.saved = in
 			}
@@ -333,39 +333,37 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 	return e.Connection, f, nil
 }
 
-func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, string, error) {
+func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, api.Peer, error) {
+	var empty api.Peer
 	switch v.Kind {
 	case api.SFTP:
 		f, err := m.SSH.Dial(ctx, v.Connection, a)
 		if err != nil {
-			return nil, "", err
+			return nil, empty, err
 		}
-		return f, "", nil
+		return f, empty, nil
 	case api.FTP:
 		f, err := ftp.Dial(ctx, v.Connection, a.Password)
 		if err != nil {
-			return nil, "", err
+			return nil, empty, err
 		}
-		return f, "", nil
+		return f, empty, nil
 	}
-	addr := Address(v.Address)
+	target := api.Peer{Address: Address(v.Address), Key: v.Key, Token: v.Token}
 	if a.Code != "" {
-		key, err := m.id.Pair(ctx, addr, m.name(), a.Code)
+		var err error
+		target, err = peer.Pair(ctx, target, m.name(), a.Code)
 		if err != nil {
-			return nil, "", err
+			return nil, empty, err
 		}
-		if v.Key != "" && key != v.Key {
-			return nil, "", &files.Error{Code: files.HostKeyChanged}
-		}
-		v.Key = key
 	}
-	if v.Key == "" {
-		return nil, "", &files.Error{Code: files.NeedsCode}
+	if target.Key == "" || target.Token == "" {
+		return nil, empty, &files.Error{Code: files.NeedsCode}
 	}
-	client := remote.New(m.id, api.Peer{Address: addr, Key: v.Key})
+	client := remote.New(target)
 	_, err := client.Info(ctx)
 	if files.CodeOf(err) == files.Unauthorized {
 		err = &files.Error{Code: files.NeedsCode}
 	}
-	return client, v.Key, err
+	return client, target, err
 }

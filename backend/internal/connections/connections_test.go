@@ -7,18 +7,13 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
-	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
 
 func TestConnections(t *testing.T) {
 	d := config.Dirs{Home: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
-	id, err := peer.Load(d.State)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var events []api.Event
 	load := func() *Manager {
-		m, err := Load(d, id, func() string { return "phone" }, func(e api.Event) { events = append(events, e) })
+		m, err := Load(d, func() string { return "phone" }, func(e api.Event) { events = append(events, e) })
 		if err != nil {
 			t.Fatal(err)
 		}
