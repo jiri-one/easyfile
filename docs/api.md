@@ -243,7 +243,9 @@ Before moving onto an existing target through another connection, the runner che
 
 ### Undo
 
-`GET /v1/undo` → `{"kind": "move", "count": 3}` or `null`; `POST /v1/undo` takes the last finished rename, move, copy, new folder or trash back and returns a job. Socket only.
+Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last finished rename, move, copy, new folder or trash from the history and returns a job. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
+
+The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry.
 
 ## Events
 
