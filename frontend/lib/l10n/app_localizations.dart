@@ -641,6 +641,228 @@ abstract class AppLocalizations {
   /// **'Default text size'**
   String get cmdZoomReset;
 
+  /// No description provided for @connAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow paired machines to access files'**
+  String get connAccess;
+
+  /// No description provided for @connAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add connection'**
+  String get connAdd;
+
+  /// No description provided for @connAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Address'**
+  String get connAddress;
+
+  /// No description provided for @connCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairing code'**
+  String get connCode;
+
+  /// No description provided for @connCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this window open and enter the code on the other machine.'**
+  String get connCodeHint;
+
+  /// No description provided for @connConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get connConnecting;
+
+  /// No description provided for @connCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get connCopied;
+
+  /// No description provided for @connCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get connCopy;
+
+  /// No description provided for @connDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired machines'**
+  String get connDevices;
+
+  /// No description provided for @connDisconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get connDisconnect;
+
+  /// No description provided for @connEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit connection'**
+  String get connEdit;
+
+  /// No description provided for @connEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No connections yet'**
+  String get connEmpty;
+
+  /// No description provided for @connExpires.
+  ///
+  /// In en, this message translates to:
+  /// **'Valid until {time}'**
+  String connExpires(Object time);
+
+  /// No description provided for @connFingerprint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint'**
+  String get connFingerprint;
+
+  /// No description provided for @connHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting folder'**
+  String get connHome;
+
+  /// No description provided for @connHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH hosts'**
+  String get connHosts;
+
+  /// No description provided for @connKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Private key file'**
+  String get connKey;
+
+  /// No description provided for @connLastSeen.
+  ///
+  /// In en, this message translates to:
+  /// **'Last connected'**
+  String get connLastSeen;
+
+  /// No description provided for @connName.
+  ///
+  /// In en, this message translates to:
+  /// **'Machine name'**
+  String get connName;
+
+  /// No description provided for @connNewCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Show pairing code'**
+  String get connNewCode;
+
+  /// No description provided for @connNoDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'No machines paired'**
+  String get connNoDevices;
+
+  /// No description provided for @connNoHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'No SSH hosts found'**
+  String get connNoHosts;
+
+  /// No description provided for @connOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get connOffline;
+
+  /// No description provided for @connOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get connOnline;
+
+  /// No description provided for @connPairHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On the other machine run easyfile-backend pair, or open EasyFile → Access from other machines.'**
+  String get connPairHint;
+
+  /// No description provided for @connPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired'**
+  String get connPaired;
+
+  /// No description provided for @connPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get connPassword;
+
+  /// No description provided for @connRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get connRemove;
+
+  /// No description provided for @connRemoveQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the connection “{name}”?'**
+  String connRemoveQuestion(Object name);
+
+  /// No description provided for @connRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke access'**
+  String get connRevoke;
+
+  /// No description provided for @connRevokeQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke access for “{name}”?'**
+  String connRevokeQuestion(Object name);
+
+  /// No description provided for @connSavePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Save password'**
+  String get connSavePassword;
+
+  /// No description provided for @connStopCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel code'**
+  String get connStopCode;
+
+  /// No description provided for @connTrust.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust this key'**
+  String get connTrust;
+
+  /// No description provided for @connUseTls.
+  ///
+  /// In en, this message translates to:
+  /// **'Use explicit TLS'**
+  String get connUseTls;
+
+  /// No description provided for @connUser.
+  ///
+  /// In en, this message translates to:
+  /// **'User'**
+  String get connUser;
+
+  /// No description provided for @connValidCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 16 letters or digits without I, O, 0 or 1.'**
+  String get connValidCode;
+
   /// No description provided for @dialogCancel.
   ///
   /// In en, this message translates to:
@@ -776,7 +998,7 @@ abstract class AppLocalizations {
   /// No description provided for @dialogWrongCode.
   ///
   /// In en, this message translates to:
-  /// **'The code is incorrect or has expired.'**
+  /// **'The code is incorrect, has expired or belongs to a different machine. Check the address and code.'**
   String get dialogWrongCode;
 
   /// No description provided for @jobAll.
@@ -1144,12 +1366,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save'**
   String get opSave;
-
-  /// No description provided for @opSelect.
-  ///
-  /// In en, this message translates to:
-  /// **'Select'**
-  String get opSelect;
 
   /// No description provided for @opSelection.
   ///

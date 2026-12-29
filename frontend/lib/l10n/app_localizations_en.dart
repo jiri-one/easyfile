@@ -283,6 +283,126 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdZoomReset => 'Default text size';
 
   @override
+  String get connAccess => 'Allow paired machines to access files';
+
+  @override
+  String get connAdd => 'Add connection';
+
+  @override
+  String get connAddress => 'Address';
+
+  @override
+  String get connCode => 'Pairing code';
+
+  @override
+  String get connCodeHint =>
+      'Keep this window open and enter the code on the other machine.';
+
+  @override
+  String get connConnecting => 'Connecting…';
+
+  @override
+  String get connCopied => 'Code copied';
+
+  @override
+  String get connCopy => 'Copy code';
+
+  @override
+  String get connDevices => 'Paired machines';
+
+  @override
+  String get connDisconnect => 'Disconnect';
+
+  @override
+  String get connEdit => 'Edit connection';
+
+  @override
+  String get connEmpty => 'No connections yet';
+
+  @override
+  String connExpires(Object time) {
+    return 'Valid until $time';
+  }
+
+  @override
+  String get connFingerprint => 'Fingerprint';
+
+  @override
+  String get connHome => 'Starting folder';
+
+  @override
+  String get connHosts => 'SSH hosts';
+
+  @override
+  String get connKey => 'Private key file';
+
+  @override
+  String get connLastSeen => 'Last connected';
+
+  @override
+  String get connName => 'Machine name';
+
+  @override
+  String get connNewCode => 'Show pairing code';
+
+  @override
+  String get connNoDevices => 'No machines paired';
+
+  @override
+  String get connNoHosts => 'No SSH hosts found';
+
+  @override
+  String get connOffline => 'Offline';
+
+  @override
+  String get connOnline => 'Connected';
+
+  @override
+  String get connPairHint =>
+      'On the other machine run easyfile-backend pair, or open EasyFile → Access from other machines.';
+
+  @override
+  String get connPaired => 'Paired';
+
+  @override
+  String get connPassword => 'Password';
+
+  @override
+  String get connRemove => 'Remove';
+
+  @override
+  String connRemoveQuestion(Object name) {
+    return 'Remove the connection “$name”?';
+  }
+
+  @override
+  String get connRevoke => 'Revoke access';
+
+  @override
+  String connRevokeQuestion(Object name) {
+    return 'Revoke access for “$name”?';
+  }
+
+  @override
+  String get connSavePassword => 'Save password';
+
+  @override
+  String get connStopCode => 'Cancel code';
+
+  @override
+  String get connTrust => 'Trust this key';
+
+  @override
+  String get connUseTls => 'Use explicit TLS';
+
+  @override
+  String get connUser => 'User';
+
+  @override
+  String get connValidCode =>
+      'Enter 16 letters or digits without I, O, 0 or 1.';
+
+  @override
   String get dialogCancel => 'Cancel';
 
   @override
@@ -352,7 +472,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'The machines need compatible versions of EasyFile.';
 
   @override
-  String get dialogWrongCode => 'The code is incorrect or has expired.';
+  String get dialogWrongCode =>
+      'The code is incorrect, has expired or belongs to a different machine. Check the address and code.';
 
   @override
   String get jobAll => 'For all';
@@ -546,9 +667,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opSave => 'Save';
-
-  @override
-  String get opSelect => 'Select';
 
   @override
   String opSelection(Object dirs, Object files) {

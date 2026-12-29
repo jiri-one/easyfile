@@ -283,6 +283,125 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdZoomReset => 'Výchozí velikost textu';
 
   @override
+  String get connAccess => 'Povolit spárovaným počítačům přístup k souborům';
+
+  @override
+  String get connAdd => 'Přidat připojení';
+
+  @override
+  String get connAddress => 'Adresa';
+
+  @override
+  String get connCode => 'Párovací kód';
+
+  @override
+  String get connCodeHint =>
+      'Nechte toto okno otevřené a zadejte kód na druhém počítači.';
+
+  @override
+  String get connConnecting => 'Připojování…';
+
+  @override
+  String get connCopied => 'Kód zkopírován';
+
+  @override
+  String get connCopy => 'Kopírovat kód';
+
+  @override
+  String get connDevices => 'Spárované počítače';
+
+  @override
+  String get connDisconnect => 'Odpojit';
+
+  @override
+  String get connEdit => 'Upravit připojení';
+
+  @override
+  String get connEmpty => 'Zatím žádná připojení';
+
+  @override
+  String connExpires(Object time) {
+    return 'Platí do $time';
+  }
+
+  @override
+  String get connFingerprint => 'Otisk klíče';
+
+  @override
+  String get connHome => 'Výchozí složka';
+
+  @override
+  String get connHosts => 'Servery SSH';
+
+  @override
+  String get connKey => 'Soubor soukromého klíče';
+
+  @override
+  String get connLastSeen => 'Poslední připojení';
+
+  @override
+  String get connName => 'Název počítače';
+
+  @override
+  String get connNewCode => 'Zobrazit párovací kód';
+
+  @override
+  String get connNoDevices => 'Žádné spárované počítače';
+
+  @override
+  String get connNoHosts => 'Žádné servery SSH nenalezeny';
+
+  @override
+  String get connOffline => 'Odpojeno';
+
+  @override
+  String get connOnline => 'Připojeno';
+
+  @override
+  String get connPairHint =>
+      'Na druhém počítači spusťte easyfile-backend pair nebo otevřete EasyFile → Přístup z jiných počítačů.';
+
+  @override
+  String get connPaired => 'Spárováno';
+
+  @override
+  String get connPassword => 'Heslo';
+
+  @override
+  String get connRemove => 'Odebrat';
+
+  @override
+  String connRemoveQuestion(Object name) {
+    return 'Odebrat připojení „$name“?';
+  }
+
+  @override
+  String get connRevoke => 'Odebrat přístup';
+
+  @override
+  String connRevokeQuestion(Object name) {
+    return 'Odebrat přístup počítači „$name“?';
+  }
+
+  @override
+  String get connSavePassword => 'Uložit heslo';
+
+  @override
+  String get connStopCode => 'Zrušit kód';
+
+  @override
+  String get connTrust => 'Důvěřovat klíči';
+
+  @override
+  String get connUseTls => 'Použít explicitní TLS';
+
+  @override
+  String get connUser => 'Uživatel';
+
+  @override
+  String get connValidCode => 'Zadejte 16 písmen nebo číslic bez I, O, 0 a 1.';
+
+  @override
   String get dialogCancel => 'Zrušit';
 
   @override
@@ -351,7 +470,8 @@ class AppLocalizationsCs extends AppLocalizations {
       'Počítače potřebují vzájemně kompatibilní verze EasyFile.';
 
   @override
-  String get dialogWrongCode => 'Kód není správný nebo jeho platnost vypršela.';
+  String get dialogWrongCode =>
+      'Kód je nesprávný, jeho platnost vypršela nebo patří jinému počítači. Ověřte adresu a kód.';
 
   @override
   String get jobAll => 'Pro všechny';
@@ -545,9 +665,6 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get opSave => 'Uložit';
-
-  @override
-  String get opSelect => 'Vybrat';
 
   @override
   String opSelection(Object dirs, Object files) {
