@@ -24,6 +24,7 @@ type plan struct {
 	bytes     int64
 	conflicts Conflicts
 	workers   int
+	limited   bool
 	reserved  map[string]bool
 	checked   map[folderPair]error
 	disks     map[uint64]string
@@ -46,14 +47,29 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		if info.Entry.Kind != files.Dir && info.Entry.TargetKind != files.Dir {
 			return nil, invalid(spec.Dest.Path)
 		}
-		if _, ok := dest.(*local.FS); !ok {
-			p.workers = 8
+		p.use(dest)
+		if _, ok := dest.(*local.FS); ok && local.Synchronous(spec.Dest.Path) {
+			p.workers = 32
 		}
 	}
 	if err := p.roots(resolver); err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+func (p *plan) use(place files.FS) {
+	if p.limited {
+		return
+	}
+	switch place.(type) {
+	case *local.FS:
+	case files.BatchStatter:
+		p.workers = 32
+	default:
+		// FTP servers often limit the number of open connections.
+		p.limited, p.workers = true, 8
+	}
 }
 
 func safeDestination(place files.FS, src, dst string, kind files.Kind) error {

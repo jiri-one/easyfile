@@ -11,6 +11,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 func (p *plan) execute(cancel context.CancelCauseFunc) error {
@@ -34,6 +35,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 
 func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue func(chan<- *item)) error {
 	pending := make(chan *item, p.workers)
+	large := make(chan struct{}, 8)
 	var workers sync.WaitGroup
 	for range p.workers {
 		workers.Go(func() {
@@ -41,7 +43,17 @@ func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue 
 				if p.ctx.Err() != nil {
 					return
 				}
+				if task.size() >= 64<<10 {
+					select {
+					case large <- struct{}{}:
+					case <-p.ctx.Done():
+						return
+					}
+				}
 				err := do(task)
+				if task.size() >= 64<<10 {
+					<-large
+				}
 				task.complete = err == nil
 				if err == nil {
 					p.control.Stored()
@@ -219,8 +231,12 @@ func (p *plan) apply(task *item) error {
 		}
 		return task.place().Remove(p.ctx, task.source().Path)
 	}
-	if err := p.checkTarget(task); err != nil {
-		return err
+	// A peer checks the replacement tag under the final rename lock.
+	_, peer := p.dest.(*remote.Client)
+	if !peer || !task.replace || task.entry.Kind != files.File || files.Replacement(p.writeContext(task), true) == "*" {
+		if err := p.checkTarget(task); err != nil {
+			return err
+		}
 	}
 	if p.spec.Kind == api.Move {
 		if err := p.unchanged(task); err != nil {

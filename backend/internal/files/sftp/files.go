@@ -141,7 +141,7 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 
 func (f *FS) Stats(ctx context.Context, paths []string) ([]files.StatResult, error) {
 	out := make([]files.StatResult, len(paths))
-	const parallel = 8
+	const parallel = 32
 	var workers sync.WaitGroup
 	for first := range min(parallel, len(paths)) {
 		workers.Go(func() {

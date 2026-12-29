@@ -56,9 +56,7 @@ func (p *plan) roots(resolver Resolver) error {
 				if err != nil {
 					return err
 				}
-				if _, ok := place.(*local.FS); !ok {
-					p.workers = 8
-				}
+				p.use(place)
 				group = &sourceGroup{place: place}
 				groups[key] = group
 			}

@@ -15,6 +15,15 @@ const (
 	writeWindow = writers * blockSize
 )
 
+func Synchronous(path string) bool {
+	var st unix.Statfs_t
+	if unix.Statfs(Decode(path), &st) != nil || st.Flags&unix.ST_SYNCHRONOUS == 0 {
+		return false
+	}
+	parallel, _ := synchronous(uint32(st.Type))
+	return parallel
+}
+
 func synchronous(magic uint32) (parallel, clone bool) {
 	switch magic {
 	case unix.NFS_SUPER_MAGIC, unix.CIFS_SUPER_MAGIC, unix.SMB_SUPER_MAGIC, unix.SMB2_SUPER_MAGIC:

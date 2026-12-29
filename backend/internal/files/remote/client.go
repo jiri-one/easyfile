@@ -36,7 +36,7 @@ func New(target api.Peer) *Client {
 	return &Client{target: target, transport: &http.Transport{
 		DialContext: dial, TLSClientConfig: peer.ClientTLS(target.Key),
 		TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 25 * time.Second,
-		MaxIdleConnsPerHost: 12, ExpectContinueTimeout: time.Second,
+		MaxIdleConnsPerHost: 32, ExpectContinueTimeout: time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
 	}}
 }

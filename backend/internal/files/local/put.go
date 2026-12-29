@@ -43,11 +43,14 @@ func checkOwner(dir string, info fs.FileInfo) error {
 	}
 	probe, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_WRONLY, 0600)
 	if err != nil {
-		probe, err = os.CreateTemp(dir, ".owner-*")
+		// The next check of the same part clears what a crash left here.
+		name := filepath.Join(dir, fmt.Sprintf(".owner-%x", sha256.Sum256([]byte(info.Name()))))
+		os.Remove(name)
+		probe, err = os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
 		}
-		defer os.Remove(probe.Name())
+		defer os.Remove(name)
 	}
 	defer probe.Close()
 	sample, err := probe.Stat()
@@ -282,12 +285,21 @@ func finishFile(out *os.File, options files.PutOptions) error {
 	return nil
 }
 
+var smallBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
 var buffers = sync.Pool{New: func() any { return new([1 << 20]byte) }}
 
 func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.PutOptions) error {
 	return writeFile(ctx, path, options, func(out *os.File) error {
-		buf := buffers.Get().(*[1 << 20]byte)
-		defer buffers.Put(buf)
+		var buf []byte
+		if options.Size >= 0 && options.Size-options.Offset < 64<<10 {
+			b := smallBuffers.Get().(*[64 << 10]byte)
+			defer smallBuffers.Put(b)
+			buf = b[:]
+		} else {
+			b := buffers.Get().(*[1 << 20]byte)
+			defer buffers.Put(b)
+			buf = b[:]
+		}
 		var written = options.Offset
 		for {
 			if err := ctx.Err(); err != nil {
