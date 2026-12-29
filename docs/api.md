@@ -9,7 +9,9 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 ## Basics
 
-Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to ten seconds for more data while reading a JSON request. The body limit is 16 MiB, or 256 KiB with a transfer ticket. Pairing has its own limits.
+Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to 30 seconds for more data of a request, then it answers `offline` and the sender can repeat it. The body limit is 16 MiB, or 256 KiB with a transfer ticket. Pairing has its own limits.
+
+Between two machines JSON travels packed. A request with `Content-Encoding: zstd` is unpacked under the same limits. A request with `Accept-Encoding: zstd` gets replies longer than 1 KiB packed. Plain JSON works too.
 
 When reading a JSON reply from another machine, the backend buffers at most 1 MiB of an unfinished value. The following limits apply to the whole reply. File entries must also take at least 48 bytes each on average.
 

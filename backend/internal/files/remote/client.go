@@ -70,8 +70,12 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 	if c.target.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.target.Token)
 	}
-	if body != nil && endpoint != "content" {
-		req.Header.Set("Content-Type", "application/json")
+	if endpoint != "content" {
+		req.Header.Set("Accept-Encoding", Packed)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Content-Encoding", Packed)
+		}
 	}
 	if method == "PUT" && endpoint == "content" {
 		size, err := strconv.ParseInt(q.Get("size"), 10, 64)
@@ -92,6 +96,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 			c.observe(err)
 		}
 		return nil, err
+	}
+	if resp.Header.Get("Content-Encoding") == Packed {
+		resp.Body = Unpack(resp.Body)
 	}
 	if c.observe != nil {
 		if resp.StatusCode == http.StatusUnauthorized {
@@ -146,7 +153,7 @@ func limitItems[T any](limit int64) *jsonv2.Unmarshalers {
 	})
 }
 
-// Entries shorter than any real one would fill the memory with little traffic.
+// Entries shorter than any real one would take many times more memory than their text.
 func limitEntries() *jsonv2.Unmarshalers {
 	const shortest = 48
 	var n int64
@@ -192,7 +199,10 @@ func decodeReply(resp *http.Response, out any, limit int64) error {
 		return large
 	}
 	if list, ok := out.(*api.Listing); ok && resp.ContentLength > 0 {
-		const typicalEntryBytes = 80
+		typicalEntryBytes := int64(80)
+		if resp.Header.Get("Content-Encoding") == Packed {
+			typicalEntryBytes = 16
+		}
 		list.Entries = make([]files.Entry, 0, min(1<<14, resp.ContentLength/typicalEntryBytes))
 	}
 	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
@@ -218,7 +228,7 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 		if err != nil {
 			return err
 		}
-		body = bytes.NewReader(data)
+		body = bytes.NewReader(Pack(data))
 	}
 	resp, err := c.request(ctx, method, endpoint, q, body, 0, "")
 	if err != nil {
@@ -266,7 +276,7 @@ func (c *Client) Search(ctx context.Context, q api.Search) (io.ReadCloser, error
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.request(ctx, "POST", "search", nil, bytes.NewReader(data), 0, "")
+	resp, err := c.request(ctx, "POST", "search", nil, bytes.NewReader(Pack(data)), 0, "")
 	if err != nil {
 		return nil, err
 	}

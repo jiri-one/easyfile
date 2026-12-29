@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import random
-import select
 import shutil
 import signal
 import socket
@@ -29,31 +28,35 @@ def setup(c, test):
     c.pc.start()
     c.nas.start()
     c.server.start()
-    if test == test_slow_folder_transfer:
+    if test in (test_slow_folder_transfer, test_stalled_line):
         return
     pair(c.pc, c.nas)
     pair(c.pc, c.server)
 
 
-def test_slow_folder_transfer(c):
-    pc, nas = c.pc, c.nas
+def slow_line(c, block):
+    flows = threading.Event()
+    flows.set()
+
+    def pump(source, target):
+        try:
+            while data := source.recv(block):
+                time.sleep(0.01)
+                flows.wait()
+                target.sendall(data)
+            target.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass  # The other direction can still bring an answer.
 
     class Relay(socketserver.BaseRequestHandler):
         def handle(self):
-            with socket.create_connection(('127.0.0.1', nas.port)) as other:
-                targets = {self.request: other, other: self.request}
-                for stream in targets:
+            with socket.create_connection(('127.0.0.1', c.nas.port)) as other:
+                for stream in (self.request, other):
                     stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                try:
-                    while True:
-                        for stream in select.select(list(targets), [], [])[0]:
-                            data = stream.recv(256 << 10)
-                            if not data:
-                                return
-                            time.sleep(0.01)
-                            targets[stream].sendall(data)
-                except ConnectionError:
-                    return
+                back = threading.Thread(target=pump, args=(other, self.request), daemon=True)
+                back.start()
+                pump(self.request, other)
+                back.join()
 
     class Proxy(socketserver.ThreadingTCPServer):
         request_queue_size = 64
@@ -65,8 +68,14 @@ def test_slow_folder_transfer(c):
     c.stack.callback(thread.join)
     c.stack.callback(relay.shutdown)
     address = f'127.0.0.1:{relay.server_address[1]}'
-    peer = pc.post('/v1/connections', name='slow', kind='easyfile', address=address)['id']
-    pc.post(f'/v1/connections/{peer}/connect', code=nas.post('/v1/pairing')['code'])
+    peer = c.pc.post('/v1/connections', name='slow', kind='easyfile', address=address)['id']
+    c.pc.post(f'/v1/connections/{peer}/connect', code=c.nas.post('/v1/pairing')['code'])
+    return peer, flows
+
+
+def test_slow_folder_transfer(c):
+    pc, nas = c.pc, c.nas
+    peer, _ = slow_line(c, 256 << 10)
     source, target, back = pc.home / 'tree', nas.home / 'tree', pc.home / 'back'
     back.mkdir()
     for i in range(200):
@@ -84,6 +93,22 @@ def test_slow_folder_transfer(c):
     same(wire(source), wire(back / 'tree'))
     # Six serial passes would spend at least 24 seconds just waiting for replies.
     assert elapsed < 18, f'{elapsed:.2f} seconds for 200 folders at 20 ms'
+
+
+def test_stalled_line(c):
+    pc, nas = c.pc, c.nas
+    peer, flows = slow_line(c, 1024)
+    source = pc.home / 'small'
+    source.mkdir()
+    for i in range(1000):
+        (source / str(i)).write_bytes(random.randbytes(4096))
+    job = pc.start_job('copy', [source], (peer, nas.home))
+    wait_for(lambda: pc.get(f"/v1/jobs/{job['id']}")['bytes']['done'], 'the first bytes')
+    flows.clear()
+    time.sleep(12)
+    flows.set()
+    success(pc.wait(job))
+    same(wire(source), wire(nas.home / 'small'))
 
 
 def test_up_and_down(c):

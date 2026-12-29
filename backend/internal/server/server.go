@@ -100,16 +100,15 @@ func Machine(ctx context.Context) string {
 type requestBody struct {
 	io.ReadCloser
 	control *http.ResponseController
-	idle    time.Duration
 }
 
 func (b *requestBody) Read(p []byte) (int, error) {
-	b.control.SetReadDeadline(time.Now().Add(b.idle))
+	b.control.SetReadDeadline(time.Now().Add(remote.Timeout))
 	n, err := b.ReadCloser.Read(p)
 	if err == nil || err == io.EOF {
 		b.control.SetReadDeadline(time.Time{})
 	} else if errors.Is(err, os.ErrDeadlineExceeded) {
-		// A paused upload goes on later, like one that lost its connection.
+		// A paused or stalled request goes on later, like one that lost its connection.
 		err = &files.Error{Code: files.Offline, Err: err}
 	}
 	return n, err
@@ -117,13 +116,15 @@ func (b *requestBody) Read(p []byte) (int, error) {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
-		idle := 10 * time.Second
-		if r.Method == "PUT" && r.URL.Path == "/v1/content" {
-			idle = remote.Timeout
-		}
 		control := http.NewResponseController(w)
-		control.SetReadDeadline(time.Now().Add(idle))
-		r.Body = &requestBody{r.Body, control, idle}
+		control.SetReadDeadline(time.Now().Add(remote.Timeout))
+		r.Body = &requestBody{r.Body, control}
+	}
+	if r.Header.Get("Content-Encoding") == remote.Packed {
+		r.Body = remote.Unpack(r.Body)
+	}
+	if r.Header.Get("Accept-Encoding") == remote.Packed {
+		w = packedWriter{w}
 	}
 	if r.TLS != nil && Machine(r.Context()) == "" {
 		writeError(w, &files.Error{Code: files.Unauthorized})
@@ -213,32 +214,53 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 var invalid = &files.Error{Code: files.Invalid}
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20))
-	controller := http.NewResponseController(w)
-	if d.Decode(v) != nil || d.Decode(new(json.RawMessage)) != io.EOF {
-		controller.SetReadDeadline(time.Now())
-		w.Header().Set("Connection", "close")
-		writeError(w, invalid)
-		return false
+	limit := int64(16 << 20)
+	if m, _ := r.Context().Value(machineKey{}).(machine); m.fs != nil {
+		limit = 256 << 10
 	}
-	controller.SetReadDeadline(time.Time{})
-	return true
-}
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	// A known length lets the peer allocate all entries at once.
-	if list, ok := v.(api.Listing); ok && len(list.Entries) <= 1<<14 {
-		b, err := json.Marshal(v)
-		if err != nil {
-			writeError(w, err)
-			return
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	controller := http.NewResponseController(w)
+	err := d.Decode(v)
+	if err == nil {
+		if err = d.Decode(new(json.RawMessage)); err == io.EOF {
+			controller.SetReadDeadline(time.Time{})
+			return true
 		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-		w.Write(b)
+	}
+	controller.SetReadDeadline(time.Now())
+	w.Header().Set("Connection", "close")
+	if files.CodeOf(err) != files.Offline {
+		err = invalid
+	}
+	writeError(w, err)
+	return false
+}
+
+// packedWriter marks a client that accepts packed replies.
+type packedWriter struct{ http.ResponseWriter }
+
+func (w packedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func writeJSON(w http.ResponseWriter, v any) { reply(w, http.StatusOK, v) }
+
+func reply(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
-	json.NewEncoder(w).Encode(v)
+	header := w.Header()
+	header.Set("Content-Type", "application/json")
+	if _, ok := w.(packedWriter); ok && len(body) > 1<<10 {
+		header.Set("Content-Encoding", remote.Packed)
+		body = remote.Pack(body)
+	}
+	// A known length lets the peer allocate all entries at once.
+	header.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	w.Write(body)
 }
+
 func describeError(err error) api.Error {
 	e := api.Error{Code: files.CodeOf(err), Message: err.Error()}
 	if fe, ok := errors.AsType[*files.Error](err); ok {
@@ -272,9 +294,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case files.Internal:
 		status = 500
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	writeJSON(w, map[string]api.Error{"error": e})
+	reply(w, status, map[string]api.Error{"error": e})
 }
 
 func (s *Server) notify() {

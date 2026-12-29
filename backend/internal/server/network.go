@@ -253,9 +253,6 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		restricted = &ticketFS{access: a, disk: s.Local}
-		if r.Method != "PUT" || r.URL.Path != "/v1/content" {
-			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
-		}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -621,18 +622,24 @@ func TestJSONBodyLimits(t *testing.T) {
 	if err := granted.JSON(t.Context(), "POST", "stats", nil, body, &reply); files.CodeOf(err) != files.Invalid {
 		t.Error("ticket body limit", err)
 	}
+	const empty = `{"paths":[]}`
 	for _, token := range []string{"", target.Token, ticket.Token} {
-		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
-		r := httptest.NewRequest("POST", "/v1/stats", iotest.OneByteReader(strings.NewReader(`{"paths":[]}`)))
-		if token == "" {
-			s.ServeHTTP(w, r)
-		} else {
-			r.TLS = &tls.ConnectionState{}
-			r.Header.Set("Authorization", "Bearer "+token)
-			s.authenticated(w, r)
-		}
-		if w.Code != 200 || w.renewals < 3 || !w.deadline.IsZero() {
-			t.Error("wrong JSON deadline", w.Code, w.renewals, w.deadline)
+		for _, body := range []string{empty, string(remote.Pack([]byte(empty)))} {
+			w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+			r := httptest.NewRequest("POST", "/v1/stats", iotest.OneByteReader(strings.NewReader(body)))
+			if body != empty {
+				r.Header.Set("Content-Encoding", remote.Packed)
+			}
+			if token == "" {
+				s.ServeHTTP(w, r)
+			} else {
+				r.TLS = &tls.ConnectionState{}
+				r.Header.Set("Authorization", "Bearer "+token)
+				s.authenticated(w, r)
+			}
+			if w.Code != 200 || w.renewals < len(body) || !w.deadline.IsZero() {
+				t.Error("wrong JSON deadline", w.Code, w.renewals, w.deadline)
+			}
 		}
 	}
 }
@@ -698,6 +705,60 @@ func TestPendingConnectionsPerAddress(t *testing.T) {
 	call(t, s, "DELETE", "devices/"+device, "", 204)
 	if !first.closed || !next.closed || last.closed {
 		t.Fatal("idle connections of the wrong device closed")
+	}
+}
+
+func TestStalledRequestCanBeRepeated(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	target, err := pairDevice(t, s, startPeer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed := string(remote.Pack([]byte(`{"paths":[]}`)))
+	for _, body := range []string{"", `{"pa`, `{"paths":[]}`, packed[:3], packed[:len(packed)-1], packed} {
+		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+		r := httptest.NewRequest("POST", "/v1/stats", io.MultiReader(strings.NewReader(body), iotest.ErrReader(os.ErrDeadlineExceeded)))
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Authorization", "Bearer "+target.Token)
+		if body != "" && body[0] != '{' {
+			r.Header.Set("Content-Encoding", remote.Packed)
+		}
+		s.authenticated(w, r)
+		if w.Code != 502 || !strings.Contains(w.Body.String(), `"offline"`) {
+			t.Errorf("%q: %d %s", body, w.Code, w.Body)
+		}
+	}
+}
+
+func TestLongRepliesArePacked(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	target, err := pairDevice(t, s, startPeer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if err := os.WriteFile(fmt.Sprint(s.Dirs.Home, "/file ", i), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(accepted string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/v1/list?path="+s.Dirs.Home, nil)
+		r.TLS = &tls.ConnectionState{}
+		r.Header.Set("Authorization", "Bearer "+target.Token)
+		r.Header.Set("Accept-Encoding", accepted)
+		s.authenticated(w, r)
+		return w
+	}
+	plain, packed := list(""), list(remote.Packed)
+	if packed.Header().Get("Content-Encoding") != remote.Packed || packed.Body.Len() > plain.Body.Len()/3 {
+		t.Fatal(packed.Header(), packed.Body.Len(), plain.Body.Len())
+	}
+	got, err := io.ReadAll(remote.Unpack(io.NopCloser(packed.Body)))
+	if err != nil || string(got) != plain.Body.String() || strings.Count(string(got), "file ") != 100 {
+		t.Fatal(err, string(got))
 	}
 }
 

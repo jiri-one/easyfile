@@ -1,13 +1,18 @@
 package remote
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/iotest"
@@ -31,6 +36,56 @@ func serve(t *testing.T, handler http.HandlerFunc) *Client {
 	c := New(api.Peer{Key: id.Key(), Address: srv.Listener.Addr().String(), Token: "opaque"})
 	t.Cleanup(func() { c.Close() })
 	return c
+}
+
+func TestCutReplyIsOffline(t *testing.T) {
+	const entry = `{"name":"\u00e9","kind":"file","size":10,"modified":1,"mode":420}`
+	const list = `{"path":"/","entries":[` + entry + `,` + entry + `],"space":{"free":1,"total":2}}`
+	for endpoint, reply := range map[string]string{
+		"list":      list,
+		"list ":     string(Pack([]byte(list))),
+		"stats":     `[{"details":{"entry":` + entry + `,"inode":5}},{"error":{"code":"denied","message":"no"}}]`,
+		"batch/get": `[{"ok":true,"data":"YWJj"},{"error":{"code":"denied","message":"no"}}]`,
+	} {
+		c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+			if reply[0] != '{' && reply[0] != '[' {
+				w.Header().Set("Content-Encoding", Packed)
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(reply)))
+			io.WriteString(w, reply[:n])
+			w.(http.Flusher).Flush()
+			if r.URL.Query().Has("silent") {
+				<-r.Context().Done()
+			}
+			panic(http.ErrAbortHandler)
+		})
+		c.transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dial(ctx, network, addr)
+			if err == nil {
+				conn.(*Conn).limit = 200 * time.Millisecond
+			}
+			return conn, err
+		}
+		var wg sync.WaitGroup
+		for n := range len(reply) {
+			for _, q := range []url.Values{{"n": {strconv.Itoa(n)}}, {"n": {strconv.Itoa(n)}, "silent": {""}}} {
+				wg.Go(func() {
+					var out any = new([]BatchResult)
+					switch endpoint {
+					case "list", "list ":
+						out = new(api.Listing)
+					case "stats":
+						out = new([]api.StatResult)
+					}
+					if err := c.JSON(t.Context(), "GET", endpoint, q, nil, out); files.CodeOf(err) != files.Offline {
+						t.Error(endpoint, reply[:n], q, err)
+					}
+				})
+			}
+		}
+		wg.Wait()
+	}
 }
 
 func TestInterruptedRead(t *testing.T) {
