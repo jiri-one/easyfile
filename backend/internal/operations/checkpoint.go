@@ -11,11 +11,14 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
+const maxFailedPaths = 1000
+
 type Checkpoint struct {
 	Next     string           `json:",omitempty"`
 	Count    int              `json:",omitempty"`
 	Complete bool             `json:",omitempty"`
 	Parts    map[string]int64 `json:",omitempty"`
+	Failed   map[string]bool  `json:",omitempty"`
 }
 
 type transfer struct {
@@ -66,16 +69,17 @@ func (p *plan) restoreCheckpoint() error {
 		}
 	}
 	for i, t := range p.items {
-		if t.damaged && i < end {
+		if t.damaged && !t.failed && i < end {
 			p.problem(t, &files.Error{Code: files.Exists, Path: t.target()}, false)
 			t.resumed, t.skip = false, true
 		} else if t.resumed && i >= end {
 			t.rewrite()
 		}
+		t.written = t.resumed
 	}
 	// A new item before the marker can only match by both size and timestamp.
 	for i, t := range p.items[:end] {
-		if t.entry.Kind != files.Dir && !t.skip && !t.resumed {
+		if t.entry.Kind != files.Dir && !t.skip && !t.resumed && !t.failed {
 			point.Next, point.Complete, point.Count = t.relative(), false, i
 			break
 		}
@@ -189,13 +193,14 @@ func (p *plan) untrack(part string) {
 	p.progress.mu.Unlock()
 }
 
-func (p *plan) ready(t *item) {
+func (p *plan) recordWrite(t *item, err error) {
 	if p.progress != nil {
 		p.progress.mu.Lock()
 		if t == p.progress.first && !t.written {
 			close(p.progress.started)
 		}
 		t.written = true
+		t.failed = err != nil || t.skip && t.failed
 		p.progress.mu.Unlock()
 	}
 }
@@ -205,10 +210,18 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	g.mu.Lock()
 	point := Checkpoint{Count: len(p.items), Complete: true}
 	for i, t := range p.items {
-		if t.entry.Kind != files.Dir && !t.written {
-			point.Count, point.Next, point.Complete = i, t.relative(), false
-			break
+		if t.entry.Kind == files.Dir || t.written && !t.failed {
+			continue
 		}
+		if t.failed && len(point.Failed) < maxFailedPaths {
+			if point.Failed == nil {
+				point.Failed = make(map[string]bool)
+			}
+			point.Failed[t.relative()] = true
+			continue
+		}
+		point.Count, point.Next, point.Complete = i, t.relative(), false
+		break
 	}
 	pending := maps.Clone(g.active)
 	g.mu.Unlock()

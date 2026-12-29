@@ -133,3 +133,40 @@ func TestServerUploadsShareOneTimedRecord(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckpointBoundsFailedPaths(t *testing.T) {
+	p := &plan{progress: &progress{}}
+	for i := range maxFailedPaths + 1 {
+		p.items = append(p.items, &item{paths: &paths{relative: strconv.Itoa(i)}, failed: true})
+	}
+	point, err := p.snapshot(t.Context())
+	must(t, err)
+	if len(point.Failed) != maxFailedPaths || point.Next != strconv.Itoa(maxFailedPaths) || point.Complete {
+		t.Fatal(len(point.Failed), point.Next, point.Complete)
+	}
+}
+
+func TestPendingRetryKeepsLaterConfirmations(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	run := &testRun{disk: &local.FS{}}
+	retry := RetrySet{}
+	for _, name := range []string{"a", "b"} {
+		must(t, os.WriteFile(from+"/"+name, []byte(name), 0600))
+		retry.Add(Failure{Location: api.Location{Path: from + "/" + name}})
+	}
+	must(t, os.WriteFile(to+"/b", []byte("b"), 0600))
+	stamp := time.Unix(1, 2)
+	for _, name := range []string{from + "/b", to + "/b"} {
+		must(t, os.Chtimes(name, stamp, stamp))
+	}
+	opts := Options{Retry: retry, Resume: true, Confirmed: Checkpoint{Count: 2, Complete: true, Failed: map[string]bool{"a": true}}}
+	p, err := scan(t.Context(), run, job(api.Copy, to, from+"/a", from+"/b"), run, opts)
+	must(t, err)
+	must(t, p.restoreCheckpoint())
+	p.progress = &progress{}
+	point, err := p.snapshot(t.Context())
+	must(t, err)
+	if !p.options.Confirmed.Complete || !point.Complete || !point.Failed["a"] {
+		t.Fatal(p.options.Confirmed, point)
+	}
+}

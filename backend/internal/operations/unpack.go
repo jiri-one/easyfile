@@ -105,7 +105,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			task.skip = true
 		}
 		if task.skip {
-			x.ready(task)
+			x.recordWrite(task, nil)
 			control.Advance(task.target(), 1, task.size())
 			continue
 		}
@@ -249,7 +249,9 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 		return nil
 	}
 	if entry.Kind == files.Other {
-		x.problem(task, unsupported(name), false)
+		err := unsupported(name)
+		x.problem(task, err, false)
+		x.recordWrite(task, err)
 		return nil
 	}
 	if entry != task.entry {
@@ -281,8 +283,8 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 	} else {
 		task.complete = true
 		x.control.Advance(task.target(), 1, 0)
-		x.ready(task)
 	}
+	x.recordWrite(task, err)
 	return nil
 }
 

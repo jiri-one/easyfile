@@ -212,3 +212,62 @@ func TestFlushSeesFailureAlreadyReportedToAnotherWriter(t *testing.T) {
 	_, err = os.Stat(from)
 	must(t, err)
 }
+
+type failedWrite struct {
+	*observedWrites
+	fail bool
+}
+
+func (d *failedWrite) Put(ctx context.Context, name string, in io.Reader, opts files.PutOptions) error {
+	if err := d.observedWrites.Put(ctx, name, in, opts); err != nil {
+		return err
+	}
+	if d.fail && path.Base(name) == "a" {
+		return syscall.EIO
+	}
+	return nil
+}
+
+func TestCheckpointPassesFailedWriteAndRetriesIt(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Copy, api.Move, api.Unpack} {
+		t.Run(string(kind), func(t *testing.T) {
+			from, to := t.TempDir(), t.TempDir()
+			for _, name := range []string{"a", "b"} {
+				must(t, os.WriteFile(from+"/"+name, []byte(name), 0600))
+			}
+			disk := &failedWrite{observedWrites: &observedWrites{FS: &local.FS{}}, fail: true}
+			run := &testRun{disk: &local.FS{}, other: disk}
+			spec := job(kind, to, from+"/a", from+"/b")
+			if kind == api.Unpack {
+				archive := from + "/both.zip"
+				_, err := Run(t.Context(), run, job(api.Pack, archive, from+"/a", from+"/b"), run, Options{})
+				must(t, err)
+				spec = job(kind, to, archive)
+			}
+			spec.Dest.FS = "other"
+			var saved Checkpoint
+			opts := Options{Save: func(c Checkpoint) error { saved = c; return nil }}
+			_, err := Run(t.Context(), run, spec, run, opts)
+			must(t, err)
+			if !saved.Complete || !saved.Failed["a"] || len(run.errors) != 1 {
+				t.Fatal(saved, run.errors)
+			}
+			_, err = os.Stat(from + "/a")
+			must(t, err)
+			info, err := os.Stat(to + "/a")
+			must(t, err)
+			must(t, os.WriteFile(to+"/a", []byte{0}, 0600))
+			must(t, os.Chtimes(to+"/a", info.ModTime(), info.ModTime()))
+
+			run.errors, disk.names, disk.fail = nil, nil, false
+			opts.Resume, opts.Confirmed = true, saved
+			_, err = Run(t.Context(), run, spec, run, opts)
+			must(t, err)
+			got, err := os.ReadFile(to + "/a")
+			must(t, err)
+			if string(got) != "a" || !slices.Equal(disk.names, []string{"a"}) || len(run.errors) != 0 || len(saved.Failed) != 0 {
+				t.Fatal(got, disk.names, run.errors)
+			}
+		})
+	}
+}

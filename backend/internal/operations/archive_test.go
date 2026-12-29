@@ -232,3 +232,30 @@ func TestKeepBothPreservesArchiveExtension(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpackRepairsUnconfirmedMembers(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	run := &testRun{disk: &local.FS{}}
+	archive := from + "/data.zip"
+	for _, name := range []string{"empty", "damaged"} {
+		must(t, os.WriteFile(from+"/"+name, []byte("data"), 0600))
+	}
+	_, err := Run(t.Context(), run, job(api.Pack, archive, from+"/empty", from+"/damaged"), run, Options{})
+	must(t, err)
+	spec := job(api.Unpack, to, archive)
+	_, err = Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	must(t, os.Truncate(to+"/empty", 0))
+	info, err := os.Stat(to + "/damaged")
+	must(t, err)
+	must(t, os.WriteFile(to+"/damaged", make([]byte, 4), 0600))
+	must(t, os.Chtimes(to+"/damaged", info.ModTime(), info.ModTime()))
+	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: Checkpoint{Next: "empty"}})
+	must(t, err)
+	for _, name := range []string{"empty", "damaged"} {
+		got, err := os.ReadFile(to + "/" + name)
+		if string(got) != "data" || err != nil || len(run.errors) != 0 {
+			t.Fatal(name, got, err, run.errors)
+		}
+	}
+}

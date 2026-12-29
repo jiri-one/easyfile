@@ -83,15 +83,17 @@ func (p *plan) work(cancel context.CancelCauseFunc, remove bool) error {
 						<-large
 					}
 					t.complete = err == nil
-					if err == nil {
-						if !remove {
-							p.ready(t)
+					if err != nil {
+						if errors.Is(err, files.ErrDiskChanged) || files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
+							cancel(err)
+							return
 						}
-					} else if errors.Is(err, files.ErrDiskChanged) || files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
-						cancel(err)
-						return
-					} else if p.ctx.Err() == nil {
-						p.problem(t, err, false)
+						if p.ctx.Err() == nil {
+							p.problem(t, err, false)
+						}
+					}
+					if !remove {
+						p.recordWrite(t, err)
 					}
 				}
 			}
@@ -289,13 +291,13 @@ func (p *plan) schedule(pending chan<- []*item, cancel context.CancelCauseFunc) 
 		}
 		if current.skip || current.parent != nil && current.parent.skip {
 			current.skip = true
-			p.ready(current)
+			p.recordWrite(current, nil)
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
 		if current.resumed || current.renamed {
 			current.complete = true
-			p.ready(current)
+			p.recordWrite(current, nil)
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}

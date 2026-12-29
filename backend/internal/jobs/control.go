@@ -123,11 +123,12 @@ func (t *task) confirm(point operations.Checkpoint) error {
 		return err
 	}
 	prev := t.Confirmed
-	if prev.Next == point.Next && prev.Complete == point.Complete && prev.Count == point.Count && maps.Equal(prev.Parts, point.Parts) {
+	if prev.Next == point.Next && prev.Complete == point.Complete && prev.Count == point.Count &&
+		maps.Equal(prev.Parts, point.Parts) && maps.Equal(prev.Failed, point.Failed) {
 		return nil
 	}
 	next := t.record
-	if point.Count > prev.Count || point.Complete && !prev.Complete {
+	if point.Count-len(point.Failed) > prev.Count-len(prev.Failed) || point.Complete && !prev.Complete {
 		next.Restarts = 0
 	}
 	for part, n := range point.Parts {

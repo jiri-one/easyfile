@@ -104,7 +104,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err != nil {
 		return err
 	}
-	output.ready(target)
+	output.recordWrite(target, nil)
 	return output.finishWrites()
 }
 

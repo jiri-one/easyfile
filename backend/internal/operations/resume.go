@@ -36,7 +36,7 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 		return false, nil
 	}
 	_, durable := p.dest.(files.Syncer)
-	repairable := durable && !p.options.Confirmed.Complete
+	repairable := durable && (!p.options.Confirmed.Complete || task.failed)
 	if source.Size == dest.Size && (source.Size == 0 || p.sameTime(source.Modified, dest.Modified)) {
 		return true, nil
 	}

@@ -47,6 +47,9 @@ func (p *plan) restoreName(task *item) error {
 }
 
 func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
+	if p.options.Resume && len(p.options.Confirmed.Failed) > 0 {
+		task.failed = p.options.Confirmed.Failed[task.relative()]
+	}
 	if p.options.Resume && len(p.options.Approved) > 0 {
 		if p.previous(task.relative()) == api.Skip {
 			task.skip = true
@@ -133,7 +136,8 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	case api.Move, api.Copy:
 		same, err = p.matches(task, info.Entry)
 	case api.Unpack:
-		same = sameEntry(task.entry, info.Entry)
+		task.damaged = task.entry.Kind == files.File && info.Entry.Kind == files.File && task.size() > 0 && info.Entry.Size == 0
+		same = task.damaged || sameEntry(task.entry, info.Entry)
 	}
 	if err != nil {
 		return false, err
@@ -142,7 +146,9 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		task.resumed = true
 		task.skip = p.spec.Kind == api.Unpack
 		task.replace = choice == api.Overwrite
-		if task.entry.Kind == files.File && task.versions != nil && !task.damaged {
+		if task.failed {
+			task.rewrite()
+		} else if task.entry.Kind == files.File && task.versions != nil && !task.damaged {
 			if copied := local.ChangeTime(info.ETag); copied > 0 && local.ChangeTime(task.versions.source) > copied {
 				task.rewrite()
 			}
