@@ -2,6 +2,7 @@ package operations
 
 import (
 	"path"
+	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -123,11 +124,24 @@ func (p *plan) previous(rel string) api.Resolution {
 	return ""
 }
 
+// A device number can change on reboot.
+func restartIdentity(identity string) string {
+	return identity[strings.IndexByte(identity, '-')+1:]
+}
+
+func matchesApproval(info files.Details, identity string) bool {
+	if info.ETag != "" && info.Entry.Kind != files.Dir {
+		info.ETag = "-" + restartIdentity(info.ETag)
+		identity = "-" + restartIdentity(identity)
+	}
+	return info.MatchesIdentity(identity)
+}
+
 func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool, error) {
 	approved, known := p.options.Approved[rel]
 	choice := p.previous(rel)
 	renamed := p.options.Names[rel] != ""
-	if !renamed && (choice == api.Rename || known && info.MatchesIdentity(approved.Identity)) {
+	if !renamed && (choice == api.Rename || known && matchesApproval(info, approved.Identity)) {
 		return false, nil
 	}
 	var same bool
@@ -155,7 +169,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		}
 		return true, nil
 	}
-	if !renamed && (ResolutionValid(p.spec.Conflicts) || known && info.MatchesIdentity(approved.Identity)) {
+	if !renamed && ResolutionValid(p.spec.Conflicts) {
 		return false, nil
 	}
 	p.problem(task, &files.Error{Code: files.Exists, Path: task.target()}, task.entry.Kind == files.Dir)

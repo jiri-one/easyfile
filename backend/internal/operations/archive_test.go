@@ -259,3 +259,30 @@ func TestUnpackRepairsUnconfirmedMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestResumePackReplacesOnlyApprovedOrOwnArchive(t *testing.T) {
+	source, archive := t.TempDir()+"/input", t.TempDir()+"/out.zip"
+	must(t, os.WriteFile(source, []byte("data"), 0600))
+	must(t, os.WriteFile(archive, []byte("approved"), 0600))
+	run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
+	old, err := run.disk.Stat(t.Context(), archive)
+	must(t, err)
+	var tag string
+	opts := Options{Resume: true, Answer: run.answer, ArchiveTag: &tag, Approved: map[string]Approval{"out.zip": {Identity: old.Identity()}}}
+	spec := job(api.Pack, archive, source)
+	for range 2 {
+		_, err = Run(t.Context(), run, spec, run, opts)
+		must(t, err)
+		if len(run.errors) > 0 || tag == "" {
+			t.Fatal(run.errors, tag)
+		}
+	}
+	must(t, os.WriteFile(archive, []byte("someone else's archive"), 0600))
+	_, err = Run(t.Context(), run, spec, run, opts)
+	must(t, err)
+	body, err := os.ReadFile(archive)
+	must(t, err)
+	if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists || string(body) != "someone else's archive" {
+		t.Fatalf("errors %v, archive %q", run.errors, body)
+	}
+}

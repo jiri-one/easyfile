@@ -67,9 +67,15 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	if err != nil {
 		return err
 	}
-	own := target.existing != nil && options.ArchiveTag != nil && *options.ArchiveTag == target.existing.Identity()
+	own := target.existing != nil && options.ArchiveTag != nil && matchesApproval(*target.existing, *options.ArchiveTag)
 	if own {
 		output.conflicts.Sample = nil
+	} else if options.Resume && target.existing != nil {
+		approved, ok := options.Approved[target.relative()]
+		if !ok || !matchesApproval(*target.existing, approved.Identity) {
+			output.problem(target, &files.Error{Code: files.Exists, Path: target.target()}, false)
+			return nil
+		}
 	}
 	answer, err := control.Plan(int64(len(contents.items)), contents.bytes, output.conflicts)
 	if err != nil {

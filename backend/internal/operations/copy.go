@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"path"
-	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -74,9 +73,7 @@ func (p *plan) partPrefix(task *item) string {
 }
 
 func (p *plan) partID(task *item) string {
-	// A device number can change on reboot.
-	identity := task.versions.source
-	version := sha256.Sum256([]byte(identity[strings.IndexByte(identity, '-')+1:]))
+	version := sha256.Sum256([]byte(restartIdentity(task.versions.source)))
 	return p.partPrefix(task) + hex.EncodeToString(version[:4])
 }
 

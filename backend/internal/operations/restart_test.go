@@ -170,3 +170,22 @@ func TestPendingRetryKeepsLaterConfirmations(t *testing.T) {
 		t.Fatal(p.options.Confirmed, point)
 	}
 }
+
+func TestResumeApprovalAfterDeviceRenumbering(t *testing.T) {
+	src, dst := t.TempDir()+"/a", t.TempDir()
+	must(t, os.WriteFile(src, []byte("new"), 0600))
+	must(t, os.WriteFile(dst+"/a", []byte("previous"), 0600))
+	run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
+	old, err := run.disk.Stat(t.Context(), dst+"/a")
+	must(t, err)
+	_, rest, _ := strings.Cut(old.Identity(), "-")
+	id := strconv.FormatUint(old.Device+1, 16) + "-" + rest
+	opts := Options{Resume: true, Answer: run.answer, Approved: map[string]Approval{"a": {Identity: id}}}
+	_, err = Run(t.Context(), run, job(api.Copy, dst, src), run, opts)
+	must(t, err)
+	body, err := os.ReadFile(dst + "/a")
+	must(t, err)
+	if len(run.errors) != 0 || string(body) != "new" {
+		t.Fatal(run.errors, string(body))
+	}
+}

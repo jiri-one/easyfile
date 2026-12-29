@@ -163,6 +163,8 @@ A checkpoint saves the first unfinished item and the contiguous bytes written to
 
 A checkpoint can pass up to 1,000 failed writes by recording their relative paths. The next failure holds the position. On restart these files are retried even when their size and date match. A failed move keeps its original.
 
+A saved overwrite decision still applies after a reboot that changes the disk’s device number. A resumed pack job replaces only the approved archive or its own previous output. Otherwise it reports `exists`.
+
 An unfinished file resumes only when the source path, size and modification time match, along with the inode and change time where reliable.
 
 After the checkpoint, the backend trims unfinished files to the saved length and rewrites matching outputs using their exact replacement tags. It can also repair shorter files containing only the corresponding source bytes or zeros. When there is too little space for two copies, it compares the files first. Even if their contents match, the backend empties an unconfirmed copy and writes it again. Write tickets allow metadata checks alone, so a short nonempty file can remain a conflict and a replacement can require extra free space.
