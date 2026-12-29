@@ -657,3 +657,15 @@ func TestTicketListSkipsNetworkMount(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestUploadRenewsReadDeadline(t *testing.T) {
+	s := testServer(t)
+	defer s.closeNetwork()
+	defer s.Jobs.Close()
+	w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+	r := httptest.NewRequest("PUT", "/v1/content?path="+s.Dirs.Home+"/file", strings.NewReader("a"))
+	s.ServeHTTP(w, r)
+	if w.Code != 204 || !w.started || !w.deadline.IsZero() {
+		t.Fatal(w.Code, w.started, w.deadline)
+	}
+}

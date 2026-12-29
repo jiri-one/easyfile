@@ -96,8 +96,13 @@ func Machine(ctx context.Context) string {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.ContentLength != 0 && (r.Method != "PUT" || r.URL.Path != "/v1/content") {
-		http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
+	if r.ContentLength != 0 {
+		control := http.NewResponseController(w)
+		if r.Method == "PUT" && r.URL.Path == "/v1/content" {
+			r.Body = &uploadBody{r.Body, control}
+		} else {
+			control.SetReadDeadline(time.Now().Add(10 * time.Second))
+		}
 	}
 	if r.TLS != nil && Machine(r.Context()) == "" {
 		writeError(w, &files.Error{Code: files.Unauthorized})
