@@ -869,6 +869,91 @@ class AppLocalizationsCs extends AppLocalizations {
   String get programNone => 'Žádné programy nenalezeny';
 
   @override
+  String get searchAll => 'Všechny soubory a složky';
+
+  @override
+  String get searchAnyTime => 'Kdykoli';
+
+  @override
+  String get searchArchives => 'Archivy';
+
+  @override
+  String get searchBetween => 'Mezi daty';
+
+  @override
+  String get searchCase => 'Rozlišovat velikost písmen';
+
+  @override
+  String get searchDateError => 'Zadejte datum, např. 29. 12. 2026.';
+
+  @override
+  String get searchDocuments => 'Dokumenty';
+
+  @override
+  String get searchFolders => 'Složky';
+
+  @override
+  String get searchFrom => 'Od';
+
+  @override
+  String get searchImages => 'Obrázky';
+
+  @override
+  String get searchKind => 'Druh';
+
+  @override
+  String get searchMonth => 'Posledních 30 dní';
+
+  @override
+  String get searchPatternHint => '*.txt \"moje poznámky*\" | koncept*';
+
+  @override
+  String get searchRangeError => 'Horní mez nesmí být menší než dolní.';
+
+  @override
+  String get searchRegexp => 'Regulární výraz';
+
+  @override
+  String get searchSizeError =>
+      'Zadejte velikost, např. 500 k, 1,5 GB nebo 2 GiB.';
+
+  @override
+  String get searchSizeFrom => 'Nejmenší velikost';
+
+  @override
+  String get searchSizeTo => 'Největší velikost';
+
+  @override
+  String get searchSound => 'Zvuk';
+
+  @override
+  String get searchSubfolders => 'Včetně podsložek';
+
+  @override
+  String get searchText => 'Textové soubory';
+
+  @override
+  String get searchTo => 'Do';
+
+  @override
+  String get searchToday => 'Dnes';
+
+  @override
+  String get searchVideo => 'Video';
+
+  @override
+  String get searchWeek => 'Posledních 7 dní';
+
+  @override
+  String get searchWhere => 'Hledat v';
+
+  @override
+  String get searchWords => 'Celá slova';
+
+  @override
+  String get searchYear => 'Letos';
+
+  @override
   String get viewerActual => 'Skutečná velikost';
 
   @override

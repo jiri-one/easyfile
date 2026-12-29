@@ -1732,6 +1732,174 @@ abstract class AppLocalizations {
   /// **'No programs found'**
   String get programNone;
 
+  /// No description provided for @searchAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All files and folders'**
+  String get searchAll;
+
+  /// No description provided for @searchAnyTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Any time'**
+  String get searchAnyTime;
+
+  /// No description provided for @searchArchives.
+  ///
+  /// In en, this message translates to:
+  /// **'Archives'**
+  String get searchArchives;
+
+  /// No description provided for @searchBetween.
+  ///
+  /// In en, this message translates to:
+  /// **'Between dates'**
+  String get searchBetween;
+
+  /// No description provided for @searchCase.
+  ///
+  /// In en, this message translates to:
+  /// **'Match case'**
+  String get searchCase;
+
+  /// No description provided for @searchDateError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a date such as 2026-12-29.'**
+  String get searchDateError;
+
+  /// No description provided for @searchDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'Documents'**
+  String get searchDocuments;
+
+  /// No description provided for @searchFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders'**
+  String get searchFolders;
+
+  /// No description provided for @searchFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get searchFrom;
+
+  /// No description provided for @searchImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Images'**
+  String get searchImages;
+
+  /// No description provided for @searchKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Kind'**
+  String get searchKind;
+
+  /// No description provided for @searchMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 30 days'**
+  String get searchMonth;
+
+  /// No description provided for @searchPatternHint.
+  ///
+  /// In en, this message translates to:
+  /// **'*.txt \"my notes*\" | draft*'**
+  String get searchPatternHint;
+
+  /// No description provided for @searchRangeError.
+  ///
+  /// In en, this message translates to:
+  /// **'The end must be at least the start.'**
+  String get searchRangeError;
+
+  /// No description provided for @searchRegexp.
+  ///
+  /// In en, this message translates to:
+  /// **'Regular expression'**
+  String get searchRegexp;
+
+  /// No description provided for @searchSizeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a size such as 500 k, 1.5 GB or 2 GiB.'**
+  String get searchSizeError;
+
+  /// No description provided for @searchSizeFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum size'**
+  String get searchSizeFrom;
+
+  /// No description provided for @searchSizeTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum size'**
+  String get searchSizeTo;
+
+  /// No description provided for @searchSound.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get searchSound;
+
+  /// No description provided for @searchSubfolders.
+  ///
+  /// In en, this message translates to:
+  /// **'Include subfolders'**
+  String get searchSubfolders;
+
+  /// No description provided for @searchText.
+  ///
+  /// In en, this message translates to:
+  /// **'Text files'**
+  String get searchText;
+
+  /// No description provided for @searchTo.
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get searchTo;
+
+  /// No description provided for @searchToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get searchToday;
+
+  /// No description provided for @searchVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get searchVideo;
+
+  /// No description provided for @searchWeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Last 7 days'**
+  String get searchWeek;
+
+  /// No description provided for @searchWhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Search in'**
+  String get searchWhere;
+
+  /// No description provided for @searchWords.
+  ///
+  /// In en, this message translates to:
+  /// **'Whole words'**
+  String get searchWords;
+
+  /// No description provided for @searchYear.
+  ///
+  /// In en, this message translates to:
+  /// **'This year'**
+  String get searchYear;
+
   /// No description provided for @viewerActual.
   ///
   /// In en, this message translates to:

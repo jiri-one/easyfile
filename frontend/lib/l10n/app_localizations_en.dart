@@ -871,6 +871,90 @@ class AppLocalizationsEn extends AppLocalizations {
   String get programNone => 'No programs found';
 
   @override
+  String get searchAll => 'All files and folders';
+
+  @override
+  String get searchAnyTime => 'Any time';
+
+  @override
+  String get searchArchives => 'Archives';
+
+  @override
+  String get searchBetween => 'Between dates';
+
+  @override
+  String get searchCase => 'Match case';
+
+  @override
+  String get searchDateError => 'Enter a date such as 2026-12-29.';
+
+  @override
+  String get searchDocuments => 'Documents';
+
+  @override
+  String get searchFolders => 'Folders';
+
+  @override
+  String get searchFrom => 'From';
+
+  @override
+  String get searchImages => 'Images';
+
+  @override
+  String get searchKind => 'Kind';
+
+  @override
+  String get searchMonth => 'Last 30 days';
+
+  @override
+  String get searchPatternHint => '*.txt \"my notes*\" | draft*';
+
+  @override
+  String get searchRangeError => 'The end must be at least the start.';
+
+  @override
+  String get searchRegexp => 'Regular expression';
+
+  @override
+  String get searchSizeError => 'Enter a size such as 500 k, 1.5 GB or 2 GiB.';
+
+  @override
+  String get searchSizeFrom => 'Minimum size';
+
+  @override
+  String get searchSizeTo => 'Maximum size';
+
+  @override
+  String get searchSound => 'Sound';
+
+  @override
+  String get searchSubfolders => 'Include subfolders';
+
+  @override
+  String get searchText => 'Text files';
+
+  @override
+  String get searchTo => 'To';
+
+  @override
+  String get searchToday => 'Today';
+
+  @override
+  String get searchVideo => 'Video';
+
+  @override
+  String get searchWeek => 'Last 7 days';
+
+  @override
+  String get searchWhere => 'Search in';
+
+  @override
+  String get searchWords => 'Whole words';
+
+  @override
+  String get searchYear => 'This year';
+
+  @override
   String get viewerActual => 'Actual size';
 
   @override
