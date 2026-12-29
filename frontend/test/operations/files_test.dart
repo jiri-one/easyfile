@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/operations/operations.dart';
+import 'package:easyfile/operations/programs.dart';
 import 'package:easyfile/platform/host.dart';
+import 'package:easyfile/platform/native_host.dart' show NativeHost;
 import 'package:easyfile/settings/settings.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -173,6 +175,40 @@ void main() {
       TreeSize.fromJson({'files': 2, 'dirs': 1, 'bytes': 100}),
     );
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('only Edit requests Android write access for the same app', (
+    tester,
+  ) async {
+    const channel = MethodChannel('easyfile/host');
+    const program = (id: 'app/.Editor', name: 'Editor');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final opens = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'programs') {
+        return [
+          {'id': program.id, 'name': program.name},
+        ];
+      }
+      if (call.method == 'open') opens.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final context = await mount(
+      tester,
+      backend,
+      host: NativeHost('/config', androidTypes: const {'txt': 'text/plain'}),
+      settings: Settings()..editor = program,
+    );
+    final file = ref('/test.txt');
+    openWith(context, [file]);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(opens.single.arguments['edit'], isNot(true));
+    await editFile(context, file.location);
+    expect(opens.map((c) => c.arguments['id']), [program.id, program.id]);
+    expect(opens.last.arguments['edit'], isTrue);
   });
 
   testWidgets(

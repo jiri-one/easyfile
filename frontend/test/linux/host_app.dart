@@ -76,7 +76,7 @@ Future<void> exercise() async {
   await File(path).create();
   final encoded = path.replaceAll('\u{10ffb4}', '\u{10ff00}\u{10ffb4}');
   final files = [Location(encoded)];
-  await host.open(client, files, program);
+  await host.open(client, files, program: program);
   await host.copyFiles(client, (files: files, cut: true));
   check(
     (await host.pasteFiles())!.files.single == files.single,

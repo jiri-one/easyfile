@@ -59,7 +59,7 @@ class Programs(private val context: Context) {
         defaults.edit().putString(type, id).apply()
     }
 
-    fun open(files: List<Map<String, String>>, program: String?) {
+    fun open(files: List<Map<String, String>>, program: String?, edit: Boolean) {
         for (file in files) {
             val type = mime(file.getValue("path"))
             val id = program ?: defaults.getString(type, null)
@@ -67,7 +67,7 @@ class Programs(private val context: Context) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (id != null) {
                 view.component = ComponentName.unflattenFromString(id)
-                if (program != null && file["fs"] == "local") {
+                if (edit && view.component != null && file["fs"] == "local") {
                     view.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 }
             }

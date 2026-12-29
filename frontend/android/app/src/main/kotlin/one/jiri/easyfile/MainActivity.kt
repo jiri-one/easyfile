@@ -78,7 +78,10 @@ class MainActivity : FlutterActivity() {
                     programs.remember(call.argument<String>("mime")!!, call.argument<String>("id")!!)
                     null
                 }
-                "open" -> perform { programs.open(files(), call.argument("id")); null }
+                "open" -> perform {
+                    programs.open(files(), call.argument("id"), call.argument<Boolean>("edit") == true)
+                    null
+                }
                 "copy" -> perform { programs.copy(files()); null }
                 "paste" -> perform { programs.paste() }
                 "closeWindow" -> { result.success(null); finish() }

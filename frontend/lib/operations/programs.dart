@@ -20,7 +20,12 @@ Future<void> editFile(BuildContext context, Location file) async {
       settings.editor = chosen;
       await settings.save();
     }
-    await services.host.open(services.backend.client, [file], settings.editor);
+    await services.host.open(
+      services.backend.client,
+      [file],
+      program: settings.editor,
+      edit: true,
+    );
   } catch (error) {
     if (context.mounted) await showProblem(context, error);
   }
@@ -38,7 +43,7 @@ Future<void> openWith(BuildContext context, List<FileRef> files) async {
   try {
     await services.host.open(services.backend.client, [
       for (final f in files) f.location,
-    ], chosen);
+    ], program: chosen);
   } catch (error) {
     if (context.mounted) await showProblem(context, error);
   }

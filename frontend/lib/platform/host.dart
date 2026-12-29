@@ -36,12 +36,12 @@ abstract interface class Host {
 
   Future<void> setDefaultProgram(String mime, Program program);
 
-  /// Opens files in [program] or in the default one, remote files too.
   Future<void> open(
     BackendClient client,
-    List<Location> files, [
+    List<Location> files, {
     Program? program,
-  ]);
+    bool edit = false,
+  });
 
   /// Opens a terminal in [folder] and runs [command] in it. [connection] is
   /// the SFTP connection of the folder, null for this machine.
