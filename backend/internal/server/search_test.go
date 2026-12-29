@@ -1,17 +1,25 @@
 package server
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/search"
 )
 
 func TestSearch(t *testing.T) {
 	s := testServer(t)
+	defer s.Jobs.Close()
+	defer s.closeNetwork()
 	root := t.TempDir()
 	if err := os.Mkdir(root+"/sub", 0700); err != nil {
 		t.Fatal(err)
@@ -93,5 +101,54 @@ func TestSearchMappedFolder(t *testing.T) {
 	w := call(t, pc, "POST", "search", query, 200)
 	if !strings.Contains(w.Body.String(), alias+"/nested/hit") || strings.Contains(w.Body.String(), root) {
 		t.Fatal(w.Body)
+	}
+}
+
+type slowFolder struct {
+	files.FS
+	root    string
+	stopped chan struct{}
+}
+
+func (f slowFolder) Resolve(context.Context, api.Location) (files.FS, error) { return f, nil }
+
+func (f slowFolder) List(ctx context.Context, p string) ([]files.Entry, error) {
+	if p == f.root {
+		return []files.Entry{{Name: "first", Kind: files.File}, {Name: "slow", Kind: files.Dir}}, nil
+	}
+	<-ctx.Done()
+	close(f.stopped)
+	return nil, ctx.Err()
+}
+
+func TestSearchStreamsAndStopsAtDisconnect(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	defer s.closeNetwork()
+	fs := slowFolder{FS: s.Local, root: t.TempDir(), stopped: make(chan struct{})}
+	s.Resolver = fs
+	server := httptest.NewServer(s)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 2 * time.Second
+	start := time.Now()
+	q := fmt.Sprintf(`{"fs":"slow","path":%q,"kind":"file"}`, fs.root)
+	response, err := client.Post(server.URL+"/v1/search", "application/json", strings.NewReader(q))
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := time.Since(start)
+	first, err := bufio.NewReader(response.Body).ReadString('\n')
+	elapsed := time.Since(start)
+	disconnect := time.Now()
+	response.Body.Close()
+	if err != nil || !strings.Contains(first, `"name":"first"`) {
+		t.Fatalf("%q: %v", first, err)
+	}
+	select {
+	case <-fs.stopped:
+		t.Logf("headers %s, first result %s, cancellation %s", headers, elapsed, time.Since(disconnect))
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("search continued after disconnect")
 	}
 }

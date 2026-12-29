@@ -49,7 +49,8 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	encoder := json.NewEncoder(w)
-	flush := time.NewTicker(75 * time.Millisecond)
+	// A forwarded result can wait for one flush on each machine.
+	flush := time.NewTicker(40 * time.Millisecond)
 	defer flush.Stop()
 	pending := false
 	for {

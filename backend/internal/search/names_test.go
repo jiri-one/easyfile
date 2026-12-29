@@ -119,18 +119,23 @@ func TestFilters(t *testing.T) {
 
 func TestSkipMountsAndUnreadableFolders(t *testing.T) {
 	root := t.TempDir()
-	for _, folder := range []string{"kernel", "idle", "ok", "closed"} {
+	for _, folder := range []string{"kernel", "idle", "ok"} {
 		write(t, root+"/"+folder+"/hit", "")
 	}
-	if err := os.Chmod(root+"/closed", 0); err != nil {
-		t.Fatal(err)
+	unreadable := int64(1)
+	if os.Geteuid() != 0 {
+		write(t, root+"/closed/hit", "")
+		if err := os.Chmod(root+"/closed", 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(root+"/closed", 0700)
+		unreadable++
 	}
-	defer os.Chmod(root+"/closed", 0700)
 	info := t.TempDir() + "/mounts"
 	write(t, info, "1 0 0:1 / "+root+"/kernel rw - proc proc rw\n2 0 0:2 / "+root+"/idle rw - autofs auto rw\n")
 	q := api.Search{Location: api.Location{Path: root}, Subfolders: true, Kind: files.File}
 	hits, done := collect(t, &local.FS{MountInfo: info}, q)
-	if len(hits) != 1 || hits[0].Path != root+"/ok/hit" || done.Unreadable != 2 {
+	if len(hits) != 1 || hits[0].Path != root+"/ok/hit" || done.Unreadable != unreadable {
 		t.Fatalf("%+v %+v", hits, done)
 	}
 }
@@ -158,5 +163,25 @@ func TestCancelWhenNobodyReadsResults(t *testing.T) {
 		case <-timeout:
 			t.Fatal("workers did not stop")
 		}
+	}
+}
+
+func TestSlowNetworkMount(t *testing.T) {
+	root := t.TempDir()
+	write(t, root+"/network/hidden", "")
+	write(t, root+"/file", "")
+	dir := t.TempDir()
+	write(t, dir+"/mounts", "1 0 0:1 / "+root+"/network rw - nfs4 nas:/share rw\n")
+	write(t, dir+"/stat", "#!/bin/sh\nexec /bin/sleep 20\n")
+	if err := os.Chmod(dir+"/stat", 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	q := api.Search{Location: api.Location{Path: root}, Subfolders: true, Kind: files.File}
+	start := time.Now()
+	hits, done := collect(t, &local.FS{MountInfo: dir + "/mounts"}, q)
+	elapsed := time.Since(start)
+	if len(hits) != 1 || hits[0].Entry.Name != "file" || done.Unreadable != 1 || elapsed > 3*time.Second {
+		t.Fatalf("%+v %+v in %s", hits, done, elapsed)
 	}
 }
