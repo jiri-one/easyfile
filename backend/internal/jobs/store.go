@@ -104,6 +104,10 @@ func (t *task) restart() error {
 	if t.Remote != nil || t.Job.State == api.Waiting || t.Job.State == api.Paused {
 		return nil
 	}
+	return t.interrupted()
+}
+
+func (t *task) interrupted() error {
 	t.Restarts++
 	if t.Restarts >= 3 {
 		return errors.New("job stopped after three interruptions without progress")

@@ -167,3 +167,24 @@ func TestCancelAfterLastFile(t *testing.T) {
 	check(t, m.Action("", j.ID, "cancel", api.Answer{}))
 	wait(t, m, j.ID, api.Done)
 }
+
+func TestStopAfterRepeatedDiskChanges(t *testing.T) {
+	from := t.TempDir() + "/sample"
+	check(t, os.WriteFile(from, []byte("original"), 0600))
+	var calls atomic.Int32
+	disk := &testDisk{FS: &local.FS{}, flush: func() error {
+		calls.Add(1)
+		return files.ErrDiskChanged
+	}}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	job, err := m.Start("", api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: from}}, Dest: &api.Location{FS: "usb", Path: t.TempDir()}})
+	check(t, err)
+	j := wait(t, m, job.ID, api.Failed)
+	if calls.Load() != 3 || len(j.Errors) != 1 || !strings.Contains(j.Errors[0].Message, "destination disk changed") {
+		t.Fatal(calls.Load(), j)
+	}
+	_, err = os.Stat(from)
+	check(t, err)
+}

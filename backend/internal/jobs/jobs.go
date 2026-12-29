@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,13 +183,26 @@ func (t *task) run(input record) {
 				break
 			}
 			m.mu.Lock()
+			if t.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
+				m.mu.Unlock()
+				break
+			}
 			t.Job.Flushing = false
-			t.Job.State = api.Scanning
+			if t.Job.State == api.Paused {
+				t.pause = api.Scanning
+			} else {
+				t.Job.State = api.Scanning
+			}
 			t.Job.Errors = []api.Error{}
 			t.Job.ErrorCount = 0
 			m.discardFailures(t.Job.ID, t.Overflow)
 			t.Overflow = failureLog{}
 			t.Failed = nil
+			if stop := t.interrupted(); stop != nil {
+				m.mu.Unlock()
+				err = fmt.Errorf("%w, %w", err, stop)
+				break
+			}
 			input = t.record
 			t.emit()
 			m.mu.Unlock()
