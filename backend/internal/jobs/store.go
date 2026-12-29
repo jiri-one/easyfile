@@ -198,6 +198,33 @@ func (m *Manager) dropHistory(drop func(undoEntry) bool) {
 	}
 }
 
+func (t *task) rememberUndo(undo operations.Undo) {
+	if t.Undo != nil {
+		return
+	}
+	switch t.Spec.Kind {
+	case api.Copy, api.Move, api.Trash:
+	default:
+		return
+	}
+	// After a ticket expires only a pulled copy can be undone entirely here.
+	if t.Spec.Peer != nil && (t.Spec.Kind != api.Copy || t.Spec.Dest == nil || t.Spec.Dest.FS == api.PeerFS) {
+		return
+	}
+	entry := undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID}
+	if d := t.Remote; d != nil {
+		entry.Machine, entry.JobID = d.Machine, d.ID
+	}
+	if len(undo.Steps) == 0 {
+		// An irreversible operation must not leave the previous action under Ctrl+Z.
+		if t.Remote == nil && (t.Owner != "" || t.manager.lastUndo("", "") < 0) {
+			return
+		}
+		entry.Kind, entry.Count = string(t.Spec.Kind), len(t.Spec.Sources)
+	}
+	t.manager.remember(entry)
+}
+
 func (m *Manager) remember(u undoEntry) {
 	m.undo = append(m.undo, u)
 	count := 0

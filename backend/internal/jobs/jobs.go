@@ -151,7 +151,9 @@ func (t *task) run(input record) {
 	m := t.manager
 	var undo operations.Undo
 	var err error
-	if input.Undo != nil {
+	if input.Undo != nil && len(input.Undo.Steps) == 0 {
+		err = &files.Error{Code: files.Unsupported}
+	} else if input.Undo != nil {
 		err = operations.Reverse(t.ctx, m.resolver, *input.Undo, t)
 	} else {
 		var retry operations.RetrySet
@@ -187,11 +189,7 @@ func (t *task) run(input record) {
 	default:
 		t.Job.State = api.Done
 		t.Approved = nil
-		// After a ticket expires only a pulled copy can be undone entirely here.
-		pull := input.Spec.Kind == api.Copy && input.Spec.Dest != nil && input.Spec.Dest.FS != api.PeerFS
-		if len(undo.Steps) > 0 && (input.Spec.Peer == nil || pull) {
-			m.remember(undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID})
-		}
+		t.rememberUndo(undo)
 	}
 	t.finish()
 }

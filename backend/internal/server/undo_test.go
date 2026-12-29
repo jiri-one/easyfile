@@ -333,3 +333,43 @@ func TestUndoAfterDeviceRemoval(t *testing.T) {
 	}
 	undoHistory(t, pc, "mkdir")
 }
+
+func TestOverwriteDoesNotUndoAnEarlierRemoteJob(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	remoteFile := nas.Dirs.Home + "/file"
+	if err := os.WriteFile(remoteFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{FS: id, Path: remoteFile}}})
+	src, dest := pc.Dirs.Home+"/a", pc.Dirs.Home+"/out"
+	if err := os.Mkdir(dest, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{src: "new", dest + "/a": "old"} {
+		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Conflicts: api.Overwrite,
+		Sources: []api.Location{{Path: src}}, Dest: &api.Location{Path: dest}})
+	undoHistory(t, pc, "copy")
+	job := postJob(t, pc, "undo", nil)
+	done := waitJob(t, pc, job.ID, api.Failed)
+	if len(done.Errors) != 1 || done.Errors[0].Code != files.Unsupported {
+		t.Fatal(done)
+	}
+	if _, err := os.Stat(remoteFile); !os.IsNotExist(err) {
+		t.Fatal("remote trash reversed", err)
+	}
+	if b, err := os.ReadFile(dest + "/a"); err != nil || string(b) != "new" {
+		t.Fatal("overwritten file changed", err)
+	}
+	undoHistory(t, pc, "trash")
+	cleanJob(t, pc, "undo", nil)
+	if _, err := os.Stat(remoteFile); err != nil {
+		t.Fatal(err)
+	}
+}

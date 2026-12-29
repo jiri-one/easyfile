@@ -313,15 +313,11 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.Job = job
 		}
 		if done {
-			if t.Job.State == api.Done && d.UndoID == "" {
-				switch input.Kind {
-				case api.Copy, api.Move, api.Trash:
-					m.remember(undoEntry{Undo: operations.Undo{Kind: string(input.Kind)}, Machine: d.Machine,
-						JobID: d.ID, Count: len(input.Sources)})
-				}
-			}
 			pending := m.retire(&d)
 			t.Remote = &d
+			if t.Job.State == api.Done {
+				t.rememberUndo(operations.Undo{})
+			}
 			t.cancel()
 			t.finish()
 			m.mu.Unlock()
