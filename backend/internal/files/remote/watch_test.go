@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,11 @@ func TestPaceWatch(t *testing.T) {
 		defer ws.CloseNow()
 		var watch api.Watch
 		if err := wsjson.Read(r.Context(), ws, &watch); err != nil {
+			t.Error(err)
+			return
+		}
+		job := &api.Job{Errors: []api.Error{{Message: strings.Repeat("x", 40<<10)}}}
+		if err := wsjson.Write(r.Context(), ws, api.Event{Type: api.JobEvent, Job: job}); err != nil {
 			t.Error(err)
 			return
 		}

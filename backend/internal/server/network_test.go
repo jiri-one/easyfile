@@ -547,6 +547,17 @@ func TestPairingKeepsTheJobUntilRemoval(t *testing.T) {
 	if err := wsjson.Read(ctx, ws, &event); err != nil || event.Job == nil || event.Job.ID != job.ID {
 		t.Fatal("job was lost on pairing", err)
 	}
+	if event.Job.Sources == nil || len(event.Job.Sources) != 0 {
+		t.Error("initial event repeated the job selection")
+	}
+	s.publish(device, api.Event{Type: api.JobEvent, Job: &job})
+	event = api.Event{}
+	if err := wsjson.Read(ctx, ws, &event); err != nil || event.Job == nil || event.Job.Sources == nil || len(event.Job.Sources) != 0 {
+		t.Fatal("live job event did not omit the selection", err)
+	}
+	if len(job.Sources) != 1 {
+		t.Fatal("publishing an event changed the job")
+	}
 	call(t, s, "DELETE", "devices/"+device, "", 204)
 	for {
 		if _, _, err := ws.Read(ctx); err != nil {

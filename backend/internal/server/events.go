@@ -22,9 +22,19 @@ type client struct {
 	owner  string
 }
 
+func (c *client) brief(e api.Event) api.Event {
+	// A paired device already has the selection, which can fill a whole message.
+	if c.owner != "" && e.Job != nil {
+		job := *e.Job
+		job.Sources = []api.Location{}
+		e.Job = &job
+	}
+	return e
+}
+
 func (c *client) enqueue(e api.Event) {
 	select {
-	case c.queue <- e:
+	case c.queue <- c.brief(e):
 	default:
 		c.cancel()
 	}
@@ -70,7 +80,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	}()
 	go s.readWatches(ctx, c, ws)
 	for _, job := range s.Jobs.List(c.owner) {
-		if wsjson.Write(ctx, ws, api.Event{Type: api.JobEvent, Job: &job}) != nil {
+		if wsjson.Write(ctx, ws, c.brief(api.Event{Type: api.JobEvent, Job: &job})) != nil {
 			return
 		}
 	}

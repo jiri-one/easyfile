@@ -38,6 +38,7 @@ func (c *Client) watch(ctx context.Context, p string, changed func()) {
 		return
 	}
 	defer ws.CloseNow()
+	ws.SetReadLimit(1 << 20)
 	if wsjson.Write(ctx, ws, api.Watch{Watch: []api.Location{{Path: p}}}) != nil {
 		return
 	}
