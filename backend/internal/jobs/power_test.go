@@ -2,10 +2,9 @@ package jobs
 
 import (
 	"archive/zip"
-	"context"
+	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -14,9 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -25,229 +21,48 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
-// fragile is a target disk that keeps only what a flush has confirmed.
-type fragile struct {
-	mu     sync.Mutex
-	rng    *rand.Rand
-	target string
-	coarse bool // FAT keeps even seconds.
-	writes int
-	fresh  map[string]int
-	parts  map[string]int64
-}
+const none = "no such file"
 
-func (w *fragile) pick(n int) int {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.rng.IntN(n)
-}
-
-func (w *fragile) unfinished() map[string]int64 {
-	found := make(map[string]int64)
-	filepath.WalkDir(w.target, func(name string, d fs.DirEntry, err error) error {
-		if err == nil && strings.HasSuffix(name, ".part") {
-			if info, err := d.Info(); err == nil && d.Type().IsRegular() {
-				found[name] = info.Size()
-			}
-		}
-		return nil
-	})
-	return found
-}
-
-func erase(name string, from int64) {
-	info, err := os.Stat(name)
+func read(name string) string {
+	data, err := os.ReadFile(name)
 	if err != nil {
-		return
+		return none
 	}
-	if f, err := os.OpenFile(name, os.O_WRONLY, 0); err == nil {
-		f.WriteAt(make([]byte, info.Size()-from), from)
-		f.Close()
-	}
-	os.Chtimes(name, info.ModTime(), info.ModTime())
+	return string(data)
 }
 
-func (w *fragile) cutPower(replaced map[string]string) {
-	for _, name := range slices.Sorted(maps.Keys(w.fresh)) {
-		info, err := os.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		switch _, old := replaced[name]; w.rng.IntN(6) {
-		case 0, 1:
-			erase(name, 0)
-		case 2:
-			os.Truncate(name, w.rng.Int64N(info.Size()+1))
-			os.Chtimes(name, info.ModTime(), info.ModTime())
-		case 3:
-			if !old {
-				os.Remove(name)
-			}
-		}
-	}
-	for name, size := range w.unfinished() {
-		if saved := min(w.parts[name], size); w.rng.IntN(2) == 0 {
-			os.Truncate(name, saved)
-		} else {
-			erase(name, saved)
-		}
-	}
-	clear(w.fresh)
+type userFile struct {
+	data        string
+	newer, late bool
 }
 
-// life is the disk as one run of the backend sees it.
-type life struct {
-	*local.FS
-	*fragile
-	left      atomic.Int64
-	faults    int // in a thousand operations
-	active    sync.RWMutex
-	cut, over chan struct{}
+// trial is one random job with everything that happens to it.
+type trial struct {
+	*testing.T
+	rng                   *rand.Rand
+	from, to, away, state string
+	wanted                map[string]string
+	theirs                map[string]userFile
+	gone                  map[string]bool
+	habit                 int
+	spec                  api.JobSpec
+	answer                api.Answer
+	rule                  api.Resolution
+	disk                  *fragile
+	job                   api.Job
 }
 
-func (d *life) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+const (
+	addsTargets = iota + 1
+	addsSources
+	takesSources
+	habits
+)
 
-func (d *life) tick(ctx context.Context) error {
-	if d.left.Add(-1) == 0 {
-		close(d.cut)
-	}
-	select {
-	case <-d.cut:
-		select {
-		case <-d.over:
-		case <-ctx.Done():
-		}
-		return context.Canceled
-	default:
-		return nil
-	}
-}
-
-func (d *life) broken() bool { return d.pick(1000) < d.faults }
-
-func (d *life) do(ctx context.Context, action func() error) error {
-	if err := d.tick(ctx); err != nil {
-		return err
-	}
-	d.active.RLock()
-	defer d.active.RUnlock()
-	if d.broken() {
-		return syscall.EIO
-	}
-	return action()
-}
-
-func (d *life) Stat(ctx context.Context, name string) (info files.Details, err error) {
-	err = d.do(ctx, func() error { info, err = d.FS.Stat(ctx, name); return err })
-	return info, err
-}
-
-func (d *life) List(ctx context.Context, name string) (found []files.Entry, err error) {
-	err = d.do(ctx, func() error { found, err = d.FS.List(ctx, name); return err })
-	return found, err
-}
-
-func (d *life) Mkdir(ctx context.Context, name string, mode uint32) error {
-	return d.do(ctx, func() error { return d.FS.Mkdir(ctx, name, mode) })
-}
-
-func (d *life) Symlink(ctx context.Context, target, name string) error {
-	return d.do(ctx, func() error { return d.FS.Symlink(ctx, target, name) })
-}
-
-func (d *life) Remove(ctx context.Context, name string) error {
-	return d.do(ctx, func() error { return d.FS.Remove(ctx, name) })
-}
-
-func (d *life) Rename(ctx context.Context, from, to string, replace bool) error {
-	return d.do(ctx, func() error {
-		if path.Dir(from) != path.Dir(to) {
-			return syscall.EXDEV
-		}
-		return d.FS.Rename(ctx, from, to, replace)
-	})
-}
-
-type source struct {
-	io.ReadCloser
-	ctx  context.Context
-	disk *life
-}
-
-func (s source) Read(p []byte) (int, error) {
-	if err := s.disk.tick(s.ctx); err != nil {
-		return 0, err
-	}
-	return s.ReadCloser.Read(p[:min(len(p), 32<<10)])
-}
-
-func (d *life) Open(ctx context.Context, name string, offset int64) (in io.ReadCloser, err error) {
-	err = d.do(ctx, func() error { in, err = d.FS.Open(ctx, name, offset); return err })
-	return source{in, ctx, d}, err
-}
-
-func (d *life) Put(ctx context.Context, name string, in io.Reader, opts files.PutOptions) error {
-	return d.do(ctx, func() error {
-		if opts.Part != "" {
-			part := fmt.Sprintf("%s/.%s.%s.part", path.Dir(name), path.Base(name), opts.Part)
-			d.mu.Lock()
-			d.parts[part] = min(d.parts[part], opts.Offset)
-			d.mu.Unlock()
-		}
-		if d.coarse && opts.Modified != nil {
-			even := time.Unix(0, *opts.Modified).Truncate(2 * time.Second).UnixNano()
-			opts.Modified = &even
-		}
-		if err := d.FS.Put(ctx, name, in, opts); err != nil {
-			return err
-		}
-		d.mu.Lock()
-		d.writes++
-		d.fresh[name] = d.writes
-		d.mu.Unlock()
-		if d.broken() {
-			erase(name, 0)
-			return syscall.EIO
-		}
-		return nil
-	})
-}
-
-func (d *life) OpenDisk(context.Context, string) (files.Disk, error) { return flush{d}, nil }
-
-type flush struct{ *life }
-
-func (d flush) Close() error { return nil }
-func (d flush) Flush(ctx context.Context) error {
-	return d.do(ctx, func() error {
-		d.mu.Lock()
-		written, parts := maps.Clone(d.fresh), d.unfinished()
-		d.mu.Unlock()
-		failed := d.broken()
-		for name, n := range written {
-			d.mu.Lock()
-			if d.fresh[name] == n && !failed {
-				delete(d.fresh, name)
-			}
-			d.mu.Unlock()
-			if failed {
-				erase(name, 0)
-			}
-		}
-		if failed {
-			return syscall.EIO
-		}
-		d.mu.Lock()
-		maps.Copy(d.parts, parts)
-		d.mu.Unlock()
-		return nil
-	})
-}
-
-// TestPowerCuts runs one random job through several power cuts and disk errors for each seed.
+// TestPowerCuts runs one random job through power cuts, disk errors, orderly stops and changes made by the user for each seed.
 // EASYFILE_SEEDS=1000-9000 tries others.
 func TestPowerCuts(t *testing.T) {
-	first, last := 1, 150
+	first, last := 1, 200
 	if text := os.Getenv("EASYFILE_SEEDS"); text != "" {
 		if _, err := fmt.Sscanf(text, "%d-%d", &first, &last); err != nil {
 			t.Fatal(err)
@@ -256,139 +71,260 @@ func TestPowerCuts(t *testing.T) {
 	for seed := first; seed <= last; seed++ {
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
 			t.Parallel()
-			surviveCuts(t, uint64(seed))
+			x := newTrial(t, uint64(seed))
+			x.run(false)
+			if x.job.ErrorCount > 0 {
+				x.answer = api.Answer{Conflicts: api.Overwrite}
+				x.run(true)
+			}
 		})
 	}
 }
 
-func surviveCuts(t *testing.T, seed uint64) {
-	rng := rand.New(rand.NewPCG(seed, 0))
-	dir := t.TempDir()
-	from, to := dir+"/from", dir+"/to"
-	write := func(name, data string, second int64) {
-		check(t, os.MkdirAll(path.Dir(name), 0700))
-		check(t, os.WriteFile(name, []byte(data), 0600))
-		check(t, os.Chtimes(name, time.Unix(second, 0), time.Unix(second, 0)))
-	}
-	check(t, os.MkdirAll(from+"/tree", 0700))
-	check(t, os.MkdirAll(to, 0700))
-	wanted, theirs, whole := make(map[string]string), make(map[string]string), make(map[string]bool)
-	for i := range 3 + rng.IntN(25) {
-		size := 10 + rng.IntN(3000)
-		if rng.IntN(8) == 0 {
-			size += []int{64 << 10, 1 << 20}[rng.IntN(2)]
-		}
-		name := []string{"/tree/", "/tree/a/", "/tree/a/b/", "/tree/c/"}[rng.IntN(4)] + strconv.Itoa(i)
-		wanted[name] = strings.Repeat(fmt.Sprint(i, ";"), size)[:size]
-		whole[wanted[name]] = true
-		write(from+name, wanted[name], 1_700_000_000+int64(i))
-		if rng.IntN(6) == 0 {
-			theirs[to+name] = "a file of the user " + name
-			write(to+name, theirs[to+name], 1_600_000_000+rng.Int64N(2)*150_000_000)
-		}
-	}
+func newTrial(t *testing.T, seed uint64) *trial {
+	rng, dir := rand.New(rand.NewPCG(seed, 0)), t.TempDir()
 	rules := []api.Resolution{api.Ask, api.Overwrite, api.Skip, api.Rename, api.Newer}
-	spec := api.JobSpec{
-		Kind: []api.JobKind{api.Copy, api.Move, api.Unpack}[rng.IntN(3)], Conflicts: rules[rng.IntN(len(rules))],
-		Sources: []api.Location{{Path: from + "/tree"}}, Dest: &api.Location{Path: to, FS: []string{"", "other"}[rng.IntN(2)]},
+	x := &trial{
+		T: t, rng: rng, from: dir + "/from", to: dir + "/to", away: dir + "/away", state: dir + "/state", habit: rng.IntN(habits),
+		wanted: make(map[string]string), theirs: make(map[string]userFile), gone: make(map[string]bool),
+		answer: api.Answer{Conflicts: rules[1+rng.IntN(len(rules)-1)]}, rule: rules[rng.IntN(len(rules))],
 	}
-	if spec.Kind == api.Unpack {
-		spec.Sources[0].Path = from + "/tree.zip"
-		packTree(t, spec.Sources[0].Path, from, wanted)
+	check(t, os.MkdirAll(x.to, 0700))
+	kind := []api.JobKind{api.Copy, api.Move, api.Unpack, api.Pack}[rng.IntN(4)]
+	for range 3 + rng.IntN(25) {
+		name := x.addSource()
+		if kind != api.Pack && rng.IntN(6) == 0 {
+			x.addTarget(x.to+name, false)
+		}
 	}
-	answer := api.Answer{Conflicts: rules[1+rng.IntN(len(rules)-1)]}
-	disk := &fragile{rng: rng, target: to, coarse: rng.IntN(3) == 0, fresh: make(map[string]int), parts: make(map[string]int64)}
-	rule := spec.Conflicts
-	if rule == api.Ask {
-		rule = answer.Conflicts
+	x.spec = api.JobSpec{
+		Kind: kind, Conflicts: x.rule, Sources: []api.Location{{Path: x.from + "/tree"}},
+		Dest: &api.Location{Path: x.to, FS: []string{"", "other"}[rng.IntN(2)]},
 	}
-	t.Logf("%s, %s, %d files, %d of the user, FAT %v", spec.Kind, rule, len(wanted), len(theirs), disk.coarse)
+	if x.rule == api.Ask {
+		x.rule = x.answer.Conflicts
+	}
+	switch kind {
+	case api.Unpack:
+		x.spec.Sources[0].Path = x.from + "/tree.zip"
+		packTree(t, x.spec.Sources[0].Path, x.from, x.wanted)
+	case api.Pack:
+		x.spec.Dest.Path += "/backup" + []string{".zip", ".tar.gz", ".tar.zst"}[rng.IntN(3)]
+		if rng.IntN(3) == 0 {
+			x.addTarget(x.spec.Dest.Path, false)
+		}
+	}
+	x.disk = &fragile{
+		rng: rand.New(rand.NewPCG(seed, 1)), target: x.to, used: rng.IntN(3) == 0, server: rng.IntN(5) == 0,
+		unit:  []time.Duration{1, 100, time.Microsecond, 10 * time.Millisecond, time.Second, 2 * time.Second}[rng.IntN(6)],
+		fresh: make(map[string]int), parts: make(map[string]int64),
+	}
+	t.Logf("%s, %s, %d files, %d of the user, habit %d, unit %v, used %v, server %v", kind, x.rule, len(x.wanted), len(x.theirs), x.habit, x.disk.unit, x.disk.used, x.disk.server)
+	return x
+}
 
-	var job api.Job
-	state := dir + "/state"
-	for cuts := 1 + rng.IntN(4); job.Finished == 0; cuts-- {
-		d := &life{FS: &local.FS{}, fragile: disk, cut: make(chan struct{}), over: make(chan struct{})}
-		if cuts > 0 {
-			d.left.Store(int64(1 + rng.IntN(len(wanted)*[]int{4, 10, 25}[rng.IntN(3)])))
-			d.faults = []int{0, 20, 100}[rng.IntN(3)]
-		}
-		m, err := New(state, d, nil)
-		check(t, err)
-		if job.ID == "" {
-			job, err = m.Start("", spec)
-			check(t, err)
-		} else {
-			m.Restart()
-		}
-		job = d.watch(t, m, job.ID, answer)
-		if job.Finished == 0 {
-			before := state
-			state += "+"
-			for os.CopyFS(state, os.DirFS(before)) != nil {
-				check(t, os.RemoveAll(state))
-			}
-		}
-		close(d.over)
-		m.Close()
-		d.active.Lock()
-		if job.Finished == 0 {
-			disk.cutPower(theirs)
-		}
-		d.active.Unlock()
-	}
-	t.Logf("%s with %d errors %v", job.State, job.ErrorCount, job.Errors)
+func (x *trial) write(name, data string, date time.Time) {
+	check(x.T, os.MkdirAll(path.Dir(name), 0700))
+	check(x.T, os.WriteFile(name, []byte(data), 0600))
+	check(x.T, os.Chtimes(name, date, date))
+}
 
-	arrived := make(map[string]bool)
-	filepath.WalkDir(to, func(name string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && !strings.HasSuffix(name, ".part") {
-			data, _ := os.ReadFile(name)
-			arrived[string(data)] = true
-			if job.ErrorCount == 0 && !whole[string(data)] && theirs[name] != string(data) {
-				t.Error("damaged without an error:", name)
-			}
-		}
-		return nil
-	})
-	for name, data := range wanted {
-		if original, _ := os.ReadFile(from + name); string(original) != data && !arrived[data] {
-			t.Error("lost:", name)
-		}
-		if job.ErrorCount == 0 && !arrived[data] && theirs[to+name] == "" {
-			t.Error("missing without an error:", name)
+func (x *trial) addSource() string {
+	i := len(x.wanted)
+	name := []string{"/tree/", "/tree/a/", "/tree/a/b/", "/tree/c/"}[x.rng.IntN(4)] + strconv.Itoa(i)
+	size := 10 + x.rng.IntN(3000)
+	if x.rng.IntN(6) == 0 {
+		size += []int{64 << 10, 1 << 20}[x.rng.IntN(2)]
+	}
+	x.wanted[name] = strings.Repeat(fmt.Sprint(i, ";"), size)[:size]
+	x.write(x.from+name, x.wanted[name], time.Unix(1_700_000_000+int64(i), x.rng.Int64N(1e9)))
+	return name
+}
+
+func (x *trial) addTarget(target string, late bool) {
+	file := userFile{data: "a file of the user " + target, late: late, newer: x.rng.IntN(2) == 0 && path.Dir(target) != x.to}
+	date := time.Unix(1_600_000_000, 0)
+	if file.newer {
+		date = time.Unix(1_750_000_000, 0)
+	}
+	x.theirs[target] = file
+	x.write(target, file.data, date)
+}
+
+func (x *trial) run(retried bool) {
+	for cuts, again := 1+x.rng.IntN(4), retried; x.job.Finished == 0 || again; cuts-- {
+		x.live(cuts, again)
+		again = false
+		if x.job.Finished == 0 && !retried {
+			x.meanwhile()
 		}
 	}
-	for name, data := range theirs {
-		if now, _ := os.ReadFile(name); string(now) != data && (rule == api.Skip || rule == api.Rename) {
-			t.Error("changed a file of the user:", name)
+	x.Logf("%s with %d errors %v", x.job.State, x.job.ErrorCount, x.job.Errors)
+	if x.spec.Kind == api.Pack {
+		x.judgeArchive(retried)
+	} else {
+		x.judge(retried)
+	}
+}
+
+func (x *trial) live(cuts int, retry bool) {
+	d := &life{FS: &local.FS{}, fragile: x.disk, cut: make(chan struct{}), over: make(chan struct{})}
+	if cuts > 0 {
+		d.left.Store(int64(1 + x.rng.IntN(len(x.wanted)*[]int{4, 10, 25}[x.rng.IntN(3)])))
+		if x.habit != takesSources {
+			d.faults = []int{0, 20, 100}[x.rng.IntN(3)]
+		}
+	}
+	m, err := New(x.state, d, nil)
+	check(x.T, err)
+	switch {
+	case x.job.ID == "":
+		x.job, err = m.Start("", x.spec)
+	case retry:
+		err = m.Action("", x.job.ID, "retry", api.Answer{})
+	default:
+		m.Restart()
+	}
+	check(x.T, err)
+	x.job = d.watch(x.T, m, x.job.ID, x.answer)
+	if x.job.Finished == 0 {
+		if x.rng.IntN(4) == 0 {
+			m.Close()
+		}
+		before := x.state
+		x.state += "+"
+		for os.CopyFS(x.state, os.DirFS(before)) != nil {
+			check(x.T, os.RemoveAll(x.state))
+		}
+	}
+	close(d.over)
+	m.Close()
+	d.active.Lock()
+	defer d.active.Unlock()
+	if x.job.Finished == 0 && !x.disk.server {
+		x.disk.cutPower(func(name string) bool { _, ok := x.theirs[name]; return ok })
+	}
+}
+
+// meanwhile does what the user can do between two runs of the backend.
+func (x *trial) meanwhile() {
+	var saved record
+	check(x.T, json.Unmarshal([]byte(read(x.state+"/jobs/"+x.job.ID+".json")), &saved))
+	names := slices.Sorted(maps.Keys(x.wanted))
+	name := names[x.rng.IntN(len(names))]
+	switch {
+	case x.habit == addsTargets:
+		target := x.to + name
+		if x.spec.Kind == api.Pack {
+			target = x.spec.Dest.Path
+		}
+		if _, known := x.theirs[target]; !known && read(target) == none {
+			x.addTarget(target, saved.Planned)
+		}
+	case x.habit == addsSources && x.spec.Kind != api.Unpack:
+		x.addSource()
+	case x.habit == takesSources && (x.spec.Kind == api.Copy || x.spec.Kind == api.Move) && saved.Planned:
+		for name = range x.gone {
+			// The backend only counts files, so another one must not leave when the first comes back.
+		}
+		from, to := x.from, x.away
+		if x.gone[name] {
+			from, to = to, from
+		}
+		if read(from+name) == none {
+			break // The job has already moved it.
+		}
+		check(x.T, os.MkdirAll(path.Dir(to+name), 0700))
+		check(x.T, os.Rename(from+name, to+name))
+		x.gone[name] = !x.gone[name]
+	}
+}
+
+// judge looks at each file separately, because one reported file must not hide its neighbours.
+func (x *trial) judge(retried bool) {
+	if x.job.ErrorCount == 0 && (x.job.Files.Done != x.job.Files.Total || x.job.Bytes.Done != x.job.Bytes.Total) {
+		x.Error("incomplete progress:", x.job.Files, x.job.Bytes)
+	}
+	away := slices.Contains(slices.Collect(maps.Values(x.gone)), true)
+	if !away && slices.ContainsFunc(x.job.Errors, func(e api.Error) bool { return e.Path == x.to }) {
+		x.Error("misses files that are there")
+	}
+	for name, data := range x.wanted {
+		if x.gone[name] && (retried || x.spec.Kind == api.Move) {
+			continue
+		}
+		target := x.to + name
+		now, second, third := read(target), read(target+" (2)"), read(target+" (3)")
+		arrived := now == data || second == data || third == data
+		user, had := x.theirs[target]
+		kept := had && now == user.data
+		known, exists := x.reported(name)
+		replaces := x.rule == api.Overwrite || x.rule == api.Newer && !user.newer && !user.late
+		for what, wrong := range map[string]bool{
+			"lost":                              !arrived && read(x.from+name) != data && !x.gone[name],
+			"damaged without a word":            now != none && now != data && !kept && !known,
+			"second name damaged":               second != none && second != data && !known,
+			"missing without a word":            !arrived && !had && !known,
+			"skipped without a word":            !arrived && had && !known && !retried && (replaces || x.rule == api.Rename),
+			"changed although it is the user's": had && !kept && !retried && !replaces,
+			"taken for a file of the user":      exists && !had && !x.disk.used && x.habit != takesSources,
+			"copied twice":                      !had && second != none,
+		} {
+			if wrong {
+				x.Errorf("%s: %s, %d of %d bytes", name, what, len(now), len(data))
+			}
 		}
 	}
 }
 
-// watch plays the user until the job ends or the power goes. A pause saves the position at once.
-func (d *life) watch(t *testing.T, m *Manager, id string, answer api.Answer) api.Job {
-	for until := time.Now().Add(time.Minute); time.Now().Before(until); time.Sleep(time.Duration(d.pick(1500)) * time.Microsecond) {
-		job, err := m.Get("", id)
-		check(t, err)
-		select {
-		case <-d.cut:
-			job.Finished = 0
-			return job
-		default:
-		}
+func (x *trial) reported(name string) (known, exists bool) {
+	places := []string{x.from + name, x.to + name, x.to + name + " (2)", x.to + name + " (3)", name[1:]}
+	for _, e := range x.job.Errors {
+		// An error of a probe concerns its folder.
+		at, _, probe := strings.Cut(e.Path, "/easyfile-probe-")
 		switch {
-		case job.State == api.Asking:
-			m.Action("", id, "answer", answer)
-		case job.State == api.Failed:
-			m.Action("", id, "retry", api.Answer{})
-		case job.Finished != 0:
-			return job
-		case d.pick(3) == 0 && m.Action("", id, "pause", api.Answer{}) == nil:
-			time.Sleep(time.Duration(d.pick(3000)) * time.Microsecond)
-			m.Action("", id, "resume", api.Answer{})
+		case at == x.to:
+			known = known || x.gone[name]
+		case x.spec.Kind == api.Unpack && at == x.spec.Sources[0].Path || x.spec.Kind == api.Pack && strings.HasPrefix(at, x.to):
+			known = true
+		case slices.ContainsFunc(places, func(p string) bool { return p == at || strings.HasPrefix(p, at+"/") }):
+			known, exists = true, exists || e.Code == files.Exists && !probe
 		}
 	}
-	t.Fatal("the job hangs")
-	return api.Job{}
+	return known, exists
+}
+
+func (x *trial) judgeArchive(retried bool) {
+	target := x.spec.Dest.Path
+	user, had := x.theirs[target]
+	if had && !retried && read(target) != user.data && (x.rule == api.Skip || x.rule == api.Rename || user.late && x.rule != api.Overwrite) {
+		x.Error("changed the archive of the user")
+	}
+	made := 0
+	archives, err := filepath.Glob(x.to + "/backup*")
+	check(x.T, err)
+	for _, archive := range archives {
+		if had && archive == target && read(archive) == user.data {
+			continue
+		}
+		made++
+		out := x.TempDir()
+		m := manager(x.T, x.TempDir())
+		job, err := m.Start("", api.JobSpec{Kind: api.Unpack, Sources: []api.Location{{Path: archive}}, Dest: &api.Location{Path: out}})
+		check(x.T, err)
+		if job = wait(x.T, m, job.ID, api.Done); job.ErrorCount > 0 {
+			x.Error("damaged archive:", job.Errors)
+		}
+		for name, data := range x.wanted {
+			known, _ := x.reported(name)
+			if got := read(out + name); got != data && (got != none || !known) {
+				x.Errorf("%s in the archive has %d of %d bytes", name, len(got), len(data))
+			}
+		}
+	}
+	if made == 0 && x.job.ErrorCount == 0 && (!had || x.rule != api.Skip) || made > 1 {
+		x.Error("made", made, "archives")
+	}
 }
 
 func packTree(t *testing.T, archive, from string, contents map[string]string) {
