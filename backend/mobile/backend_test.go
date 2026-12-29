@@ -32,7 +32,7 @@ func TestService(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, err := start(ctx, options{Dir: dir, Storage: []string{folder, card}})
+	b, err := start(ctx, options{Name: "My phone", Dir: dir, Storage: []string{folder, card}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +42,9 @@ func TestService(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	if name := b.Settings().Name; name != "My phone" {
+		t.Error(name)
+	}
 	places, err := b.Local.Places(ctx)
 	if err != nil || len(places) != 2 || places[0].Path != folder || places[1].Path != card || b.Dirs.Home != folder {
 		t.Fatalf("places: %v, %v", places, err)

@@ -5,10 +5,12 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkRequest
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.storage.StorageManager
+import android.provider.Settings
 import java.io.File
 import java.net.NetworkInterface
 import kotlin.concurrent.thread
@@ -61,7 +63,9 @@ object Backend {
         connectivity.activeNetwork?.let { network ->
             connectivity.getLinkProperties(network)?.let { links.add(network, it) }
         }
-        val options = JSONObject().put("Dir", app.filesDir.path)
+        // The host name of every phone is "localhost".
+        val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+        val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path)
             .put("Storage", JSONArray(storage)).put("Interfaces", links.list())
         val error = start(options.toString().encodeToByteArray()).decodeToString()
         check(error.isEmpty()) { error }

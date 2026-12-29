@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,7 +55,8 @@ func New(d config.Dirs) (*Server, error) {
 		Dirs: d, Identity: id, Mux: http.NewServeMux(),
 		Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage},
 	}
-	s.settings.Name, _ = os.Hostname()
+	host, _ := os.Hostname()
+	s.settings.Name = cmp.Or(d.Name, host)
 	data, err := os.ReadFile(s.settingsPath())
 	if err == nil {
 		err = json.Unmarshal(data, &s.settings)

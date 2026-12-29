@@ -20,6 +20,7 @@ import (
 )
 
 type options struct {
+	Name       string
 	Dir        string
 	Storage    []string
 	Interfaces []network
@@ -70,7 +71,7 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	b.setNetworks(opts.Interfaces)
 	peer.Interfaces = func() ([]peer.Interface, error) { return *b.networks.Load(), nil }
 	dirs := config.Dirs{
-		Home: opts.Storage[0], Storage: opts.Storage, Data: opts.Dir,
+		Name: opts.Name, Home: opts.Storage[0], Storage: opts.Storage, Data: opts.Dir,
 		Config: filepath.Join(opts.Dir, "config"), State: filepath.Join(opts.Dir, "state"),
 		Socket: filepath.Join(opts.Dir, "backend.sock"),
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 type Dirs struct {
+	Name                                         string // of the machine; empty means the host name
 	Home, Config, State, Socket, Data, MountInfo string
 	Storage                                      []string
 }
