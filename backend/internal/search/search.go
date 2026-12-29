@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"io"
 	"path"
 	"runtime"
 	"strings"
@@ -23,6 +24,7 @@ type scan struct {
 	ctx        context.Context
 	query      api.Search
 	names      names
+	text       textPattern
 	extensions map[string]bool
 	onlyFiles  bool
 	mounts     map[string]mountKind
@@ -43,8 +45,12 @@ func Start(ctx context.Context, disk *local.FS, q api.Search) (<-chan Result, er
 	if err != nil {
 		return nil, &files.Error{Code: files.Invalid, Err: fmt.Errorf("name: %w", err)}
 	}
+	text, err := parseText(q.Text)
+	if err != nil {
+		return nil, &files.Error{Code: files.Invalid, Err: fmt.Errorf("text: %w", err)}
+	}
 	s := &scan{
-		ctx: ctx, query: q, names: names,
+		ctx: ctx, query: q, names: names, text: text,
 		onlyFiles:  q.Size != (api.Limits{}) || len(q.Extensions) != 0 || q.Text.Pattern != "",
 		extensions: make(map[string]bool),
 		slots:      make(chan struct{}, min(8, runtime.GOMAXPROCS(0))-1),
@@ -88,8 +94,28 @@ func (s *scan) send(r Result) {
 	}
 }
 
-func (s *scan) found(p string, e files.Entry) {
-	if within(e.Modified, s.query.Modified) && within(e.Size, s.query.Size) {
-		s.send(Result{Found: &api.Found{Path: p, Entry: e}})
+func (s *scan) found(p string, e files.Entry, open func() (io.ReadCloser, error)) {
+	if !within(e.Modified, s.query.Modified) || !within(e.Size, s.query.Size) {
+		return
 	}
+	hit := &api.Found{Path: p, Entry: e}
+	if s.query.Text.Pattern == "" {
+		s.send(Result{Found: hit})
+		return
+	}
+	file, err := open()
+	if err != nil {
+		s.unreadable.Add(1)
+		return
+	}
+	s.run(func() {
+		defer file.Close()
+		match, err := s.text.find(s.ctx, file)
+		if err != nil {
+			s.unreadable.Add(1)
+		} else if match != nil {
+			hit.Match = match
+			s.send(Result{Found: hit})
+		}
+	})
 }

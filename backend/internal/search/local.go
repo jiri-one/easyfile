@@ -59,7 +59,9 @@ func (s *scan) walk(dir *os.File, folder string, parent *ancestor) {
 				if err != nil {
 					s.unreadable.Add(1)
 				} else {
-					s.found(p, e)
+					s.found(p, e, func() (io.ReadCloser, error) {
+						return openRegular(dir, item.Name())
+					})
 				}
 			}
 			if descend {
@@ -86,6 +88,22 @@ func openAt(dir *os.File, name string, flags int) (*os.File, error) {
 		return nil, err
 	}
 	return os.NewFile(uintptr(fd), dir.Name()+"/"+name), nil
+}
+
+func openRegular(dir *os.File, name string) (*os.File, error) {
+	file, err := openAt(dir, name, unix.O_RDONLY)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.ErrUnsupported
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 func entryKind(mode os.FileMode) files.Kind {
