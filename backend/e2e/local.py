@@ -11,7 +11,7 @@ import time
 import zipfile
 
 from files import big_file, leftovers, same, snapshot, tree
-from machine import ENDED, Events, Failure, disk_path, fails, success, tmpfs
+from machine import ENDED, Disk, Events, Failure, disk_path, fails, success, tmpfs
 
 
 def setup(c, test):
@@ -518,16 +518,41 @@ def test_archive_cannot_write_outside(c):
     assert os.listdir(top / 'victim') == [], os.listdir(top / 'victim')
 
 
-def test_rename_only_case(c):
-    pc = c.pc
-    old, new = pc.home / 'draft.txt', pc.home / 'Draft.txt'
+def rename_only_case(pc, folder):
+    old, new = folder / 'draft.txt', folder / 'Draft.txt'
     old.write_text('work in progress')
     inode = old.stat().st_ino
     pc.post('/v1/rename', **{'from': str(old), 'to': str(new)})
-    assert list(pc.list(pc.home)) == ['Draft.txt']
+    assert list(pc.list(folder)) == ['Draft.txt'], os.listdir(folder)
     assert new.stat().st_ino == inode and new.read_text() == 'work in progress'
     success(pc.wait(pc.post('/v1/undo')))
-    assert list(pc.list(pc.home)) == ['draft.txt'] and old.stat().st_ino == inode
+    assert list(pc.list(folder)) == ['draft.txt'] and old.stat().st_ino == inode
+
+
+def test_rename_only_case(c):
+    rename_only_case(c.pc, c.pc.home)
+
+
+def test_rename_only_case_where_names_ignore_it(c):
+    rename_only_case(c.pc, Disk(c, 0, '-fold').path)
+
+
+def test_two_names_become_one(c):
+    pc, disk = c.pc, Disk(c, 0, '-fold').path
+    for kind in ('copy', 'move'):
+        source = pc.home / kind
+        source.mkdir()
+        (source / 'Plan.txt').write_text('first')
+        (source / 'plan.txt').write_text('second')
+        job = pc.run(kind, [source], disk)
+        assert job['errorCount'] == 1 and job['errors'][0]['code'] == 'exists', job
+        [arrived] = (disk / kind).iterdir()
+        left = {file.name: file.read_text() for file in source.iterdir()}
+        texts = {'Plan.txt': 'first', 'plan.txt': 'second'}
+        assert arrived.read_text() == texts[arrived.name]
+        if kind == 'move':
+            del texts[arrived.name]
+        assert left == texts
 
 
 def test_idle_cpu_and_memory(c):

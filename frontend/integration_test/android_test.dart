@@ -65,24 +65,24 @@ Future<void> localFiles() async {
   await tap('memo.txt', hold: true);
   await see('1 out of 2');
   await tap('Rename', icon: true);
-  await type('renamed.txt');
+  await type('Memo.txt');
   await keyboard.receiveAction(TextInputAction.done);
-  final renamed = File('$root/right/renamed.txt');
+  final renamed = File('$root/right/Memo.txt');
   await contents(renamed, 'first');
   await see('0 out of 2');
-  await tap('renamed.txt', hold: true);
+  await tap('Memo.txt', hold: true);
   await see('1 out of 2');
   await tap('Delete', icon: true);
   await tap('Move to trash');
   await until(
     'file in trash',
-    () => !renamed.existsSync() && find.text('renamed.txt').evaluate().isEmpty,
+    () => !renamed.existsSync() && find.text('Memo.txt').evaluate().isEmpty,
   );
-  final trashed = File('$root/.Trash-easyfile/files/renamed.txt');
+  final trashed = File('$root/.Trash-easyfile/files/Memo.txt');
   await contents(trashed, 'first');
   await menu('Undo');
   await contents(renamed, 'first');
-  await see('renamed.txt');
+  await see('Memo.txt');
   check(!trashed.existsSync(), 'empty trash after undo');
 }
 

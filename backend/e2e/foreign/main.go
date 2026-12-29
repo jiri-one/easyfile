@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -22,6 +25,7 @@ var (
 	refuse  = flag.Bool("refuse", false, "refuse modes, times, attributes, links and rename flags")
 	round   = flag.Duration("round", 0, "round times down, FAT keeps 2s")
 	instant = flag.Bool("sync", false, "mount with the option sync")
+	fold    = flag.Bool("fold", false, "find names in any case, as shared storage on Android does")
 	lose    = flag.Bool("lose", false, "lose the writes that wait during a pause, as a power cut does")
 	pauses  atomic.Int64
 )
@@ -41,6 +45,17 @@ func (n *node) mask(a *fuse.Attr) {
 }
 
 func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if *fold {
+		entries, err := os.ReadDir(filepath.Join(n.RootData.Path, n.Path(n.Root())))
+		if err != nil {
+			return nil, fs.ToErrno(err)
+		}
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), name) {
+				name = entry.Name()
+			}
+		}
+	}
 	inode, errno := n.LoopbackNode.Lookup(ctx, name, out)
 	n.mask(&out.Attr)
 	return inode, errno
