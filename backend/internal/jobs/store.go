@@ -52,6 +52,42 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 	return m, nil
 }
 
+func (m *Manager) known(owner string) bool {
+	return owner == "" || m.devices == nil ||
+		slices.ContainsFunc(m.devices(), func(d api.Device) bool { return d.ID == owner })
+}
+
+func (m *Manager) SetDevices(devices func() []api.Device) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.devices = devices
+	for _, t := range m.jobs {
+		if !m.known(t.Owner) {
+			m.end(t)
+		}
+	}
+}
+
+func (m *Manager) end(t *task) {
+	if t.cancel != nil {
+		t.cancel()
+	}
+	if err := m.forget(t); err != nil {
+		delete(m.jobs, t.Job.ID)
+		slog.Warn("Could not remove a revoked device's job record")
+	}
+}
+
+func (m *Manager) End(owner string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.jobs {
+		if t.Owner != "" && (owner == "" || owner == t.Owner) {
+			m.end(t)
+		}
+	}
+}
+
 func (m *Manager) Restart() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

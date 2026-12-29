@@ -478,3 +478,32 @@ func TestLargeRetryAfterRestart(t *testing.T) {
 		t.Fatal(found)
 	}
 }
+
+func TestRemovedDeviceLosesJobsBeforeAndAfterRestart(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	for _, folder := range []string{dir, out} {
+		check(t, os.WriteFile(folder+"/file", nil, 0600))
+	}
+	m := manager(t, dir)
+	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/file"}},
+		Dest: &api.Location{Path: out}}
+	for _, owner := range []string{"removed", "stale", ""} {
+		job, err := m.Start(owner, spec)
+		check(t, err)
+		wait(t, m, job.ID, api.Asking)
+	}
+	m.End("removed")
+	if len(m.List("removed")) != 0 || len(m.List("")) != 2 {
+		t.Fatal(m.List(""))
+	}
+	m.Close()
+	m = manager(t, dir)
+	m.SetDevices(func() []api.Device { return nil })
+	m.Restart()
+	if all := m.List(""); len(all) != 1 || len(m.List("stale")) != 0 {
+		t.Fatal(all)
+	}
+	if _, err := m.Start("stale", spec); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+}

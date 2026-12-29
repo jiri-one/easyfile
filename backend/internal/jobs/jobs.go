@@ -22,6 +22,7 @@ type Manager struct {
 	dir      string
 	jobs     map[string]*task
 	undo     []operations.Undo
+	devices  func() []api.Device
 	resolver operations.Resolver
 	publish  func(owner string, event api.Event)
 	ctx      context.Context
@@ -86,6 +87,9 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.known(owner) {
+		return api.Job{}, &files.Error{Code: files.Unauthorized}
+	}
 	if request != "" {
 		for _, t := range m.jobs {
 			if t.Owner == owner && t.Request == request {
@@ -156,7 +160,7 @@ func (t *task) run(resume bool, input record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer t.cancel()
-	if m.ctx.Err() != nil {
+	if m.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
 		return
 	}
 	switch {

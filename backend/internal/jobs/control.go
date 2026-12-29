@@ -74,6 +74,9 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 func (t *task) RememberNames(names map[string]string) error {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
 	next := t.record
 	next.Names = maps.Clone(names)
 	maps.Copy(next.Names, t.Names)
@@ -123,6 +126,9 @@ func problem(loc api.Location, err error) api.Error {
 func (t *task) Problem(failed operations.Failure, err error) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
+	if t.ctx != nil && t.ctx.Err() != nil {
+		return
+	}
 	t.addError(failed.Location, err)
 	if failed.Path != "" {
 		t.failed(failed)
