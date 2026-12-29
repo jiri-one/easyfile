@@ -46,3 +46,28 @@ jobs:
           if-no-files-found: error
       - run: docker compose -f packaging/compose.yaml config --quiet
       - run: docker build -f packaging/Dockerfile .
+  end-to-end:
+    runs-on: ubuntu-24.04
+    env:
+      EASYFILE_TEST_TMP: ${{ github.workspace }}/e2e
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3 openssh-server podman
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install -r e2e/requirements.txt
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      # Ubuntu lets only named programs mount in a private namespace.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: e2e/run.sh --strict
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: EasyFile-end-to-end-logs
+          path: e2e/*/logs
+          if-no-files-found: ignore

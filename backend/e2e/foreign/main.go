@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+var (
+	owner   = flag.Bool("foreign", false, "show all files as owned by another user")
+	pause   = flag.Int64("pause", 0, "pause after this many bytes, then read the next interval from stdin")
+	writing sync.Mutex
+	refuse  = flag.Bool("refuse", false, "refuse modes, times, attributes, links and rename flags")
+	round   = flag.Duration("round", 0, "round times down, FAT keeps 2s")
+	instant = flag.Bool("sync", false, "mount with the option sync")
+	lose    = flag.Bool("lose", false, "lose the writes that wait during a pause, as a power cut does")
+	pauses  atomic.Int64
+)
+
+var foreign = fuse.Owner{Uid: 4242, Gid: 4242}
+
+type node struct{ fs.LoopbackNode }
+
+func (n *node) mask(a *fuse.Attr) {
+	if *owner {
+		a.Owner = foreign
+	}
+	if *round > 0 {
+		t := time.Unix(int64(a.Mtime), int64(a.Mtimensec)).Truncate(*round)
+		a.Mtime, a.Mtimensec = uint64(t.Unix()), uint32(t.Nanosecond())
+	}
+}
+
+func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	inode, errno := n.LoopbackNode.Lookup(ctx, name, out)
+	n.mask(&out.Attr)
+	return inode, errno
+}
+
+func (n *node) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	inode, errno := n.LoopbackNode.Mkdir(ctx, name, mode, out)
+	if errno == 0 {
+		log.Printf("directory mode %o", out.Mode&0777)
+	}
+	n.mask(&out.Attr)
+	return inode, errno
+}
+
+func (n *node) Create(ctx context.Context, name string, flags, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	inode, file, more, errno := n.LoopbackNode.Create(ctx, name, flags, mode, out)
+	n.mask(&out.Attr)
+	return inode, file, more, errno
+}
+
+// A checkpoint keeps the copy in flight even on a very fast disk.
+func (n *node) Write(ctx context.Context, file fs.FileHandle, data []byte, off int64) (uint32, syscall.Errno) {
+	arrived := pauses.Load()
+	writing.Lock()
+	defer writing.Unlock()
+	if *lose && arrived != pauses.Load() {
+		return 0, syscall.EIO
+	}
+	count, err := file.(fs.FileWriter).Write(ctx, data, off)
+	if *pause > 0 {
+		*pause -= int64(count)
+		if *pause <= 0 {
+			fmt.Println("paused")
+			if _, err := fmt.Scan(pause); err != nil {
+				log.Fatal(err)
+			}
+			pauses.Add(1)
+		}
+	}
+	return count, err
+}
+
+func (n *node) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if *refuse {
+		return nil, syscall.EPERM
+	}
+	inode, errno := n.LoopbackNode.Symlink(ctx, target, name, out)
+	n.mask(&out.Attr)
+	return inode, errno
+}
+
+func (n *node) Link(ctx context.Context, target fs.InodeEmbedder, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	return nil, syscall.EPERM
+}
+
+func (n *node) Tmpfile(ctx context.Context, flags, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	return nil, nil, 0, syscall.EOPNOTSUPP
+}
+
+func (n *node) Statx(ctx context.Context, f fs.FileHandle, flags, mask uint32, out *fuse.StatxOut) syscall.Errno {
+	return syscall.ENOSYS
+}
+
+func (n *node) Access(ctx context.Context, mask uint32) syscall.Errno { return 0 }
+
+func (n *node) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	errno := n.LoopbackNode.Getattr(ctx, f, out)
+	n.mask(&out.Attr)
+	return errno
+}
+
+func (n *node) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if *refuse && in.Valid&(fuse.FATTR_MODE|fuse.FATTR_ATIME|fuse.FATTR_MTIME|fuse.FATTR_UID|fuse.FATTR_GID) != 0 {
+		return syscall.EPERM
+	}
+	errno := n.LoopbackNode.Setattr(ctx, f, in, out)
+	if errno == 0 && out.Mode&syscall.S_IFMT == syscall.S_IFDIR && in.Valid&fuse.FATTR_MODE != 0 {
+		log.Printf("directory mode %o", out.Mode&0777)
+	}
+	n.mask(&out.Attr)
+	return errno
+}
+
+func (n *node) Setxattr(ctx context.Context, name string, data []byte, flags uint32) syscall.Errno {
+	if *refuse {
+		return syscall.EOPNOTSUPP
+	}
+	return n.LoopbackNode.Setxattr(ctx, name, data, flags)
+}
+
+func (n *node) Rename(ctx context.Context, name string, parent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if *refuse && flags != 0 {
+		return syscall.EINVAL
+	}
+	return n.LoopbackNode.Rename(ctx, name, parent, newName, flags)
+}
+
+func main() {
+	flag.Parse()
+	var st syscall.Stat_t
+	if err := syscall.Stat(flag.Arg(0), &st); err != nil {
+		log.Fatal(err)
+	}
+	root := &fs.LoopbackRoot{Path: flag.Arg(0), Dev: uint64(st.Dev)}
+	root.NewNode = func(root *fs.LoopbackRoot, _ *fs.Inode, _ string, _ *syscall.Stat_t) fs.InodeEmbedder {
+		return &node{fs.LoopbackNode{RootData: root}}
+	}
+	root.RootNode = root.NewNode(root, nil, "", nil)
+	short := 50 * time.Millisecond
+	options := fuse.MountOptions{FsName: "foreign", Name: "foreign"}
+	if *instant {
+		options.Options = []string{"sync"}
+	}
+	server, err := fs.Mount(flag.Arg(1), root.RootNode, &fs.Options{
+		AttrTimeout: &short, EntryTimeout: &short, MountOptions: options,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	server.Wait()
+}

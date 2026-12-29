@@ -100,6 +100,7 @@ Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho 
 ## Vývoj
 
 - `backend/`: backend v Go. `go test -race ./...`
+- `backend/e2e/run.sh` pustí v Linuxu několik skutečných backendů proti sobě: kopie mezi stroji, pády, výpadky spojení, SSH, FTP. Testy FTP potřebují `pip install -r backend/e2e/requirements.txt`.
 - `frontend/`: aplikace ve Flutteru. `flutter analyze`, `flutter test`
 - [`docs/api.md`](docs/api.md): API mezi nimi (anglicky)
 

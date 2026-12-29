@@ -1,0 +1,393 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import signal
+import time
+
+from files import big_file, digest, leftovers, same, snapshot, tree, wire
+from machine import Disk, Events, Machine, fails, mounts, require, success, wait_for
+from pairing import pair, raw, tickets, token
+from search import found
+
+
+def setup(c, test):
+    c.nas, c.server = Machine(c, 'nas'), Machine(c, 'server')
+    if test == test_remote_trash_and_search:
+        c.isolate_trash(c.nas)
+    if test in (test_mounted_files, test_mount_when_the_machine_is_away, test_no_mount_after_the_end):
+        require('fusermount3')
+        (c.nas.home / 'media').mkdir()
+        big_file(c.nas.home / 'media/film', 104 << 20, 90)
+    c.pc.start()
+    c.nas.start()
+    c.server.start()
+    pair(c.pc, c.nas)
+    pair(c.pc, c.server)
+
+
+def test_up_and_down(c):
+    pc, nas = c.pc, c.nas
+    tree(pc.home / 'up', 31)
+    pc.clean('copy', [pc.home / 'up'], ('nas', nas.home))
+    same(wire(pc.home / 'up'), wire(nas.home / 'up'))
+    (pc.home / 'down').mkdir()
+    pc.clean('copy', [('nas', nas.home / 'up')], pc.home / 'down')
+    same(wire(pc.home / 'up'), wire(pc.home / 'down/up'))
+    shutil.rmtree(pc.home / 'down/up')
+    pc.clean('move', [('nas', nas.home / 'up')], pc.home / 'down')
+    assert not (nas.home / 'up').exists()
+    same(wire(pc.home / 'up'), wire(pc.home / 'down/up'))
+
+
+def test_copy_inside_one_machine_stays_there(c):
+    pc, nas = c.pc, c.nas
+    (nas.home / 'inside/a').mkdir(parents=True)
+    (nas.home / 'inside/b').mkdir()
+    big_file(nas.home / 'inside/a/big', 128 << 20, 5)
+    before = pc.io()
+    job = pc.clean('copy', [('nas', nas.home / 'inside/a')], ('nas', nas.home / 'inside/b'))
+    moved = pc.io() - before
+    assert job['machine'] == 'nas', job
+    same(snapshot(nas.home / 'inside/a'), snapshot(nas.home / 'inside/b/a'))
+    assert moved < 20 << 20, f'{moved >> 20} MiB went through the PC'
+
+
+def test_between_machines_goes_direct(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    (nas.home / 'direct').mkdir()
+    tree(nas.home / 'direct/tree', 41)
+    big_file(nas.home / 'direct/big', 130 << 20, 6)
+    before = pc.io()
+    job = pc.clean('copy', [('nas', nas.home / 'direct')], ('server', server.home))
+    moved = pc.io() - before
+    same(wire(nas.home / 'direct'), wire(server.home / 'direct'))
+    assert moved < 20 << 20, f'{moved >> 20} MiB went through the PC'
+    assert job['machine'] in ('server', 'nas'), job
+    wait_for(lambda: not tickets(nas) and not tickets(server), 'ticket removal')
+
+
+def test_refused_upload(c):
+    pc, nas = c.pc, c.nas
+    big_file(pc.home / 'refused', 104 << 20, 83)
+    (nas.home / 'closed').mkdir(mode=0o555)
+    job = pc.run('copy', [pc.home / 'refused'], ('nas', nas.home / 'closed'), timeout=20)
+    assert (job['state'] == 'failed' or job['errorCount'] == 1) and job['errors'][-1]['code'] == 'denied', job
+    response = pc.request('PUT', '/v1/content', b'x' * (50 << 20), {'fs': 'nas', 'path': str(nas.home / 'closed/file')})
+    assert response.status == 403, response.read()
+    os.unlink(pc.home / 'refused')
+
+
+def test_conflict_across_machines(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    for machine in (nas, server):
+        (machine.home / 'clash').mkdir()
+        (machine.home / 'clash/file').write_text(machine.name)
+    job = pc.start_job('copy', [('nas', nas.home / 'clash')], ('server', server.home), conflicts='ask')
+    asked = pc.wait(job, {'asking'})
+    assert [x['path'] for x in asked['conflicts']] == ['clash/file'], asked
+    pc.post(f"/v1/jobs/{job['id']}/answer", conflicts='overwrite')
+    success(pc.wait(job))
+    assert (server.home / 'clash/file').read_text() == 'nas'
+
+
+def test_remote_trash_and_search(c):
+    pc, nas = c.pc, c.nas
+    (nas.home / 'bin').mkdir()
+    (nas.home / 'bin/needle.txt').write_text('text')
+    pc.clean('trash', [('nas', nas.home / 'bin/needle.txt')])
+    items = pc.get('/v1/trash', fs='nas')
+    assert [i['name'] for i in items] == ['needle.txt'], items
+    pc.post('/v1/trash/restore', fs='nas', ids=[items[0]['id']])
+    assert (nas.home / 'bin/needle.txt').read_text() == 'text'
+    before = pc.io()
+    results, done = found(pc, nas.home / 'bin', 'nas', text={'pattern': 'tex'})
+    assert list(results) == ['needle.txt'] and results['needle.txt']['line'] == 1 and done['files'] == 1, (results, done)
+    assert pc.io() - before < 1 << 20
+    fails('invalid', found, pc, nas.home, 'nas', name={'pattern': '(', 'regexp': True})
+
+
+def test_events_from_another_machine(c):
+    pc, nas = c.pc, c.nas
+    (nas.home / 'watched').mkdir()
+    events = Events(pc)
+    events.watch(('nas', nas.home / 'watched'))
+    event = events.change(nas.home / 'watched/new')
+    assert event['location'] == {'fs': 'nas', 'path': str(nas.home / 'watched')}, event
+
+
+def test_mounted_files(c):
+    pc, nas = c.pc, c.nas
+    (nas.home / 'media/žluť.txt').write_text('text')
+    path = pc.post('/v1/localpath', fs='nas', path=str(nas.home / 'media/film'))['path']
+    assert digest(path) == digest(nas.home / 'media/film')
+    rng = random.Random(1)
+    with open(path, 'rb') as a, open(nas.home / 'media/film', 'rb') as b:
+        for _ in range(100):
+            place, size = rng.randrange(104 << 20), rng.randrange(200_000)
+            a.seek(place)
+            b.seek(place)
+            assert a.read(size) == b.read(size), place
+    top = os.path.dirname(path)
+    assert sorted(os.listdir(top)) == ['film', 'žluť.txt'], os.listdir(top)
+    assert Path(top, 'žluť.txt').read_text() == 'text'
+    with open(top + '/žluť.txt', 'w') as file:
+        file.write('changed by a local program')
+    assert (nas.home / 'media/žluť.txt').read_text() == 'changed by a local program'
+    with open(top + '/new', 'wb') as file:
+        file.write(b'x' * 3_000_000)
+    assert (nas.home / 'media/new').read_bytes() == b'x' * 3_000_000
+    with open(top + '/new', 'ab') as file:
+        file.write(b'end')
+    assert (nas.home / 'media/new').read_bytes()[-4:] == b'xend' and (nas.home / 'media/new').stat().st_size == 3_000_003
+    os.rename(top + '/new', top + '/newer')
+    os.mkdir(top + '/folder')
+    os.unlink(top + '/newer')
+    os.rmdir(top + '/folder')
+    assert sorted(os.listdir(nas.home / 'media')) == ['film', 'žluť.txt']
+    try:
+        (Path(top) / 'missing').read_bytes()
+        raise AssertionError('opened a missing file')
+    except FileNotFoundError:
+        pass
+
+
+def test_mount_when_the_machine_is_away(c):
+    pc, nas = c.pc, c.nas
+    path = pc.post('/v1/localpath', fs='nas', path=str(nas.home / 'media'))['path']
+    nas.crash()
+    begin = time.monotonic()
+    try:
+        os.listdir(path)
+        with open(path + '/film', 'rb') as stream:
+            stream.read(100)
+    except OSError:
+        pass
+    took = time.monotonic() - begin
+    listed = time.monotonic()
+    pc.get('/v1/list', path=str(pc.home))
+    listed = time.monotonic() - listed
+    nas.start()
+    assert took < 15 and listed < 1, (took, listed)
+    assert 'film' in pc.list(nas.home / 'media', 'nas')
+
+
+def test_no_mount_after_the_end(c):
+    pc = c.pc
+    pc.post('/v1/localpath', fs='nas', path=str(c.nas.home / 'media'))
+    assert list(mounts(c.run))
+    pc.end()
+    left = list(mounts(c.run))
+    assert not left, left
+    pc.start()
+    pc.post('/v1/localpath', fs='nas', path=str(c.nas.home / 'media'))
+    pc.crash()
+    dead = list(mounts(c.run))
+    if dead:
+        shown = c.nas.list(os.path.dirname(dead[0]))
+        assert os.path.basename(dead[0]) in shown, 'a dead mount hides the whole folder around it'
+    pc.start()
+    path = pc.post('/v1/localpath', fs='nas', path=str(c.nas.home / 'media'))['path']
+    assert 'film' in os.listdir(path), 'the mount does not work after a crash'
+
+
+def test_goes_on_without_the_pc(c):
+    pc, nas = c.pc, c.nas
+    disk = Disk(c, 8 << 20)
+    source = nas.home / 'work'
+    source.mkdir()
+    for i in range(4):
+        big_file(source / str(i), 24 << 20, 60 + i)
+    before = wire(source)
+    job = pc.start_job('move', [('nas', source)], ('server', disk.path))
+    disk.checkpoint()
+    pc.wait(job, {'running'})
+    pc.crash()
+    disk.release()
+    wait_for(lambda: not source.exists(), 'move without the PC', timeout=60)
+    same(before, wire(disk.path / 'work'))
+    pc.start()
+    success(pc.wait(job, timeout=20))
+
+
+def cut(c, victim, kind):
+    pc, nas = c.pc, c.nas
+    disk = Disk(c, 8 << 20)
+    source = nas.home / 'work'
+    source.mkdir()
+    for i in range(3):
+        big_file(source / str(i), 32 << 20, 70 + i)
+    tree(source / 'tree', 71, 60)
+    before = wire(source)
+    job = pc.start_job(kind, [('nas', source)], ('server', disk.path))
+    for after in (24 << 20, 0):
+        disk.checkpoint()
+        pc.wait(job, {'running'})
+        disk.interrupt(victim, after)
+        pc.wait(job, {'waiting'})
+        victim.start()
+    success(pc.wait(job, timeout=100))
+    same(before, wire(disk.path / 'work'))
+    assert not leftovers(disk.data)
+    if kind == 'move':
+        assert not source.exists()
+
+
+def test_source_machine_crashes(c):
+    cut(c, c.nas, 'copy')
+
+
+def test_target_machine_crashes(c):
+    cut(c, c.server, 'move')
+
+
+def test_interrupted_moves(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    rng = random.Random(23)
+    intervals = [rng.randrange(2 << 20, 5 << 20) for _ in range(20)]
+    disk = Disk(c, intervals[0])
+    source, target = nas.home / 'inbox', disk.data / 'inbox'
+    source.mkdir()
+    for index in range(36):
+        big_file(source / str(index), 3 << 20, index)
+    before = wire(source)
+    job = pc.start_job('move', [('nas', source)], ('server', disk.path))
+    for number, after in enumerate(intervals[1:] + [0], start=1):
+        disk.checkpoint()
+        if number == 1:
+            assert pc.wait(job, {'running'})['machine'] == 'server'
+        disk.interrupt(server, after)
+        for name, entry in before.items():
+            if name:
+                paths = [folder / os.fsdecode(name) for folder in (target, source)]
+                copies = [digest(file) for file in paths if file.exists()]
+                assert copies and all(d == entry['digest'] for d in copies), (number, name)
+        server.start()
+    success(pc.wait(job))
+    same(before, wire(target))
+    assert not source.exists() and not leftovers(disk.data)
+    wait_for(lambda: not tickets(nas), 'move ticket removal')
+
+
+def download(c, freeze):
+    pc, nas = c.pc, c.nas
+    disk = Disk(c, 8 << 20)
+    big = nas.home / 'long'
+    big_file(big, 96 << 20, 80)
+    job = pc.start_job('copy', [('nas', big)], disk.path)
+    disk.checkpoint()
+    if freeze:
+        nas.process.send_signal(signal.SIGSTOP)
+    else:
+        nas.crash()
+    try:
+        disk.release()
+        waiting = pc.wait(job, {'waiting'}, timeout=45 if freeze else 20)
+        assert waiting['errors'][-1]['code'] == 'offline', waiting
+    finally:
+        if freeze:
+            nas.process.send_signal(signal.SIGCONT)
+        else:
+            nas.start()
+    success(pc.wait(job))
+    assert digest(disk.path / 'long') == digest(big) and not leftovers(disk.data)
+
+
+def test_download_survives_a_crash(c):
+    download(c, freeze=False)
+
+
+def test_frozen_machine(c):
+    download(c, freeze=True)
+
+
+def test_cancel_across_machines(c):
+    pc, nas = c.pc, c.nas
+    disk = Disk(c, 8 << 20)
+    big = nas.home / 'stop'
+    big_file(big, 48 << 20, 81)
+    before = digest(big)
+    job = pc.start_job('move', [('nas', big)], ('server', disk.path))
+    disk.checkpoint()
+    pc.wait(job, {'running'})
+    pc.post(f"/v1/jobs/{job['id']}/cancel")
+    disk.release()
+    pc.wait(job, {'cancelled'})
+    wait_for(lambda: not leftovers(disk.data), 'cancellation cleanup')
+    assert digest(big) == before and not (disk.path / 'stop').exists()
+    wait_for(lambda: not tickets(nas) and not tickets(c.server), 'ticket removal')
+
+
+def test_undo_in_finish_order(c):
+    pc, nas = c.pc, c.nas
+    out = nas.home / 'out'
+    out.mkdir()
+    local = pc.home / 'new'
+    for kind in ('copy', 'move', 'trash'):
+        if kind == 'move':
+            pc.post('/v1/mkdir', path=str(local))
+        source = nas.home / kind
+        source.write_text(kind)
+        dest = ('nas', out) if kind != 'trash' else None
+        job = pc.clean(kind, [('nas', source)], dest)
+        assert job['machine'] == 'nas' and nas.get('/v1/undo') is None
+        pc.call('DELETE', f"/v1/jobs/{job['id']}")
+    assert not pc.get('/v1/jobs')
+    pc.end()
+    nas.end()
+    nas.start()
+    pc.start()
+    assert local.is_dir() and sorted(os.listdir(out)) == ['copy', 'move']
+    assert not (nas.home / 'trash').exists() and not (nas.home / 'move').exists()
+
+    for kind in ('trash', 'move', 'mkdir', 'copy'):
+        assert pc.get('/v1/undo') == {'kind': kind, 'count': 1}
+        undone = success(pc.wait(pc.post('/v1/undo')))
+        if kind == 'mkdir':
+            assert not local.exists()
+        else:
+            assert undone['machine'] == 'nas', undone
+            assert (nas.home / kind).read_text() == kind
+            assert not (out / kind).exists()
+        if kind in ('trash', 'move'):
+            assert local.exists() and (out / 'copy').read_text() == 'copy'
+    assert pc.get('/v1/undo') is None and nas.get('/v1/undo') is None
+
+
+def test_direct_move_does_not_undo_older_work(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    earlier = pc.home / 'earlier'
+    pc.post('/v1/mkdir', path=str(earlier))
+    source = nas.home / 'note'
+    source.write_text('note')
+    pc.clean('move', [('nas', source)], ('server', server.home))
+    assert pc.get('/v1/undo')['kind'] == 'move'
+    failed = pc.wait(pc.post('/v1/undo'), {'failed'})
+    assert failed['errors'][-1]['code'] == 'unsupported', failed
+    assert earlier.is_dir() and not source.exists()
+    assert (server.home / 'note').read_text() == 'note'
+    assert pc.get('/v1/undo')['kind'] == 'mkdir'
+    success(pc.wait(pc.post('/v1/undo')))
+    assert not earlier.exists()
+
+
+def test_remote_undo_is_private(c):
+    pc, nas = c.pc, c.nas
+    pair(c.server, nas)
+    source = nas.home / 'note'
+    source.write_text('draft')
+    pc.clean('trash', [('nas', source)])
+    status, jobs = raw(nas, token(pc, 'nas'), 'GET', '/v1/jobs')
+    assert status == 200 and not source.exists()
+    remote_id = json.loads(jobs)[0]['id']
+    assert nas.get('/v1/undo') is None and c.server.get('/v1/undo') is None
+    status, _ = raw(nas, token(c.server, 'nas'), 'POST', f'/v1/jobs/{remote_id}/undo')
+    assert status == 404 and not source.exists()
+    nas.end()
+    undo = pc.post('/v1/undo')
+    pc.wait(undo, {'waiting'})
+    nas.start()
+    success(pc.wait(undo))
+    assert source.read_text() == 'draft'

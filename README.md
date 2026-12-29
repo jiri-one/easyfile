@@ -100,6 +100,7 @@ Removing is not enough for a **lost or stolen machine**, because it could read t
 ## Development
 
 - `backend/`: the backend in Go. `go test -race ./...`
+- `backend/e2e/run.sh` runs real backends against each other in Linux: copies between machines, crashes, lost connections, SSH, FTP. The FTP tests need `pip install -r backend/e2e/requirements.txt`.
 - `frontend/`: the app in Flutter. `flutter analyze`, `flutter test`
 - [`docs/api.md`](docs/api.md): the API between them
 
