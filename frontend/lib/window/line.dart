@@ -56,12 +56,13 @@ class _CommandLineState extends State<CommandLine> {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width * .45,
             ),
-            child: Padding(
+            // Shows the end of a long path.
+            child: SingleChildScrollView(
+              reverse: true,
+              scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Text(
                 '${Services.of(context).backend.address(widget.folder)}>',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),

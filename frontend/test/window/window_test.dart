@@ -201,6 +201,19 @@ void main() {
     expect(panel.selected, isEmpty);
   });
 
+  testWidgets('the command line shows the end of a long path', (tester) async {
+    final s = Screen();
+    s.settings.panels = [
+      {
+        'tabs': [Location('/home/${'long name/' * 12}last').toJson()],
+      },
+    ];
+    await s.show(tester);
+    final path = find.textContaining('last>');
+    final field = tester.getTopLeft(find.byType(TextField));
+    expect(tester.getTopRight(path).dx, closeTo(field.dx, 8));
+  });
+
   testWidgets('Enter in the path returns keys to the panel', (tester) async {
     final s = Screen();
     await s.show(tester);
