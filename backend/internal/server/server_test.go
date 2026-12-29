@@ -158,3 +158,29 @@ func TestSocketWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConditionalReplacement(t *testing.T) {
+	s := testServer(t)
+	target, source := s.Dirs.Home+"/target", s.Dirs.Home+"/source"
+	call(t, s, "PUT", "content?path="+source, "source", 204)
+	initial := call(t, s, "PUT", "content?path="+target, "first", 204)
+	info := call(t, s, "GET", "stat?path="+target, "", 200)
+	var file struct{ ETag string }
+	if err := json.Unmarshal(info.Body.Bytes(), &file); err != nil || file.ETag == "" {
+		t.Fatal(err, file)
+	}
+	if initial.Header().Get("EasyFile-ETag") != file.ETag {
+		t.Fatal(initial.Header())
+	}
+	put := "content?path=" + target + "&replace=" + file.ETag
+	call(t, s, "PUT", put, "saved", 204)
+	call(t, s, "PUT", put, "stale", 409)
+	rename := fmt.Sprintf(`{"from":%q,"to":%q,"replace":%q}`, source, target, file.ETag)
+	call(t, s, "POST", "rename", rename, 409)
+	link := fmt.Sprintf(`{"path":%q,"target":"link","replace":%q}`, target, file.ETag)
+	call(t, s, "POST", "symlink", link, 409)
+	if got := call(t, s, "GET", "content?path="+target, "", 200).Body.String(); got != "saved" {
+		t.Fatal(got)
+	}
+	call(t, s, "GET", "stat?path="+source, "", 200)
+}

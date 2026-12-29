@@ -201,6 +201,13 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 		}
 		tmp = ""
 	}
+	if options.StoredETag != nil {
+		info, err := out.Stat()
+		if err != nil {
+			return files.Wrap(path, err)
+		}
+		*options.StoredETag = Identity(info)
+	}
 	if err := out.Close(); err != nil {
 		return files.Wrap(path, err)
 	}

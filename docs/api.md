@@ -101,7 +101,7 @@ An **entry**:
 | `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |
 | `POST /v1/localpath` | `{"fs", "path"}` → `{"path"}`. A path that programs on this machine can open. Socket only. |
 
-`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name.
+`PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat.
 
 - `modified`, `mode`: attributes of the new file, both optional.
 - `replace` accepts the target’s `etag` from stat. `*` or `1` allows any replacement. By default an existing target is an error.

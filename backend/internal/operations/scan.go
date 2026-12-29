@@ -160,7 +160,7 @@ func (p *plan) add(next *item) error {
 		}
 		for _, failed := range p.options.Retry {
 			if failed.Identity != "" && sameFS(src, failed.Location) && failed.Path == src.Path {
-				next.sourceID = &failed.Identity
+				next.stamps().source = failed.Identity
 				break
 			}
 		}

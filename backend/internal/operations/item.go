@@ -10,12 +10,21 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
+type versions struct{ source, output string }
+
+func (t *item) stamps() *versions {
+	if t.versions == nil {
+		t.versions = &versions{}
+	}
+	return t.versions
+}
+
 type item struct {
 	parent                              *item
 	entry                               files.Entry
 	paths                               *paths
 	existing                            *files.Details
-	sourceID                            *string
+	versions                            *versions
 	skip, replace, renamed, complete    bool
 	incomplete, resumed, covered, whole bool
 }

@@ -57,10 +57,11 @@ type fileRequest struct {
 	Replace          replacement
 	place            files.FS
 	request          *http.Request
+	header           http.Header
 }
 
 func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
-	req := &fileRequest{request: r}
+	req := &fileRequest{request: r, header: w.Header()}
 	if r.Method == http.MethodPost {
 		if !decode(w, r, req) {
 			return nil
@@ -199,7 +200,12 @@ func put(ctx context.Context, req *fileRequest) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var stored string
+	options.StoredETag = &stored
 	err = req.place.Put(ctx, req.Path, req.request.Body, options)
+	if err == nil && stored != "" {
+		req.header.Set("EasyFile-ETag", stored)
+	}
 	// A socket client still sending the body would see EPIPE instead of the refusal.
 	if err != nil && Machine(ctx) == "" && req.request.Header.Get("Expect") == "" {
 		io.Copy(io.Discard, req.request.Body)

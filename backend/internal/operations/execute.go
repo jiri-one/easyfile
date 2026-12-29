@@ -177,7 +177,7 @@ func (p *plan) file(task *item) error {
 		return err
 	}
 	if p.spec.Kind == api.Delete {
-		task.sourceID = nil
+		task.versions = nil
 	}
 	var removed int64
 	if p.dest == nil {
@@ -232,12 +232,15 @@ func (p *plan) unchanged(task *item) error {
 	if err != nil {
 		return err
 	}
-	if !sameEntry(info.Entry, task.entry) || task.sourceID != nil && info.Identity() != *task.sourceID {
+	if !sameEntry(info.Entry, task.entry) {
 		return changed(task.source().Path)
 	}
-	if (p.spec.Kind == api.Move || p.spec.Kind == api.Delete) && task.sourceID == nil {
-		id := info.Identity()
-		task.sourceID = &id
+	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
+		v := task.stamps()
+		if v.source != "" && v.source != info.Identity() {
+			return changed(task.source().Path)
+		}
+		v.source = info.Identity()
 	}
 	return nil
 }
@@ -305,7 +308,8 @@ func (p *plan) remove(task *item) error {
 		e := info.Entry
 		if e.Kind != task.entry.Kind || e.Kind == files.File && e.Size != task.size() ||
 			e.Kind == files.Link && e.Target != task.entry.Target ||
-			task.resumed && info.Identity() != task.existing.Identity() {
+			task.resumed && info.Identity() != task.existing.Identity() ||
+			task.versions != nil && task.versions.output != "" && task.versions.output != info.ETag {
 			return changed(task.target())
 		}
 	}
@@ -380,11 +384,15 @@ func (p *plan) undo() Undo {
 		if p.dest != nil {
 			step.Location = *p.spec.Dest
 			step.Location.Path = path.Clean(task.target())
-			info, err := p.dest.Stat(p.ctx, step.Location.Path)
-			if err != nil {
-				continue
+			if task.versions != nil && task.versions.output != "" {
+				step.Identity = task.versions.output
+			} else {
+				info, err := p.dest.Stat(p.ctx, step.Location.Path)
+				if err != nil {
+					continue
+				}
+				step.Identity = info.Identity()
 			}
-			step.Identity = info.Identity()
 		}
 		result.Steps = append(result.Steps, step)
 		task.covered = true

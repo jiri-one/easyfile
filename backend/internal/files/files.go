@@ -77,11 +77,12 @@ type Attributes struct {
 
 type PutOptions struct {
 	Attributes
-	Replace bool
-	Sync    bool
-	Size    int64
-	Part    string
-	Offset  int64
+	StoredETag *string
+	Replace    bool
+	Sync       bool
+	Size       int64
+	Part       string
+	Offset     int64
 }
 
 type Syncer interface {

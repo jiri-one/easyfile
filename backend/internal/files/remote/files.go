@@ -122,6 +122,9 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 		return err
 	}
 	defer resp.Body.Close()
+	if o.StoredETag != nil {
+		*o.StoredETag = resp.Header.Get("EasyFile-ETag")
+	}
 	_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
 	if err != nil {
 		return offline(ctx, err)

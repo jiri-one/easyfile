@@ -86,6 +86,9 @@ func (p *plan) copyFile(task *item) error {
 		Sync:       perFileSync(p.dest, task.replace || p.spec.Kind == api.Move),
 		Attributes: files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified},
 	}
+	if p.spec.Kind == api.Move || task.parent == nil || task.parent.existing != nil {
+		options.StoredETag = &task.stamps().output
+	}
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place().(*local.FS)
 	if options.Size >= 1<<20 {

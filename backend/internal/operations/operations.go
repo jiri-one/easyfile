@@ -48,8 +48,8 @@ func (p *plan) problem(task *item, err error, tree bool) {
 	if p.spec.Kind == api.Unpack {
 		failed.Member = task.relative()
 	}
-	if task.sourceID != nil {
-		failed.Identity = *task.sourceID
+	if task.versions != nil {
+		failed.Identity = task.versions.source
 	}
 	p.control.Problem(failed, err)
 }

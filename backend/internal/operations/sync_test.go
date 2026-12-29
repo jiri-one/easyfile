@@ -99,3 +99,21 @@ func TestDisappearingCopyKeepsOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMoveKeepsSourceWhenDestinationIsReplacedBeforeFlush(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	must(t, os.WriteFile(from+"/a", []byte("original"), 0600))
+	disk := &flushDisk{FS: &local.FS{}, flush: func() error {
+		return os.WriteFile(to+"/a", []byte("new data"), 0600)
+	}}
+	run := &testRun{disk: &local.FS{}, other: disk}
+	spec := job(api.Move, to, from+"/a")
+	spec.Dest.FS = "other"
+	_, err := Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	body, err := os.ReadFile(from + "/a")
+	must(t, err)
+	if len(run.errors) != 1 || string(body) != "original" {
+		t.Fatal(run.errors)
+	}
+}
