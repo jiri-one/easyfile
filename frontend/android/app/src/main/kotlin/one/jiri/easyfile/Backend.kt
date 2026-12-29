@@ -1,0 +1,104 @@
+package one.jiri.easyfile
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkRequest
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.storage.StorageManager
+import java.io.File
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Progress(val listening: Boolean, val moving: Boolean, val count: Int,
+                    val kind: String, val state: String, val percent: Int?) {
+    val active get() = listening || count > 0
+
+    companion object {
+        fun parse(bytes: ByteArray): Progress {
+            val value = JSONObject(bytes.decodeToString())
+            val total = value.getLong("Total")
+            return Progress(
+                value.getBoolean("Listening"), value.getBoolean("Moving"), value.getInt("Count"),
+                value.getString("Kind"), value.getString("State"),
+                if (total > 0) (100.0 * value.getLong("Done") / total).toInt().coerceIn(0, 100) else null,
+            )
+        }
+    }
+}
+
+object Backend {
+    init { System.loadLibrary("easyfile") }
+
+    @JvmStatic private external fun start(options: ByteArray): ByteArray
+    @JvmStatic private external fun networks(interfaces: ByteArray)
+    @JvmStatic private external fun next(): ByteArray
+    @JvmStatic external fun stop(): Boolean
+    @JvmStatic external fun open(file: ByteArray): Long
+    @JvmStatic external fun size(handle: Long): Long
+    @JvmStatic external fun read(handle: Long, offset: Long, count: Int, buffer: ByteArray): Int
+    @JvmStatic external fun release(handle: Long)
+
+    private var socket: String? = null
+
+    @Synchronized
+    fun ensure(context: Context): String {
+        socket?.let { return it }
+        val app = context.applicationContext
+        val storage = linkedSetOf(Environment.getExternalStorageDirectory().path)
+        for (volume in app.getSystemService(StorageManager::class.java).storageVolumes) {
+            if (volume.state == Environment.MEDIA_MOUNTED || volume.state == Environment.MEDIA_MOUNTED_READ_ONLY) {
+                volume.directory?.path?.let(storage::add)
+            }
+        }
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val links = Links()
+        connectivity.activeNetwork?.let { network ->
+            connectivity.getLinkProperties(network)?.let { links.add(network, it) }
+        }
+        val options = JSONObject().put("Dir", app.filesDir.path)
+            .put("Storage", JSONArray(storage)).put("Interfaces", links.list())
+        val error = start(options.toString().encodeToByteArray()).decodeToString()
+        check(error.isEmpty()) { error }
+        val path = File(app.filesDir, "backend.sock").path
+        socket = path
+        connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), links)
+        val main = Handler(Looper.getMainLooper())
+        thread(name = "EasyFile state", isDaemon = true) {
+            while (true) {
+                val state = Progress.parse(next())
+                main.post { FileService.update(app, state) }
+            }
+        }
+        return path
+    }
+
+    private class Links : ConnectivityManager.NetworkCallback() {
+        private val entries = mutableMapOf<Network, JSONObject>()
+
+        fun list() = JSONArray(entries.values)
+
+        fun add(network: Network, properties: LinkProperties) {
+            val name = properties.interfaceName ?: return
+            val index = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: 0
+            val addresses = properties.linkAddresses.mapNotNull { it.address.hostAddress?.substringBefore('%') }
+            entries[network] = JSONObject().put("Name", name).put("Index", index)
+                .put("Addresses", JSONArray(addresses))
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            add(network, properties)
+            networks(list().toString().encodeToByteArray())
+        }
+
+        override fun onLost(network: Network) {
+            entries.remove(network)
+            networks(list().toString().encodeToByteArray())
+        }
+    }
+}

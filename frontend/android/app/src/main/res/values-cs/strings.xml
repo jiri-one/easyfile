@@ -1,0 +1,17 @@
+<resources>
+    <string name="asking">Čeká se na vaše rozhodnutí</string>
+    <string name="channel">Operace se soubory a přístup</string>
+    <string name="copying">Kopírování souborů</string>
+    <string name="deleting">Mazání souborů</string>
+    <string name="jobs">Operace se soubory: %1$d</string>
+    <string name="listening">Přístup pro spárovaná zařízení je zapnutý</string>
+    <string name="moving">Přesouvání souborů</string>
+    <string name="packing">Vytváření archivu</string>
+    <string name="paused">Pozastaveno</string>
+    <string name="scanning">Počítání souborů</string>
+    <string name="service_error">Zkontrolujte operace a nastavení přístupu v EasyFile.</string>
+    <string name="stop">Zastavit vše</string>
+    <string name="trash">Přesouvání souborů do koše</string>
+    <string name="unpacking">Rozbalování souborů</string>
+    <string name="waiting">Čeká se na připojení</string>
+</resources>

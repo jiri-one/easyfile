@@ -1,5 +1,99 @@
 package one.jiri.easyfile
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private val programs by lazy { Programs(this) }
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var host: MethodChannel
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setDecorFitsSystemWindows(false)
+        val content = findViewById<View>(android.R.id.content)
+        content.setBackgroundColor(Color.WHITE)
+        content.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets.inset(bars.left, bars.top, bars.right, bars.bottom)
+        }
+        content.requestApplyInsets()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(darkIcons, darkIcons)
+        FileService.resume(applicationContext)
+    }
+
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val state = getPreferences(MODE_PRIVATE)
+        if (state.getBoolean("asked", false)) return
+        state.edit().putBoolean("asked", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        host = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "easyfile/host")
+        host.setMethodCallHandler { call, result ->
+            fun perform(action: () -> Any?) {
+                try {
+                    result.success(action())
+                } catch (e: Exception) {
+                    result.error(call.method, e.message, null)
+                }
+            }
+            fun files() = call.argument<List<Map<String, String>>>("files")!!
+            when (call.method) {
+                "configFolder" -> result.success(File(filesDir, "config").path)
+                "types" -> result.success(fileTypes())
+                "hasStorageAccess" -> result.success(Environment.isExternalStorageManager())
+                "requestStorageAccess" -> perform {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                    null
+                }
+                "startBackend" -> {
+                    askNotifications()
+                    worker.execute { perform { Backend.ensure(applicationContext) } }
+                }
+                "programs" -> worker.execute { perform { programs.list(call.arguments as String?) } }
+                "setDefault" -> perform {
+                    programs.remember(call.argument<String>("mime")!!, call.argument<String>("id")!!)
+                    null
+                }
+                "open" -> perform { programs.open(files(), call.argument("id")); null }
+                "copy" -> perform { programs.copy(files()); null }
+                "paste" -> perform { programs.paste() }
+                "closeWindow" -> { result.success(null); finish() }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        host.setMethodCallHandler(null)
+        worker.shutdown()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+}

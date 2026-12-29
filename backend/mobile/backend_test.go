@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/peer"
+	"github.com/jiri-one/easyfile/backend/internal/server"
+)
+
+func TestService(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	original := peer.Interfaces
+	t.Cleanup(func() { peer.Interfaces = original })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	folder, card := filepath.Join(dir, "phone"), filepath.Join(dir, "card")
+	for _, path := range []string{folder, card} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path+"/one", []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := start(ctx, options{Dir: dir, Storage: []string{folder, card}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		if err := <-b.done; err != nil {
+			t.Error(err)
+		}
+	}()
+	places, err := b.Local.Places(ctx)
+	if err != nil || len(places) != 2 || places[0].Path != folder || places[1].Path != card || b.Dirs.Home != folder {
+		t.Fatalf("places: %v, %v", places, err)
+	}
+	address := &net.TCPAddr{Port: api.Port}
+	b.setNetworks([]network{{Name: "wifi", Index: 2, Addresses: []string{"192.0.2.1", "127.0.0.1", "fe80::1"}}})
+	if got := peer.Addresses(address); !slices.Equal(got, []string{"192.0.2.1:13279"}) {
+		t.Fatal(got)
+	}
+	b.setNetworks(nil)
+	if got := peer.Addresses(address); len(got) != 0 {
+		t.Fatal(got)
+	}
+	wait := func(want func(progress) bool) progress {
+		t.Helper()
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-b.changed:
+				p := b.progress()
+				if want(p) {
+					return p
+				}
+			case <-timer.C:
+				t.Fatalf("notification timeout: %+v", b.progress())
+			}
+		}
+	}
+	idle := func(p progress) bool { return !p.Listening && !p.Moving && p.Count == 0 }
+	wait(idle)
+	job, err := b.Jobs.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: folder + "/one"}}, Dest: &api.Location{Path: card}, Conflicts: api.Ask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wait(func(p progress) bool { return p.Count == 1 && p.State == api.Asking })
+	if p.Moving || p.Kind != api.Copy {
+		t.Fatal(p)
+	}
+	if err = b.stopWork(); err != nil {
+		t.Fatal(err)
+	}
+	wait(idle)
+	job, err = b.Jobs.Get("", job.ID)
+	if err != nil || job.State != api.Cancelled {
+		t.Fatal(job.State, err)
+	}
+}
+
+type place struct{ fs files.FS }
+
+func (p place) Resolve(context.Context, api.Location) (files.FS, error) { return p.fs, nil }
+
+func TestProxy(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/č🗒.txt"
+	if err := os.WriteFile(path, []byte("0123456789"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := backend{Server: &server.Server{Resolver: place{&local.FS{Home: dir}}}}
+	for _, location := range []api.Location{{FS: "", Path: path}, {FS: api.Local, Path: path}, {FS: "nas", Path: "../one"}} {
+		if _, err := b.open(location.FS, location.Path); err == nil {
+			t.Fatalf("granted %v", location)
+		}
+	}
+	r, err := b.open("nas", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.close()
+	if r.size != 10 {
+		t.Fatal(r.size)
+	}
+	for _, test := range []struct {
+		offset int64
+		want   string
+	}{{0, "012"}, {3, "345"}, {8, "89"}, {10, ""}, {1, "123"}, {17, ""}} {
+		var data [3]byte
+		n, err := r.read(test.offset, data[:])
+		if err != nil || string(data[:n]) != test.want {
+			t.Fatalf("read at %d: %q, %v", test.offset, data[:n], err)
+		}
+	}
+	if _, err := r.read(-1, make([]byte, 1)); err == nil {
+		t.Fatal("negative offset")
+	}
+}

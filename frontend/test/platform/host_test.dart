@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/platform/host.dart';
+import 'package:easyfile/platform/native_host.dart' show NativeHost;
 import 'package:easyfile/platform/terminal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +77,43 @@ void main() {
     final next = await host.pasteFiles();
     expect(next!.cut, isFalse);
     expect(next.files, [const Location('/other')]);
+  });
+
+  test('Android gives the provider the original location and checks storage access', () async {
+    final client = _Client();
+    addTearDown(client.close);
+    var permission = false;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      switch (call.method) {
+        case 'requestStorageAccess':
+          permission = true;
+        case 'hasStorageAccess':
+          return permission;
+        case 'startBackend':
+          return '/private/backend.sock';
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final host = NativeHost(
+      '/private/config',
+      androidTypes: {'txt': 'text/plain'},
+    );
+    expect(await host.hasStorageAccess(), isFalse);
+    await host.requestStorageAccess();
+    expect(await host.hasStorageAccess(), isTrue);
+    expect(await host.startBackend(), '/private/backend.sock');
+    expect(
+      host.typeOf(const Entry(name: 'note.TXT', kind: EntryKind.file)).mime,
+      'text/plain',
+    );
+    await host.open(client, [remote, localFile]);
+    final args = calls.last.arguments as Map;
+    expect(args['files'], [remote.toJson(), localFile.toJson()]);
+    expect(args.containsKey('paths'), isFalse);
+    expect(await host.requestedFolders.isEmpty, isTrue);
   });
 
   test('the local command is one shell argument', () {

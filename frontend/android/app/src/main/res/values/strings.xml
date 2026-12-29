@@ -1,0 +1,17 @@
+<resources>
+    <string name="asking">Waiting for your decision</string>
+    <string name="channel">File jobs and access</string>
+    <string name="copying">Copying files</string>
+    <string name="deleting">Deleting files</string>
+    <string name="jobs">File jobs: %1$d</string>
+    <string name="listening">Access for paired devices is on</string>
+    <string name="moving">Moving files</string>
+    <string name="packing">Creating an archive</string>
+    <string name="paused">Paused</string>
+    <string name="scanning">Counting files</string>
+    <string name="service_error">Check the jobs and access settings in EasyFile.</string>
+    <string name="stop">Stop all</string>
+    <string name="trash">Moving files to trash</string>
+    <string name="unpacking">Extracting files</string>
+    <string name="waiting">Waiting for a connection</string>
+</resources>

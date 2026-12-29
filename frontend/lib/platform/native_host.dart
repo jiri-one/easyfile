@@ -13,6 +13,11 @@ import 'terminal.dart';
 const _channel = MethodChannel('easyfile/host');
 
 Future<Host> createHost() async {
+  if (Platform.isAndroid) {
+    final config = (await _channel.invokeMethod<String>('configFolder'))!;
+    final types = await _channel.invokeMapMethod<String, String>('types');
+    return NativeHost(config, androidTypes: types!);
+  }
   final env = Platform.environment;
   final config = env['XDG_CONFIG_HOME'];
   final folder = config != null && config.startsWith('/')
@@ -22,7 +27,7 @@ Future<Host> createHost() async {
 }
 
 class NativeHost implements Host {
-  NativeHost(this.configFolder) {
+  NativeHost(this.configFolder, {this.androidTypes}) {
     _channel.setMethodCallHandler((call) async {
       switch (call.method) {
         case 'openFolder':
@@ -36,18 +41,23 @@ class NativeHost implements Host {
   @override
   final String configFolder;
 
-  final _backend = LinuxBackend();
+  final Map<String, String>? androidTypes;
+  bool get _android => androidTypes != null;
+  late final _backend = LinuxBackend();
   final _types = LinuxTypes();
   final _folders = StreamController<String>();
   final _state = StreamController<WindowState>.broadcast();
 
   @override
-  Future<String> startBackend() => _backend.start();
+  Future<String> startBackend() async => _android
+      ? (await _channel.invokeMethod<String>('startBackend'))!
+      : _backend.start();
 
   @override
   late final Stream<String> requestedFolders = _startFolders();
 
   Stream<String> _startFolders() async* {
+    if (_android) return;
     yield* Stream.fromIterable(
       (await _channel.invokeListMethod<String>('folders'))!,
     );
@@ -55,7 +65,18 @@ class NativeHost implements Host {
   }
 
   @override
-  FileType typeOf(Entry entry) => _types.of(entry);
+  FileType typeOf(Entry entry) {
+    final types = androidTypes;
+    if (types == null) return _types.of(entry);
+    final dot = entry.name.lastIndexOf('.');
+    final extension = dot > 0
+        ? entry.name.substring(dot + 1).toLowerCase()
+        : '';
+    final mime = entry.isFolder
+        ? 'inode/directory'
+        : types[extension] ?? 'application/octet-stream';
+    return (mime: mime, description: mime);
+  }
 
   Future<List<Program>> _programs([String? mime]) async => [
     for (final item in (await _channel.invokeListMethod<Map>(
@@ -75,13 +96,22 @@ class NativeHost implements Host {
   Future<void> setDefaultProgram(String mime, Program program) =>
       _channel.invokeMethod('setDefault', {'mime': mime, 'id': program.id});
 
-  Future<List<String>> _paths(BackendClient client, List<Location> files) =>
-      Future.wait(
-        files.map(
-          (file) async =>
-              file.isLocal ? file.path : await client.localPath(file),
-        ),
-      );
+  Future<Map<String, Object>> _files(
+    BackendClient client,
+    List<Location> files,
+  ) async {
+    if (_android) {
+      return {
+        'files': [for (final file in files) file.toJson()],
+      };
+    }
+    final paths = await Future.wait(
+      files.map(
+        (file) async => file.isLocal ? file.path : await client.localPath(file),
+      ),
+    );
+    return {'paths': paths};
+  }
 
   @override
   Future<void> open(
@@ -92,7 +122,7 @@ class NativeHost implements Host {
     if (files.isEmpty) return;
     await _channel.invokeMethod('open', {
       'id': ?program?.id,
-      'paths': await _paths(client, files),
+      ...await _files(client, files),
     });
   }
 
@@ -102,7 +132,10 @@ class NativeHost implements Host {
     Connection? connection,
     String? command,
     String? terminal,
-  }) => launchTerminal(folder, connection, command, terminal);
+  }) async {
+    if (_android) throw UnsupportedError('Terminal unavailable on Android');
+    await launchTerminal(folder, connection, command, terminal);
+  }
 
   ClipboardFiles? _copied;
 
@@ -113,7 +146,7 @@ class NativeHost implements Host {
       cut: files.cut,
     );
     await _channel.invokeMethod('copy', {
-      'paths': await _paths(client, copy.files),
+      ...await _files(client, copy.files),
       'cut': copy.cut,
     });
     _copied = copy;
@@ -148,8 +181,12 @@ class NativeHost implements Host {
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');
 
   @override
-  Future<bool> hasStorageAccess() async => true;
+  Future<bool> hasStorageAccess() async =>
+      !_android ||
+      await _channel.invokeMethod<bool>('hasStorageAccess') == true;
 
   @override
-  Future<void> requestStorageAccess() async {}
+  Future<void> requestStorageAccess() async {
+    if (_android) await _channel.invokeMethod<void>('requestStorageAccess');
+  }
 }
