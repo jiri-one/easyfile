@@ -13,10 +13,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'driver.dart';
 
-class _Binding extends WidgetsFlutterBinding with TestDefaultBinaryMessengerBinding {}
+class _Binding extends WidgetsFlutterBinding
+    with TestDefaultBinaryMessengerBinding {}
 
 final env = Platform.environment;
-final root = env['EASYFILE_TEST_ROOT']!;
+final root = env['EASYFILE_TEST_ROOT'] ?? '';
 final pc = Machine('pc'), nas = Machine('nas'), phone = Machine('phone');
 
 class Machine {
@@ -27,9 +28,11 @@ class Machine {
   late final api = BackendClient(socket);
   File file(String path) => File('$home/$path');
   bool folderExists(String path) => Directory('$home/$path').existsSync();
-  Directory folder(String path) => Directory('$home/$path')..createSync(recursive: true);
-  String get address =>
-      file('.address').existsSync() ? file('.address').readAsStringSync() : '127.0.0.1:0';
+  Directory folder(String path) =>
+      Directory('$home/$path')..createSync(recursive: true);
+  String get address => file('.address').existsSync()
+      ? file('.address').readAsStringSync()
+      : '127.0.0.1:0';
 
   Future<void> start() async {
     folder('.run');
@@ -58,7 +61,8 @@ class Machine {
   void signal(ProcessSignal signal) {
     final pid = int.parse(file('.pid').readAsStringSync());
     check(
-      Link('/proc/$pid/exe').targetSync() == '$root/backend' && Process.killPid(pid, signal),
+      Link('/proc/$pid/exe').targetSync() == '$root/backend' &&
+          Process.killPid(pid, signal),
       '$signal to the test $name',
     );
   }
@@ -79,9 +83,14 @@ class Machine {
 
   Future<void> connect() async {
     await start();
-    final pair = await Process.run('$root/backend', ['pair', '--socket', socket]);
+    final pair = await Process.run('$root/backend', [
+      'pair',
+      '--socket',
+      socket,
+    ]);
     check(pair.exitCode == 0, 'pairing code from $name: ${pair.stderr}');
-    file('.address').writeAsStringSync((pair.stdout as String).trim().split(' ').last);
+    file('.address')
+        .writeAsStringSync((pair.stdout as String).trim().split(' ').last);
     await press('Ctrl+K');
     await see('Add connection');
     await choose('Add connection');
@@ -110,7 +119,9 @@ Future<void> press(String keys) async {
           ? LogicalKeyboardKey.pageUp
           : label.isEmpty
           ? LogicalKeyboardKey.numpadAdd
-          : LogicalKeyboardKey.knownLogicalKeys.firstWhere((k) => k.keyLabel == label);
+          : LogicalKeyboardKey.knownLogicalKeys.firstWhere(
+              (k) => k.keyLabel == label,
+            );
       for (final mod in modifiers) {
         await screen.sendKeyDownEvent(mod);
       }
@@ -126,7 +137,9 @@ Future<void> press(String keys) async {
 Future<void> choose(String label, {Finder? target}) async {
   final control = target ?? find.text(label);
   for (var i = 0; i < 32; i++) {
-    if (control.evaluate().any((e) => Focus.maybeOf(e)?.hasPrimaryFocus == true)) {
+    if (control.evaluate().any(
+      (e) => Focus.maybeOf(e)?.hasPrimaryFocus == true,
+    )) {
       return press('Enter');
     }
     await press('Tab');
@@ -135,7 +148,10 @@ Future<void> choose(String label, {Finder? target}) async {
 }
 
 Future<void> panels() async {
-  await until('back to panels', () => find.byType(FileDialog).evaluate().isEmpty);
+  await until(
+    'back to panels',
+    () => find.byType(FileDialog).evaluate().isEmpty,
+  );
   await screen.pump();
 }
 
@@ -143,8 +159,14 @@ Finder get active => find.byWidgetPredicate((w) => w is PanelView && w.active);
 Future<void> ready(String title) => until(
   'open panel $title',
   () =>
-      find.descendant(of: active, matching: find.text(title)).evaluate().isNotEmpty &&
-      find.descendant(of: active, matching: find.byType(FileTable)).evaluate().isNotEmpty,
+      find
+          .descendant(of: active, matching: find.text(title))
+          .evaluate()
+          .isNotEmpty &&
+      find
+          .descendant(of: active, matching: find.byType(FileTable))
+          .evaluate()
+          .isNotEmpty,
 );
 
 Future<void> enter(String text) async {
@@ -155,7 +177,9 @@ Future<void> enter(String text) async {
 Future<void> go(Directory dir, [String machine = 'local']) async {
   await press('Ctrl+L');
   await enter('$machine:${dir.path}');
-  await ready('${machine == 'local' ? '' : '$machine: '}${dir.path.split('/').last}');
+  await ready(
+    '${machine == 'local' ? '' : '$machine: '}${dir.path.split('/').last}',
+  );
 }
 
 Future<void> row(String name) async {
@@ -163,7 +187,10 @@ Future<void> row(String name) async {
   await panels();
   await until(
     'row $name',
-    () => find.descendant(of: active, matching: find.text(letters)).evaluate().isNotEmpty,
+    () => find
+        .descendant(of: active, matching: find.text(letters))
+        .evaluate()
+        .isNotEmpty,
   );
   await press(letters.substring(0, 2).toUpperCase().split('').join(' '));
   await see('$name  ');
@@ -238,7 +265,10 @@ Future<void> everyday() async {
   await row('notes');
   await press('Delete Enter');
   await contents(pc.file('.data/Trash/files/notes/report.txt'), 'edited');
-  await until('trash can be undone', () async => (await pc.api.undoable())?.kind == 'trash');
+  await until(
+    'trash can be undone',
+    () async => (await pc.api.undoable())?.kind == 'trash',
+  );
   await press('Ctrl+Z');
   await contents(report, 'edited');
   await row('notes');
@@ -284,12 +314,16 @@ Future<void> network() async {
   await contents(nas.file('other/send.txt'), 'from pc');
   final job = await nas.latest();
   check(
-    job.sources.single.fs == local && job.dest == Location(nas.folder('other').path),
+    job.sources.single.fs == local &&
+        job.dest == Location(nas.folder('other').path),
     'copy run by nas',
   );
   await press('Delete Enter');
   await contents(nas.file('.data/Trash/files/send.txt'), 'from pc');
-  await until('trash can be undone', () async => (await pc.api.undoable())?.kind == 'trash');
+  await until(
+    'trash can be undone',
+    () async => (await pc.api.undoable())?.kind == 'trash',
+  );
   await press('Ctrl+Z');
   await contents(nas.file('inbox/send.txt'), 'from pc');
   await contents(nas.file('other/send.txt'), 'from pc');
@@ -300,14 +334,24 @@ Future<void> network() async {
   await row('send.txt');
 }
 
-Future<void> interrupt(Machine from, Directory dest, String name, ProcessSignal signal) async {
+Future<void> interrupt(
+  Machine from,
+  Directory dest,
+  String name,
+  ProcessSignal signal,
+) async {
   await row(name);
   final partial = dest
       .watch()
-      .firstWhere((e) => e.path.endsWith('.part') && File(e.path).statSync().size > 0)
+      .firstWhere(
+        (e) => e.path.endsWith('.part') && File(e.path).statSync().size > 0,
+      )
       .then((e) {
         from.signal(signal);
-        check(!File('${dest.path}/$name').existsSync(), 'interrupted before completion');
+        check(
+          !File('${dest.path}/$name').existsSync(),
+          'interrupted before completion',
+        );
       });
   await transfer();
   await partial.timeout(const Duration(seconds: 10));
@@ -359,7 +403,10 @@ Future<void> resume() async {
   await press('Ctrl+J');
   await see('Running on  nas');
   await see('phone:${phone.home}/camera/long.bin');
-  check((await pc.latest()).id == pc.file('.job').readAsStringSync(), 'same job');
+  check(
+    (await pc.latest()).id == pc.file('.job').readAsStringSync(),
+    'same job',
+  );
   phone.signal(ProcessSignal.sigcont);
   await verified(phone.file('camera/long.bin'), nas.file('direct/long.bin'));
   await press('Escape');
@@ -391,7 +438,10 @@ Future<void> failures() async {
   await choose('Cancel job');
   await see('Copy · Cancelled');
   nas.signal(ProcessSignal.sigcont);
-  await until('no unfinished file after cancelling', () => cancelled.listSync().isEmpty);
+  await until(
+    'no unfinished file after cancelling',
+    () => cancelled.listSync().isEmpty,
+  );
   await press('Escape Tab');
   final dir = pc.folder('protected');
   final locked = pc.file('protected/locked.txt')..writeAsStringSync('read me');
@@ -448,7 +498,9 @@ Future<void> searchAndOpen() async {
   await press('F3');
   await until(
     'decoded PNG',
-    () => screen.widgetList<RawImage>(find.byType(RawImage)).any((i) => i.image?.width == 1),
+    () => screen
+        .widgetList<RawImage>(find.byType(RawImage))
+        .any((i) => i.image?.width == 1),
   );
   await press('Escape');
   final editor = nas.folder('edit');
@@ -468,7 +520,10 @@ Future<void> settings() async {
   await press('Ctrl+D Ctrl+T');
   await go(pc.folder('second'));
   await press('Ctrl+,');
-  await choose('permanent F8', target: find.textContaining('Delete permanently instead'));
+  await choose(
+    'permanent F8',
+    target: find.textContaining('Delete permanently instead'),
+  );
   await choose('Save');
   await panels();
   await press('Ctrl+= Alt+M');
@@ -499,13 +554,18 @@ Future<void> preferences() async {
   await press('F8');
   await see('Delete permanently?');
   await choose('Delete permanently');
-  await until('F8 removed the file', () => !pc.file('saved/custom.txt').existsSync());
+  await until(
+    'F8 removed the file',
+    () => !pc.file('saved/custom.txt').existsSync(),
+  );
 }
 
 Future<void> allowAccess() async {
   stdout.writeln('Pair and revoke access');
   await pc.api.saveSettings(const BackendSettings(name: 'pc', listen: false));
-  await nas.api.saveSettings(const BackendSettings(name: 'visitor', listen: true));
+  await nas.api.saveSettings(
+    const BackendSettings(name: 'visitor', listen: true),
+  );
   await press('Alt+M');
   await choose(access);
   await see(allow);
@@ -513,13 +573,18 @@ Future<void> allowAccess() async {
   await see(showCode);
   await choose(showCode);
   final code = await pairingCode();
-  final address = screen.widget<Text>(find.textContaining(RegExp(r'^127\.0\.0\.1:'))).data!;
+  final address = screen
+      .widget<Text>(find.textContaining(RegExp(r'^127\.0\.0\.1:')))
+      .data!;
   final peer = await nas.api.addConnection(
     Connection(name: 'pc', kind: ConnectionKind.easyfile, address: address),
   );
   await nas.api.connect(peer.id, code: code);
   final sample = Location(pc.file('results/custom.txt').path, fs: peer.id);
-  check(utf8.decode(await nas.api.read(sample)) == 'shortcut', 'visitor can read');
+  check(
+    utf8.decode(await nas.api.read(sample)) == 'shortcut',
+    'visitor can read',
+  );
   await see('visitor');
   await choose('revoke visitor', target: find.byIcon(Icons.link_off));
   await choose('Revoke access');
@@ -539,18 +604,24 @@ Future<void> allowAccess() async {
 }
 
 Future<void> main() async {
+  final phase = env['EASYFILE_PHASE'];
+  if (root.isEmpty ||
+      !const {'start', 'resume', 'reopen'}.contains(phase) ||
+      env['HOME'] != pc.home ||
+      env['XDG_RUNTIME_DIR'] != '${pc.home}/.run' ||
+      env['XDG_CONFIG_HOME'] != '${pc.home}/.config' ||
+      env['EASYFILE_BACKEND'] != '$root/launch' ||
+      env['DBUS_SESSION_BUS_ADDRESS'] == null ||
+      env['DISPLAY'] == null ||
+      env['DISPLAY'] != env['EASYFILE_DISPLAY']) {
+    stderr.writeln(
+      'Run integration_test/run.sh to create a private Xvfb session.',
+    );
+    exit(1);
+  }
   _Binding();
   screen = LiveWidgetController(WidgetsBinding.instance);
   keyboard.register();
-  final phase = env['EASYFILE_PHASE']!;
-  check(
-    env['HOME'] == pc.home &&
-        env['XDG_RUNTIME_DIR'] == '${pc.home}/.run' &&
-        env['DISPLAY'] != null &&
-        env['DISPLAY'] == env['EASYFILE_DISPLAY'] &&
-        env['XDG_CONFIG_HOME'] == '${pc.home}/.config',
-    'private Xvfb session',
-  );
   try {
     FlutterErrorDetails? failure;
     FlutterError.onError = (details) {
@@ -560,7 +631,10 @@ Future<void> main() async {
     await app.main();
     await screen.pump();
     if (phase != 'resume') {
-      await until('both panels', () => find.byType(FileTable).evaluate().length == 2);
+      await until(
+        'both panels',
+        () => find.byType(FileTable).evaluate().length == 2,
+      );
     }
     switch (phase) {
       case 'start':
@@ -582,16 +656,10 @@ Future<void> main() async {
     await screen.sendKeyEvent(LogicalKeyboardKey.f10);
   } catch (error, stack) {
     stderr.writeln('$error\n$stack');
-    if (WidgetsBinding.instance.rootElement != null) {
-      stderr.writeln(
-        screen
-            .widgetList<Text>(find.byType(Text))
-            .map((w) => w.data ?? w.textSpan?.toPlainText())
-            .join(' | '),
-      );
-    }
     try {
-      await screenshot('$root/log/$phase.png');
+      if (WidgetsBinding.instance.rootElement != null) {
+        await screenshot('$root/log/$phase.png');
+      }
     } finally {
       exit(1);
     }

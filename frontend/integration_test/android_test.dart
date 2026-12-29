@@ -11,8 +11,11 @@ import 'driver.dart';
 const root = '/storage/emulated/0/EasyFileTest/e2e';
 
 Future<void> tap(String label, {bool icon = false, bool hold = false}) async {
-  final target = (icon ? find.byTooltip(RegExp('^${RegExp.escape(label)}')) : find.text(label))
-      .hitTestable();
+  final target =
+      (icon
+              ? find.byTooltip(RegExp('^${RegExp.escape(label)}'))
+              : find.text(label))
+          .hitTestable();
   await until('tap $label', () => target.evaluate().isNotEmpty);
   if (hold) {
     await screen.longPress(target.last);
@@ -88,7 +91,9 @@ Future<void> computer(List<String> link) async {
   await tap('Add connection');
   await type(link.first);
   await screen.tap(
-    find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Pairing code'),
+    find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == 'Pairing code',
+    ),
   );
   await screen.pump();
   await type(link.last);
@@ -107,7 +112,9 @@ Future<void> computer(List<String> link) async {
   await tap(allow);
   await tap(showCode);
   final code = await pairingCode();
-  final address = screen.widget<Text>(find.textContaining(RegExp(r'^127\.0\.0\.1:'))).data!;
+  final address = screen
+      .widget<Text>(find.textContaining(RegExp(r'^127\.0\.0\.1:')))
+      .data!;
   File('$root/.code').writeAsStringSync('$address\n$code');
   debugPrint('Copy to EasyFile by API');
   await contents(File('$root/left/sent.txt'), 'from API');

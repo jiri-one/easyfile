@@ -24,11 +24,15 @@ Future<void> until(String expected, FutureOr<bool> Function() ready) async {
   }
 }
 
-Future<void> see(String text) =>
-    until('“$text” on screen', () => find.textContaining(text).evaluate().isNotEmpty);
+Future<void> see(String text) => until(
+  '“$text” on screen',
+  () => find.textContaining(text).evaluate().isNotEmpty,
+);
 
-Future<void> contents(File file, String text) =>
-    until('$text in ${file.path}', () => file.existsSync() && file.readAsStringSync() == text);
+Future<void> contents(File file, String text) => until(
+  '$text in ${file.path}',
+  () => file.existsSync() && file.readAsStringSync() == text,
+);
 
 Future<void> type(String text) async {
   await until('a focused input', () => keyboard.hasAnyClients);
