@@ -181,6 +181,9 @@ func TestUndoLocalAndRemoteHistory(t *testing.T) {
 	for _, kind := range []string{"trash", "move", "mkdir", "copy"} {
 		undoHistory(t, pc, kind)
 		job := cleanJob(t, pc, "undo", nil)
+		if job.Undo != kind {
+			t.Fatalf("undo of %s says %q", kind, job.Undo)
+		}
 		if kind == "mkdir" {
 			if _, err := os.Stat(pc.Dirs.Home + "/local"); !os.IsNotExist(err) {
 				t.Fatal(err)

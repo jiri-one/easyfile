@@ -1259,6 +1259,12 @@ abstract class AppLocalizations {
   /// **'To'**
   String get jobTo;
 
+  /// No description provided for @jobUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo: {operation}'**
+  String jobUndo(Object operation);
+
   /// No description provided for @jobWaiting.
   ///
   /// In en, this message translates to:
@@ -1480,6 +1486,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Type'**
   String get opType;
+
+  /// No description provided for @opUndoEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing to undo.'**
+  String get opUndoEmpty;
 
   /// No description provided for @opWrite.
   ///

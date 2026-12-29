@@ -617,6 +617,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobTo => 'To';
 
   @override
+  String jobUndo(Object operation) {
+    return 'Undo: $operation';
+  }
+
+  @override
   String jobWaiting(Object machine) {
     return 'Waiting for $machine';
   }
@@ -732,6 +737,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opType => 'Type';
+
+  @override
+  String get opUndoEmpty => 'There is nothing to undo.';
 
   @override
   String get opWrite => 'Write';

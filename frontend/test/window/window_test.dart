@@ -201,6 +201,22 @@ void main() {
     expect(panel.selected, isEmpty);
   });
 
+  testWidgets('undo reverses the last operation or says there is none', (
+    tester,
+  ) async {
+    const nothing = 'There is nothing to undo.';
+    final s = Screen();
+    await s.show(tester);
+    s.client.last = (kind: 'copy', count: 1);
+    await press(tester, LogicalKeyboardKey.keyZ, ctrl: true);
+    expect(s.client.last, isNull);
+    expect(find.text(nothing), findsNothing);
+    await press(tester, LogicalKeyboardKey.keyZ, ctrl: true);
+    expect(find.text(nothing), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.text(nothing), findsNothing);
+  });
+
   testWidgets('a phone names its storage and copies without a keyboard', (
     tester,
   ) async {

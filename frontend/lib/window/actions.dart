@@ -287,7 +287,11 @@ extension _Actions on _FileWindowState {
           ),
         );
       case Command.undo:
-        await client.undo();
+        if (await client.undoable() != null) {
+          await client.undo();
+        } else if (mounted) {
+          await showNotice(context, t.cmdUndo, Text(t.opUndoEmpty));
+        }
       case Command.reload:
         if (p.results) {
           await p.repeat();

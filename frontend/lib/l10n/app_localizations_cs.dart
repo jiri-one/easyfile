@@ -615,6 +615,11 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobTo => 'Kam';
 
   @override
+  String jobUndo(Object operation) {
+    return 'Vrácení: $operation';
+  }
+
+  @override
   String jobWaiting(Object machine) {
     return 'Čeká se na $machine';
   }
@@ -730,6 +735,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get opType => 'Typ';
+
+  @override
+  String get opUndoEmpty => 'Není co vrátit.';
 
   @override
   String get opWrite => 'Zápis';

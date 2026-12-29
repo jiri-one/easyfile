@@ -31,6 +31,13 @@ bool _unavailable(Job job) =>
     job.errors.every((e) => e.code == ErrorCode.noTrash) &&
     job.files.done == 0;
 
+String _title(AppLocalizations t, Job job) => switch (job.undo) {
+  null => operation(t, job.kind),
+  'mkdir' => t.jobUndo(t.cmdMkdir),
+  'rename' => t.jobUndo(t.cmdRename),
+  final kind => t.jobUndo(operation(t, JobKind.values.byName(kind))),
+};
+
 bool _needsAttention(Job job) =>
     job.state == JobState.failed || job.errorCount > 0;
 
@@ -249,7 +256,7 @@ class _JobView extends StatelessWidget {
       spacing: 5,
       children: [
         Text(
-          '${operation(t, job.kind)} · $status $finished',
+          '${_title(t, job)} · $status $finished',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         if (first != null)
@@ -258,7 +265,8 @@ class _JobView extends StatelessWidget {
           ),
         if (job.dest case final dest?)
           Text('${t.jobTo}  ${backend.address(dest)}'),
-        if (!state.isFinished) Text('${t.jobMachine}  ${machine(job.machine)}'),
+        if (!state.isFinished || first == null)
+          Text('${t.jobMachine}  ${machine(job.machine)}'),
         if (!state.isFinished && bytes.total > 0)
           LinearProgressIndicator(
             value: (bytes.done / bytes.total).clamp(0, 1),

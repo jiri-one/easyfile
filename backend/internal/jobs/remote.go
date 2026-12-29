@@ -309,7 +309,7 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		default:
 			t.waiting = nil
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
-			job.Started = t.Job.Started
+			job.Started, job.Undo = t.Job.Started, t.Job.Undo
 			t.Job = job
 		}
 		if done {

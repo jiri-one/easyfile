@@ -196,7 +196,7 @@ A **job** has this form.
 | `failed` | could not go on at all |
 | `cancelled` | |
 
-`machine` is the connection of the machine that does the work. A **conflict** is `{"path", "source": entry, "dest": entry}` with the path relative to `dest`. While asking, `conflicts` contains the first 1,000 conflicts and `conflictCount` gives the total. The answer applies to them all. A later unapproved target is left alone and reported as `exists`. An explicit policy in the original job applies to new conflicts too.
+`machine` is the connection of the machine that does the work. A job that reverses an earlier operation has that operation in `undo`: `rename`, `move`, `copy`, `mkdir` or `trash`. A **conflict** is `{"path", "source": entry, "dest": entry}` with the path relative to `dest`. While asking, `conflicts` contains the first 1,000 conflicts and `conflictCount` gives the total. The answer applies to them all. A later unapproved target is left alone and reported as `exists`. An explicit policy in the original job applies to new conflicts too.
 
 | request | |
 |---|---|

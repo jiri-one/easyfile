@@ -62,16 +62,27 @@ Future<void> showProblem(
   BuildContext context,
   Object error, {
   String? reason,
-}) => showSheet<void>(context, (context) {
-  final t = AppLocalizations.of(context);
-  return FileDialog(
-    title: t.dialogError,
-    actions: [
-      FileButton(t.dialogClose, () => Navigator.pop(context), autofocus: true),
-    ],
-    child: ErrorMessage(error, reason: reason),
-  );
-});
+}) => showNotice(
+  context,
+  AppLocalizations.of(context).dialogError,
+  ErrorMessage(error, reason: reason),
+);
+
+Future<void> showNotice(BuildContext context, String title, Widget child) =>
+    showSheet<void>(
+      context,
+      (context) => FileDialog(
+        title: title,
+        actions: [
+          FileButton(
+            AppLocalizations.of(context).dialogClose,
+            () => Navigator.pop(context),
+            autofocus: true,
+          ),
+        ],
+        child: child,
+      ),
+    );
 
 Future<bool> confirmAction(
   BuildContext context,

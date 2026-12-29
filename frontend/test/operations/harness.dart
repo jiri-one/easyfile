@@ -161,10 +161,12 @@ Job job(
   int? conflictCount,
   String? error,
   String? name,
+  String? undo,
   String from = 'nas',
 }) => Job.fromJson({
   'id': id,
   'kind': kind.name,
+  'undo': ?undo,
   'state': state.name,
   'machine': local,
   'speed': 10,

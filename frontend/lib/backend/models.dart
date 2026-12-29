@@ -306,6 +306,7 @@ class Job {
   Job.fromJson(Json json)
     : id = json['id'] as String,
       kind = JobKind.values.byName(json['kind'] as String),
+      undo = json['undo'] as String?,
       state = JobState.values.byName(json['state'] as String),
       machine = json['machine'] as String,
       sources = _list(json['sources'], Location.fromJson),
@@ -326,6 +327,7 @@ class Job {
 
   final String id;
   final JobKind kind;
+  final String? undo;
   final JobState state;
   final String machine;
   final List<Location> sources;

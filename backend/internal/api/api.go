@@ -126,6 +126,7 @@ type Answer struct {
 type Job struct {
 	ID            string     `json:"id"`
 	Kind          JobKind    `json:"kind"`
+	Undo          string     `json:"undo,omitempty"`
 	State         JobState   `json:"state"`
 	Machine       string     `json:"machine"`
 	Sources       []Location `json:"sources"`

@@ -118,17 +118,30 @@ class TestClient extends Fake implements BackendClient {
   Future<Job> start(JobSpec spec) async {
     lastJob = spec;
     await slowStart?.future;
-    return Job.fromJson({
-      'id': 'test',
-      'kind': spec.kind.name,
-      'state': 'running',
-      'machine': 'local',
-      'speed': 0,
-      'current': '',
-      'started': 0,
-      'finished': 0,
-      'errorCount': 0,
-    });
+    return _running(spec.kind);
+  }
+
+  Job _running(JobKind kind) => Job.fromJson({
+    'id': 'test',
+    'kind': kind.name,
+    'state': 'running',
+    'machine': 'local',
+    'speed': 0,
+    'current': '',
+    'started': 0,
+    'finished': 0,
+    'errorCount': 0,
+  });
+
+  Undo? last;
+
+  @override
+  Future<Undo?> undoable() async => last;
+
+  @override
+  Future<Job> undo() async {
+    last = null;
+    return _running(JobKind.trash);
   }
 
   @override

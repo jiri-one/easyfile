@@ -443,6 +443,18 @@ void main() {
     expect(find.textContaining('%'), findsNothing);
   });
 
+  testWidgets('a job that reverses another one names it', (tester) async {
+    backend.jobs = [
+      job(JobState.done, kind: JobKind.trash, undo: 'copy'),
+      job(JobState.done, id: '2', kind: JobKind.move, undo: 'rename'),
+    ];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Undo: Copy'), findsOneWidget);
+    expect(find.textContaining('Undo: Rename'), findsOneWidget);
+  });
+
   testWidgets(
     'waiting names its peer and errors remain for details, retry and dismissal',
     (tester) async {

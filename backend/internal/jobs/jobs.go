@@ -124,6 +124,9 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	if rec.Remote != nil {
 		job.Machine = rec.Remote.Machine
 	}
+	if rec.Undo != nil {
+		job.Undo = rec.Undo.Kind
+	}
 	rec.Job = job
 	t := &task{manager: m, record: rec}
 	if err := t.save(); err != nil {
