@@ -26,18 +26,26 @@ class _Properties extends StatefulWidget {
 class _PropertiesState extends State<_Properties> {
   final _abort = Completer<void>();
   late final _services = Services.of(context);
+  late final _single = widget.files.singleOrNull;
   Details? _details;
   int _mode = 0;
   bool _saving = false;
   Object? _error;
   ({int files, int dirs, int bytes})? _size;
-  Program? _default;
+  String? _program;
   FileType? _type;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final file = _single;
+    if (file != null) {
+      _mode = file.entry.mode;
+      _type = _services.host.typeOf(file.entry);
+      _loadDetails(file);
+      if (!file.entry.isFolder) _loadProgram();
+    }
+    if (file == null || file.entry.kind == EntryKind.dir) _count();
   }
 
   @override
@@ -46,26 +54,41 @@ class _PropertiesState extends State<_Properties> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _loadDetails(FileRef file) async {
+    try {
+      final details = await _services.backend.client.stat(file.location);
+      if (!mounted) return;
+      final edited = _mode ^ file.entry.mode;
+      setState(() {
+        _details = details;
+        _mode = (_mode & edited) | (details.entry.mode & ~edited);
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  Future<void> _loadProgram() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    try {
+      final programs = await _services.host.programsFor(_type!.mime);
+      if (!mounted) return;
+      setState(() {
+        _program ??=
+            programs.firstOrNull?.name ?? AppLocalizations.of(context).opNone;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  Future<void> _count() async {
     final client = _services.backend.client;
     try {
-      if (widget.files.length == 1) {
-        final details = await client.stat(widget.files.first.location);
-        if (!mounted) return;
-        setState(() {
-          _details = details;
-          _mode = details.entry.mode;
-          _type = _services.host.typeOf(details.entry);
-        });
-        if (!details.entry.isFolder) {
-          final programs = await _services.host.programsFor(_type!.mime);
-          if (mounted) setState(() => _default = programs.firstOrNull);
-          return;
-        }
-      }
       var files = 0, dirs = 0, bytes = 0;
       for (final ref in widget.files) {
-        final entry = _details?.entry ?? ref.entry;
+        final entry = ref.entry;
         if (entry.kind == EntryKind.dir) {
           final size = await client.size(ref.location, abort: _abort.future);
           if (!mounted) return;
@@ -85,7 +108,7 @@ class _PropertiesState extends State<_Properties> {
 
   Future<void> _save() async {
     if (_saving) return;
-    if (_details != null && _mode != _details!.entry.mode) {
+    if (_changed) {
       setState(() => _saving = true);
       try {
         await _services.backend.client.setMode(
@@ -107,17 +130,22 @@ class _PropertiesState extends State<_Properties> {
 
   Future<void> _change() async {
     final program = await changeDefault(context, _type!);
-    if (program != null && mounted) setState(() => _default = program);
+    if (program != null && mounted) setState(() => _program = program.name);
   }
+
+  Entry? get _entry => _details?.entry ?? _single?.entry;
+  bool get _changed =>
+      _entry != null && _entry!.kind != EntryKind.link && _mode != _entry!.mode;
 
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final fmt = Formats.of(context);
     final details = _details;
-    final entry = details?.entry;
+    final entry = _entry;
     final size = _size;
-    final changed = entry != null && entry.mode != _mode;
+    final changed = _changed;
+    final pending = _error == null ? '…' : '—';
     final location = widget.files.first.location;
     final parent = location.parent;
     return FileDialog(
@@ -127,7 +155,7 @@ class _PropertiesState extends State<_Properties> {
         if (changed) FileButton(t.dialogCancel, () => Navigator.pop(context)),
         FileButton(
           changed ? t.opSave : t.dialogClose,
-          _saving ? null : _save,
+          _saving || (changed && details == null) ? null : _save,
           autofocus: true,
           primary: true,
         ),
@@ -146,18 +174,30 @@ class _PropertiesState extends State<_Properties> {
           if (entry?.target case final target?) _field(t.opLink, target),
           if (entry != null && entry.kind != EntryKind.dir)
             _field(t.panelSize, fmt.size(entry.size))
-          else if (size != null) ...[
-            _field(t.panelSize, fmt.size(size.bytes)),
+          else ...[
+            _field(
+              t.panelSize,
+              size != null
+                  ? fmt.size(size.bytes)
+                  : _error == null
+                  ? t.opCount
+                  : pending,
+            ),
             _field(
               t.opContents,
-              t.opSelection(fmt.number(size.dirs), fmt.number(size.files)),
+              size == null
+                  ? pending
+                  : t.opSelection(
+                      fmt.number(size.dirs),
+                      fmt.number(size.files),
+                    ),
+              fixed: true,
             ),
-          ] else if (_error == null)
-            Text(t.opCount),
-          if (details != null && entry != null) ...[
+          ],
+          if (entry != null) ...[
             _field(t.panelModified, fmt.date(entry.modifiedTime)),
-            _field(t.opOwner, details.owner),
-            _field(t.opGroup, details.group),
+            _field(t.opOwner, details?.owner ?? pending, fixed: true),
+            _field(t.opGroup, details?.group ?? pending, fixed: true),
             if (entry.kind != EntryKind.link) ...[
               const Divider(),
               Text(
@@ -168,7 +208,7 @@ class _PropertiesState extends State<_Properties> {
             ],
             if (!entry.isFolder) ...[
               const Divider(),
-              _field(t.opDefault, _default?.name ?? t.opNone),
+              _field(t.opDefault, _program ?? pending, fixed: true),
               Align(
                 alignment: Alignment.centerLeft,
                 child: FileButton(t.opChange, _change),
@@ -181,7 +221,10 @@ class _PropertiesState extends State<_Properties> {
     );
   }
 
-  Widget _field(String label, String value) {
+  Widget _field(String label, String value, {bool fixed = false}) {
+    Widget content(Widget text) => fixed
+        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: text)
+        : text;
     if (!isPhone(context)) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,19 +233,21 @@ class _PropertiesState extends State<_Properties> {
             flex: 3,
             child: Text(label, style: const TextStyle(color: secondaryInk)),
           ),
-          Expanded(flex: 7, child: Text(value)),
+          Expanded(flex: 7, child: content(Text(value))),
         ],
       );
     }
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '$label  ',
-            style: const TextStyle(color: secondaryInk),
-          ),
-          TextSpan(text: value),
-        ],
+    return content(
+      Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$label  ',
+              style: const TextStyle(color: secondaryInk),
+            ),
+            TextSpan(text: value),
+          ],
+        ),
       ),
     );
   }
