@@ -255,7 +255,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET":
 		result = m.List()
 	case r.Method == "DELETE":
-		err = m.Remove(id)
+		err = s.Jobs.RemoveConnection(id, m.Remove)
 	case strings.HasSuffix(r.URL.Path, "/disconnect"):
 		err = m.Disconnect(id)
 	case strings.HasSuffix(r.URL.Path, "/connect"):

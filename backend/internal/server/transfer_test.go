@@ -141,11 +141,7 @@ func TestDirectJobs(t *testing.T) {
 				}
 			}
 			for _, s := range []*Server{a, b} {
-				data, err := os.ReadFile(s.Dirs.State + "/identity.json")
-				var stored struct{ Tickets []json.RawMessage }
-				if err != nil || json.Unmarshal(data, &stored) != nil || len(stored.Tickets) != 0 {
-					t.Fatal("ticket remained")
-				}
+				waitForRevocation(t, s)
 			}
 		})
 	}
@@ -341,9 +337,7 @@ func TestCancelAfterLostReply(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitJob(t, pc, job.ID, api.Cancelled)
-			data, err := os.ReadFile(source.Dirs.State + "/identity.json")
-			var stored struct{ Tickets []json.RawMessage }
-			if err != nil || json.Unmarshal(data, &stored) != nil || len(stored.Tickets) != 0 {
+			if ticketCount(t, source) != 0 {
 				t.Fatal("ticket remained after cancellation")
 			}
 		})
@@ -479,5 +473,141 @@ func TestFollowOmitsSources(t *testing.T) {
 		if (len(status.Sources) == 1) != full {
 			t.Fatal("full", full, "sources", status.Sources)
 		}
+	}
+}
+
+func ticketCount(t *testing.T, s *Server) int {
+	t.Helper()
+	data, err := os.ReadFile(s.Dirs.State + "/identity.json")
+	var stored struct{ Tickets []json.RawMessage }
+	if err != nil || json.Unmarshal(data, &stored) != nil {
+		t.Fatal("unreadable identity")
+	}
+	return len(stored.Tickets)
+}
+
+func TestDirectCancellationAfterDispatch(t *testing.T) {
+	for _, offline := range []bool{false, true} {
+		t.Run(fmt.Sprint("offline=", offline), func(t *testing.T) {
+			pc, source, target := testServer(t), testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			original := target.Mux
+			target.Mux = http.NewServeMux()
+			target.Mux.Handle("/", original)
+			var stopped, away atomic.Bool
+			reply := func(w http.ResponseWriter, r *http.Request) {
+				if away.Load() {
+					writeError(w, &files.Error{Code: files.Offline})
+					return
+				}
+				job := api.Job{ID: "running", Kind: api.Copy, State: api.Running}
+				if stopped.Load() {
+					job.Finished = 1
+					job.State = api.Cancelled
+					job.Bytes.Done = 35
+				}
+				writeJSON(w, job)
+			}
+			target.Mux.HandleFunc("POST /v1/jobs", reply)
+			target.Mux.HandleFunc("GET /v1/jobs/running", reply)
+			target.Mux.HandleFunc("POST /v1/jobs/running/cancel", func(w http.ResponseWriter, r *http.Request) {
+				if away.Load() {
+					writeError(w, &files.Error{Code: files.Offline})
+					return
+				}
+				stopped.Store(true)
+				w.WriteHeader(204)
+			})
+			from := connectPeer(t, pc, source, "phone", true)
+			to := connectPeer(t, pc, target, "nas", true)
+			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}}, Dest: &api.Location{FS: to, Path: target.Dirs.Home}}
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitJob(t, pc, job.ID, api.Running)
+			if ticketCount(t, source) != 1 {
+				t.Fatal("no ticket")
+			}
+			away.Store(offline)
+			if offline {
+				waitJob(t, pc, job.ID, api.Waiting)
+			}
+			call(t, pc, "DELETE", "connections/"+from, "", 400)
+			if err := pc.Jobs.Action("", job.ID, "cancel", api.Answer{}); err != nil {
+				t.Fatal(err)
+			}
+			done := waitJob(t, pc, job.ID, api.Cancelled)
+			if ticketCount(t, source) != 0 || !offline && (!stopped.Load() || done.Bytes.Done != 35) {
+				t.Fatal("incomplete cancellation", done)
+			}
+			call(t, pc, "DELETE", "connections/"+from, "", 204)
+		})
+	}
+}
+
+func TestRevocationAfterForgettingAndRestart(t *testing.T) {
+	pc, source, target := testServer(t), testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	original := source.Mux
+	source.Mux = http.NewServeMux()
+	source.Mux.Handle("/", original)
+	var online atomic.Bool
+	attempted := make(chan struct{}, 1)
+	source.Mux.HandleFunc("DELETE /v1/tickets/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if !online.Load() {
+			select {
+			case attempted <- struct{}{}:
+			default:
+			}
+			writeError(w, &files.Error{Code: files.Offline})
+			return
+		}
+		original.ServeHTTP(w, r)
+	})
+	from := connectPeer(t, pc, source, "phone", true)
+	to := connectPeer(t, pc, target, "nas", true)
+	if err := os.WriteFile(source.Dirs.Home+"/file", []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}}, Dest: &api.Location{FS: to, Path: target.Dirs.Home}}
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-attempted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ticket was never revoked")
+	}
+	if done, err := pc.Jobs.Get("", job.ID); err != nil || done.State != api.Done {
+		t.Fatal(done.State, err)
+	}
+	if err := pc.Jobs.Action("", job.ID, "forget", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	pc.Jobs.Close()
+	pc.closeNetwork()
+	online.Store(true)
+	restarted, err := New(pc.Dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.closeNetwork()
+	defer restarted.Jobs.Close()
+	restarted.Jobs.Restart()
+	waitForRevocation(t, source)
+}
+
+func waitForRevocation(t *testing.T, source *Server) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for ticketCount(t, source) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("ticket remained after job")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

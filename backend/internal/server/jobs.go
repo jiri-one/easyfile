@@ -16,6 +16,10 @@ func (s *Server) registerJobs() error {
 	}
 	manager.SetDevices(s.Identity.Devices)
 	s.Jobs = manager
+	if err := manager.ResumeRevocations(); err != nil {
+		manager.Close()
+		return err
+	}
 	s.Mux.HandleFunc("POST /v1/jobs", s.startJob)
 	s.Mux.HandleFunc("GET /v1/jobs", s.listJobs)
 	s.Mux.HandleFunc("GET /v1/jobs/{id}", s.getJob)

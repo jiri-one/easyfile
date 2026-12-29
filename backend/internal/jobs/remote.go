@@ -2,14 +2,20 @@ package jobs
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/operations"
@@ -121,6 +127,81 @@ func (d *mirror) revoke(ctx context.Context, m *Manager) error {
 	return err
 }
 
+type revocation struct {
+	Issuer, ID string
+	Until      time.Time
+	path       string
+}
+
+func (m *Manager) retire(d *mirror) *revocation {
+	if d.Ticket.ID == "" {
+		return nil
+	}
+	p := &revocation{Issuer: d.Issuer, ID: d.Ticket.ID, Until: time.Now().Add(7 * 24 * time.Hour),
+		path: filepath.Join(m.dir, rand.Text()+".revoke")}
+	d.Ticket = api.Ticket{}
+	// Cleanup must survive forgetting the job while the issuer is away.
+	if err := config.Save(p.path, p); err != nil {
+		slog.Warn("Cannot save pending ticket removal")
+	}
+	return p
+}
+
+func (m *Manager) ResumeRevocations() error {
+	paths, err := os.ReadDir(m.dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range paths {
+		if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".revoke") {
+			continue
+		}
+		p := &revocation{path: filepath.Join(m.dir, entry.Name())}
+		data, err := os.ReadFile(p.path)
+		if err != nil {
+			return err
+		}
+		if err = json.Unmarshal(data, p); err != nil {
+			return err
+		}
+		go m.revokeLater(p)
+	}
+	return nil
+}
+
+func (m *Manager) revokeNow(p *revocation) bool {
+	ctx, cancel := context.WithTimeout(m.ctx, time.Second)
+	defer cancel()
+	d := mirror{Issuer: p.Issuer, Ticket: api.Ticket{ID: p.ID}}
+	if time.Now().Before(p.Until) && d.revoke(ctx, m) != nil {
+		return false
+	}
+	os.Remove(p.path)
+	return true
+}
+
+func (m *Manager) revokeLater(p *revocation) {
+	for delay := time.Second; m.ctx.Err() == nil && !m.revokeNow(p); delay = min(2*delay, time.Minute) {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (m *Manager) RemoveConnection(id string, remove func(string) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.jobs {
+		d := t.Remote
+		if t.Job.Finished == 0 && d != nil && d.Issuer != "" && (d.Issuer == id || d.Machine == id) {
+			return &files.Error{Code: files.Invalid, Err: errors.New("cancel the direct transfer before removing its connection")}
+		}
+	}
+	return remove(id)
+}
+
 func (t *task) rememberRemote(ctx context.Context, d mirror) error {
 	m := t.manager
 	m.mu.Lock()
@@ -203,12 +284,7 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		if e, ok := errors.AsType[*files.Error](err); ok && e.Path == "peer" {
 			transient = false
 		}
-		done := job.Finished != 0 || err != nil && !transient
-		if done && d.Ticket.ID != "" {
-			if e := d.revoke(ctx, m); e != nil && files.CodeOf(e) == files.Offline {
-				err, transient, done = e, true, false
-			}
-		}
+		done := err == nil && job.Finished != 0 || err != nil && !transient
 		m.mu.Lock()
 		if ctx.Err() != nil {
 			m.mu.Unlock()
@@ -233,7 +309,9 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			}
 			t.Job = job
 		}
+		var pending *revocation
 		if done {
+			pending = m.retire(&d)
 			t.Restarts = 0
 			t.Remote = &d
 			if e := t.save(); e != nil {
@@ -249,6 +327,9 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		}
 		m.mu.Unlock()
 		if done {
+			if pending != nil {
+				m.revokeLater(pending)
+			}
 			return
 		}
 		interval := time.Second / 4
@@ -273,76 +354,103 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 	}
 }
 
-func (m *Manager) beforeDispatch(t *task, action string) error {
+func (m *Manager) cancelDirect(t *task) (mirror, *revocation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.jobs[t.Job.ID] != t {
-		return notFound
+		return mirror{}, nil, notFound
 	}
-	if t.Remote.ID != "" {
-		return invalid
-	}
-	if t.Job.Finished != 0 {
-		return m.apply(t, action, api.Answer{})
-	}
-	if action != "cancel" || t.ctx.Err() != nil {
-		return invalid
+	if t.Job.Finished != 0 || t.ctx.Err() != nil {
+		return mirror{}, nil, invalid
 	}
 	d := *t.Remote
 	// A lost reply can hide a running job that has no ticket to revoke.
 	if d.Sent && d.Ticket.ID == "" {
-		return &files.Error{Code: files.Offline, Err: errors.New("waiting for the machine to confirm the job")}
+		return mirror{}, nil, &files.Error{Code: files.Offline, Err: errors.New("waiting for the machine to confirm the job")}
 	}
 	t.cancel()
-	if d.Ticket.ID != "" {
-		m.mu.Unlock()
-		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
-		err := d.revoke(ctx, m)
-		cancel()
-		m.mu.Lock()
-		if m.jobs[t.Job.ID] != t || m.ctx.Err() != nil {
-			return notFound
-		}
-		if err != nil {
-			t.launch()
-			return err
-		}
-	}
-	next := t.record
-	next.Remote = &d
-	next.Restarts = 0
-	next.Job.State = api.Cancelled
-	next.Job.Finished = time.Now().UnixNano()
-	if err := t.persist(next); err != nil {
-		t.launch()
-		return err
-	}
+	p := m.retire(&d)
+	t.Remote = &d
+	t.Restarts = 0
+	t.Job.State = api.Cancelled
+	t.Job.Finished = time.Now().UnixNano()
 	t.waiting = nil
+	err := t.save()
 	t.emit()
 	m.prune()
-	return nil
+	return d, p, err
 }
 
-func (m *Manager) forgetHere(t *task) error {
+func (m *Manager) stopRunner(t *task, d mirror) {
+	ctx, cancel := context.WithTimeout(m.ctx, time.Second)
+	defer cancel()
+	client, err := m.client(ctx, d.Machine)
+	if err != nil {
+		return
+	}
+	endpoint := "jobs/" + d.ID
+	if client.JSON(ctx, "POST", endpoint+"/cancel", nil, nil, nil) != nil {
+		return
+	}
+	var job api.Job
+	for {
+		if client.JSON(ctx, "GET", endpoint, url.Values{"follow": {"1"}}, nil, &job) != nil {
+			return
+		}
+		if job.Finished != 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.jobs[t.Job.ID] == t && t.Job.State == api.Cancelled && t.Remote.ID == d.ID {
+		t.Job.Files, t.Job.Bytes = job.Files, job.Bytes
+		t.Job.Current, t.Job.Speed = job.Current, 0
+		if err := t.save(); err != nil {
+			t.addError(api.Location{}, err)
+		}
+		t.emit()
+	}
+}
+
+func (m *Manager) localAction(t *task, action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.jobs[t.Job.ID] != t {
 		return notFound
 	}
-	return m.apply(t, "forget", api.Answer{})
+	return m.apply(t, action, api.Answer{})
 }
 
 // No manager lock may be held while the other backend is answering.
 func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer,
 	input api.JobSpec) error {
+	if action == "cancel" && (d.Issuer != "" || d.ID == "") {
+		d, p, err := m.cancelDirect(t)
+		if d.ID != "" {
+			m.stopRunner(t, d)
+		}
+		if p != nil && !m.revokeNow(p) {
+			go m.revokeLater(p)
+		}
+		return err
+	}
 	if d.ID == "" {
-		return m.beforeDispatch(t, action)
+		if !finished {
+			return invalid
+		}
+		return m.localAction(t, action)
 	}
 	if action == "retry" && !finished {
 		return invalid
 	}
 	if action == "forget" {
-		if err := m.forgetHere(t); err != nil {
+		if err := m.localAction(t, action); err != nil {
 			return err
 		}
 		ctx, cancel := context.WithTimeout(m.ctx, time.Second)
