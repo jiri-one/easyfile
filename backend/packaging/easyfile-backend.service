@@ -6,7 +6,6 @@ Type=exec
 ExecStart=%h/.local/bin/easyfile-backend serve --listen
 Restart=on-failure
 RestartSec=5s
-UMask=0077
 NoNewPrivileges=yes
 LockPersonality=yes
 RestrictRealtime=yes
