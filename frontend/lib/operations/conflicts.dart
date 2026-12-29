@@ -76,11 +76,14 @@ class _ConflictsState extends State<_Conflicts> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit() =>
+      _finish(() => _backend.client.answer(widget.job.id, _all, _exceptions));
+
+  Future<void> _finish(Future<void> Function() request) async {
     if (_sending) return;
     setState(() => _sending = true);
     try {
-      await _backend.client.answer(widget.job.id, _all, _exceptions);
+      await request();
       if (mounted) _close();
     } catch (error) {
       if (!mounted) return;
@@ -210,7 +213,12 @@ class _ConflictsState extends State<_Conflicts> {
             t.jobReset,
             () => setState(_exceptions.clear),
           ),
-        FileButton(t.dialogCancel, () => Navigator.pop(context)),
+        FileButton(
+          t.jobStop,
+          _sending
+              ? null
+              : () => _finish(() => _backend.client.cancel(widget.job.id)),
+        ),
         FileButton(t.jobApply, _sending ? null : _submit, primary: true),
       ],
       child: Column(

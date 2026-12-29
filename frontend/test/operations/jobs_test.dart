@@ -269,7 +269,19 @@ void main() {
     },
   );
 
-  testWidgets('Enter on Cancel never confirms Replace for all', (tester) async {
+  testWidgets('Escape leaves the conflicts for later', (tester) async {
+    backend.jobs = [job(JobState.asking, count: 2)];
+    await mount(tester, backend, child: const JobsIndicator());
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsNothing);
+    expect(client.all, isNull);
+    expect(client.actions, isEmpty);
+  });
+
+  testWidgets('Enter on Cancel job never confirms Replace for all', (
+    tester,
+  ) async {
     backend.jobs = [job(JobState.asking, count: 2)];
     await mount(tester, backend, child: const JobsIndicator());
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -277,7 +289,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pumpAndSettle();
     expect(find.text('Replace'), findsNWidgets(2));
-    final cancel = Focus.of(tester.element(find.text('Cancel')));
+    final cancel = Focus.of(tester.element(find.text('Cancel job')));
     for (var i = 0; i < 12 && !cancel.hasPrimaryFocus; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
@@ -289,6 +301,7 @@ void main() {
     expect(find.text('Replace'), findsNWidgets(2));
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
+    expect(client.actions, ['cancel 1']);
     expect(client.all, isNull);
     expect(find.text('Apply'), findsNothing);
   });
