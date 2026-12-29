@@ -13,7 +13,7 @@ func TestConnections(t *testing.T) {
 	d := config.Dirs{Home: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
 	var events []api.Event
 	load := func() *Manager {
-		m, err := Load(d, func() string { return "phone" }, func(e api.Event) { events = append(events, e) })
+		m, err := Load(d, nil, func(e api.Event) { events = append(events, e) })
 		if err != nil {
 			t.Fatal(err)
 		}

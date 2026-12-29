@@ -26,11 +26,21 @@ func startPeer(t *testing.T, s *Server) string {
 	return s.net.listener.Addr().String()
 }
 
+func pairDevice(t *testing.T, s *Server, address string) (api.Peer, error) {
+	t.Helper()
+	id, err := peer.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	join := peer.Join{Name: "phone", Machine: id.Key(), Code: s.Identity.Begin(nil).Code}
+	return peer.Pair(t.Context(), api.Peer{Address: address}, join)
+}
+
 func TestDeviceAndTicket(t *testing.T) {
 	s := testServer(t)
 	address := startPeer(t, s)
 	ctx := t.Context()
-	target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+	target, err := pairDevice(t, s, address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +268,7 @@ func TestVerifiedSmallDownload(t *testing.T) {
 	defer s.Jobs.Close()
 	address := startPeer(t, s)
 	ctx := t.Context()
-	target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+	target, err := pairDevice(t, s, address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +314,7 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 		})
 		ctx := t.Context()
 		address := startPeer(t, s)
-		target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+		target, err := pairDevice(t, s, address)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -376,5 +386,37 @@ func TestRefusalStopsReadingTheBody(t *testing.T) {
 		if w.Code < 400 || w.deadline.IsZero() || w.deadline.After(time.Now().Add(10*time.Second)) {
 			t.Fatal(path, w.Code, w.deadline)
 		}
+	}
+}
+
+func TestPairingAgainReplacesDevice(t *testing.T) {
+	pc, s := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	defer s.Jobs.Close()
+	addr := startPeer(t, s)
+	m := pc.net.connections
+	conn, err := m.Store("", api.Connection{Name: "nas", Kind: api.EasyFile, Address: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := func() files.FS {
+		answer := api.Connect{Code: s.Identity.Begin(nil).Code}
+		_, f, err := m.Connect(t.Context(), conn.ID, answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	old, current := pair(), pair()
+	devices := s.Identity.Devices()
+	if len(devices) != 1 || devices[0].ID != pc.Identity.Key() {
+		t.Fatal("pairing duplicated the device")
+	}
+	if _, err := old.Stat(t.Context(), s.Dirs.Home); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal("previous pairing still active", err)
+	}
+	if _, err := current.Stat(t.Context(), s.Dirs.Home); err != nil {
+		t.Fatal(err)
 	}
 }

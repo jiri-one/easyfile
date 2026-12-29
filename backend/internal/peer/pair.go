@@ -47,8 +47,9 @@ func (id *Identity) End() {
 }
 
 type Join struct {
-	Name string `json:"name"`
-	Code string `json:"code"`
+	Machine string `json:"machine"`
+	Name    string `json:"name"`
+	Code    string `json:"code"`
 }
 
 type Welcome struct {
@@ -70,29 +71,34 @@ func (id *Identity) Accept(p Join) (string, api.Device, error) {
 		}
 		return "", api.Device{}, errCode
 	}
-	d := api.Device{ID: rand.Text(), Name: p.Name, Paired: now, Seen: now}
-	token, err := id.sign(d.ID, claims{})
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(p.Machine))
+	if err != nil || len(raw) != 32 || key([32]byte(raw)) != p.Machine {
+		return "", api.Device{}, &files.Error{Code: files.Invalid}
+	}
+	d := api.Device{ID: p.Machine, Name: p.Name, Paired: now, Seen: now}
+	token, err := id.sign(d.ID, claims{Paired: now})
 	if err != nil {
 		return "", api.Device{}, err
 	}
 	next := id.state
-	next.Devices = append(slices.Clone(next.Devices), d)
+	next.Devices = slices.DeleteFunc(slices.Clone(next.Devices), func(old api.Device) bool {
+		return old.ID == d.ID
+	})
+	next.Devices = append(next.Devices, d)
 	if err := id.save(next); err != nil {
 		return "", api.Device{}, err
 	}
+	id.stop(sessionID{device: d.ID})
 	id.pairing = api.Pairing{}
 	return token, d, nil
 }
 
-func Pair(ctx context.Context, target api.Peer, name, code string) (api.Peer, error) {
-	raw, err := codes.DecodeString(normalize(code))
+func Pair(ctx context.Context, target api.Peer, join Join) (api.Peer, error) {
+	raw, err := codes.DecodeString(normalize(join.Code))
 	if err != nil || len(raw) != 10 {
 		return api.Peer{}, errCode
 	}
 	cfg := verify(func(hash [32]byte) error {
-		if target.Key != "" && target.Key != key(hash) {
-			return &files.Error{Code: files.HostKeyChanged}
-		}
 		if subtle.ConstantTimeCompare(raw[:7], hash[:7]) != 1 {
 			return errCode
 		}
@@ -100,7 +106,7 @@ func Pair(ctx context.Context, target api.Peer, name, code string) (api.Peer, er
 		return nil
 	})
 	tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}
-	body, err := json.Marshal(Join{Name: name, Code: code})
+	body, err := json.Marshal(join)
 	if err != nil {
 		return api.Peer{}, err
 	}

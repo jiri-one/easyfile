@@ -41,7 +41,7 @@ type Manager struct {
 	mu      sync.Mutex
 	path    string
 	entries map[string]*entry
-	name    func() string
+	join    func() peer.Join
 	publish func(api.Event)
 	SSH     sftp.Config
 	lookup  func(context.Context, string, string) string
@@ -52,10 +52,10 @@ var (
 	missing = &files.Error{Code: files.NotFound}
 )
 
-func Load(d config.Dirs, name func() string, publish func(api.Event)) (*Manager, error) {
+func Load(d config.Dirs, join func() peer.Join, publish func(api.Event)) (*Manager, error) {
 	m := &Manager{
 		path: filepath.Join(d.Config, "connections.json"), entries: make(map[string]*entry),
-		name: name, publish: publish, lookup: peer.Find,
+		join: join, publish: publish, lookup: peer.Find,
 		SSH: sftp.Config{Home: d.Home, User: os.Getenv("USER"), Agent: os.Getenv("SSH_AUTH_SOCK")},
 	}
 	b, err := os.ReadFile(m.path)
@@ -373,7 +373,9 @@ func (m *Manager) dial(ctx context.Context, e *entry, v saved, a api.Connect) (f
 	target := api.Peer{Address: Address(v.Address), Key: v.Key, Token: v.Token}
 	if a.Code != "" {
 		var err error
-		target, err = peer.Pair(ctx, target, m.name(), a.Code)
+		join := m.join()
+		join.Code = a.Code
+		target, err = peer.Pair(ctx, target, join)
 		if err != nil {
 			return nil, empty, err
 		}

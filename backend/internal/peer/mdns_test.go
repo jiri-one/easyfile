@@ -23,7 +23,7 @@ func TestUnicastDiscovery(t *testing.T) {
 	if addr := lookup(id.Key()); addr != "" {
 		t.Fatal("unpaired server answered")
 	}
-	_, device, err := id.Accept(Join{Name: "pc", Code: id.Begin(nil).Code})
+	_, device, err := id.Accept(Join{Name: "pc", Machine: otherKey(t), Code: id.Begin(nil).Code})
 	if err != nil {
 		t.Fatal(err)
 	}

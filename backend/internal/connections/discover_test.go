@@ -59,8 +59,13 @@ func TestRediscoverPairedMachine(t *testing.T) {
 		second := serve(next)
 		old, addr := first.Listener.Addr().String(), second.Listener.Addr().String()
 		d := config.Dirs{Home: t.TempDir(), Config: t.TempDir()}
+		pc, err := peer.Load(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		join := func() peer.Join { return peer.Join{Name: "pc", Machine: pc.Key()} }
 		load := func() *Manager {
-			m, err := Load(d, func() string { return "pc" }, func(api.Event) {})
+			m, err := Load(d, join, func(api.Event) {})
 			if err != nil {
 				t.Fatal(err)
 			}

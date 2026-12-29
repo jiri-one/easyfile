@@ -30,7 +30,8 @@ type network struct {
 }
 
 func (s *Server) registerNetwork() error {
-	m, err := connections.Load(s.Dirs, func() string { return s.Settings().Name }, s.Publish)
+	join := func() peer.Join { return peer.Join{Name: s.Settings().Name, Machine: s.Identity.Key()} }
+	m, err := connections.Load(s.Dirs, join, s.Publish)
 	if err != nil {
 		return err
 	}

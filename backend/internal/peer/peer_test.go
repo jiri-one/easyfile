@@ -44,8 +44,10 @@ func TestJoinCode(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 	address := srv.Listener.Addr().String()
+	machine := load(t, t.TempDir()).Key()
 	pair := func(code string) (api.Peer, error) {
-		return Pair(t.Context(), api.Peer{Address: address}, "phone", code)
+		join := Join{Machine: machine, Name: "phone", Code: code}
+		return Pair(t.Context(), api.Peer{Address: address}, join)
 	}
 	code := id.Begin(nil).Code
 	if len(code) != 19 {
@@ -91,7 +93,7 @@ func TestJoinCode(t *testing.T) {
 func TestTokenValidation(t *testing.T) {
 	dir := t.TempDir()
 	id := load(t, dir)
-	token, d, err := id.Accept(Join{Name: "phone", Code: id.Begin(nil).Code})
+	token, d, err := id.Accept(Join{Name: "phone", Machine: otherKey(t), Code: id.Begin(nil).Code})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +160,7 @@ func TestTokenValidation(t *testing.T) {
 func TestTicketSizeIndependentOfSelection(t *testing.T) {
 	dir := t.TempDir()
 	id := load(t, dir)
-	_, d, err := id.Accept(Join{Name: "phone", Code: id.Begin(nil).Code})
+	_, d, err := id.Accept(Join{Name: "phone", Machine: otherKey(t), Code: id.Begin(nil).Code})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,5 +178,23 @@ func TestTicketSizeIndependentOfSelection(t *testing.T) {
 	a, err := load(t, dir).Authorize(ticket.Token)
 	if err != nil || len(a.Paths) != len(paths) {
 		t.Fatal("lost selection after restart", err)
+	}
+}
+
+func otherKey(t *testing.T) string {
+	t.Helper()
+	return load(t, t.TempDir()).Key()
+}
+
+func TestDeviceClockMovesBack(t *testing.T) {
+	id := load(t, t.TempDir())
+	d := api.Device{ID: otherKey(t), Paired: time.Now().Add(time.Hour).UnixNano()}
+	id.state.Devices = []api.Device{d}
+	token, err := id.sign(d.ID, claims{Paired: d.Paired})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := id.Authorize(token); err != nil {
+		t.Fatal(err)
 	}
 }

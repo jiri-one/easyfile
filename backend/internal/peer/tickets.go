@@ -53,6 +53,8 @@ func (id *Identity) stop(k sessionID) {
 
 type claims struct {
 	jwt.RegisteredClaims
+	// Two pairings can share the same whole-second JWT timestamp.
+	Paired int64 `json:"paired,omitempty"`
 }
 
 func set(names []string) map[string]bool {
@@ -94,7 +96,11 @@ func (id *Identity) Forget(device string) error {
 }
 
 func (id *Identity) sign(device string, a claims) (string, error) {
-	a.Issuer, a.Subject, a.IssuedAt = id.Key(), device, jwt.NewNumericDate(time.Now())
+	issued := time.Now()
+	if a.ID == "" {
+		issued = time.Unix(0, a.Paired)
+	}
+	a.Issuer, a.Subject, a.IssuedAt = key(id.digest), device, jwt.NewNumericDate(issued)
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, a).SignedString(id.state.Secret)
 }
 
@@ -160,7 +166,7 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 	id.mu.Unlock()
 	var a claims
 	_, err := jwt.ParseWithClaims(token, &a, func(*jwt.Token) (any, error) { return secret, nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(id.Key()), jwt.WithIssuedAt())
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(id.Key()))
 	denied := &files.Error{Code: files.Unauthorized}
 	if err != nil || a.IssuedAt == nil || a.Subject == "" {
 		return nil, denied
@@ -179,6 +185,9 @@ func (id *Identity) Authorize(token string) (*Access, error) {
 	}
 	for i, d := range id.state.Devices {
 		if d.ID == a.Subject {
+			if a.ID == "" && (a.Paired != d.Paired || a.IssuedAt.Unix() != time.Unix(0, d.Paired).Unix()) {
+				return nil, denied
+			}
 			if time.Since(time.Unix(0, d.Seen)) >= time.Minute {
 				id.state.Devices[i].Seen = time.Now().UnixNano()
 				_ = id.save(id.state)
