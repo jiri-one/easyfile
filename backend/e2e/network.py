@@ -261,11 +261,11 @@ def test_crash_during_small_files(c):
     assert not leftovers(disk.data) and not source.exists()
 
 
-def test_interrupted_moves(c):
+def interrupted_moves(c, *flags):
     pc, nas, server = c.pc, c.nas, c.server
     rng = random.Random(23)
     intervals = [rng.randrange(2 << 20, 5 << 20) for _ in range(20)]
-    disk = Disk(c, intervals[0])
+    disk = Disk(c, intervals[0], *flags)
     source, target = nas.home / 'inbox', disk.data / 'inbox'
     source.mkdir()
     for index in range(36):
@@ -287,6 +287,14 @@ def test_interrupted_moves(c):
     same(before, wire(target))
     assert not source.exists() and not leftovers(disk.data)
     wait_for(lambda: not tickets(nas), 'move ticket removal')
+
+
+def test_interrupted_moves(c):
+    interrupted_moves(c)
+
+
+def test_interrupted_moves_with_foreign_owner(c):
+    interrupted_moves(c, '-foreign')
 
 
 def download(c, freeze):
