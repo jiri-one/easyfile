@@ -160,7 +160,9 @@ func decodeReply(resp *http.Response, out any, limit int64) error {
 		return large
 	}
 	// Up to 3 MiB, even an array of empty objects cannot reach the entry limit.
-	if _, ok := out.(*api.Listing); ok && resp.ContentLength > 0 && resp.ContentLength <= 3<<20 {
+	if list, ok := out.(*api.Listing); ok && resp.ContentLength > 0 && resp.ContentLength <= 3<<20 {
+		const typicalEntryBytes = 80
+		list.Entries = make([]files.Entry, 0, min(1<<14, resp.ContentLength/typicalEntryBytes))
 		return jsonv2.UnmarshalRead(io.LimitReader(resp.Body, resp.ContentLength), out)
 	}
 	body := &io.LimitedReader{R: resp.Body, N: limit + 1}
