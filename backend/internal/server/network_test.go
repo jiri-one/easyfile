@@ -572,7 +572,7 @@ func TestJSONBodyLimits(t *testing.T) {
 	if err := client.JSON(t.Context(), "POST", "tickets", nil, req, &ticket); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"paths": []string{s.Dirs.Home}, "extra": strings.Repeat("x", 1<<20)}
+	body := map[string]any{"paths": []string{s.Dirs.Home}, "extra": strings.Repeat("x", 256<<10)}
 	var reply []api.StatResult
 	if err := client.JSON(t.Context(), "POST", "stats", nil, body, &reply); err != nil {
 		t.Fatal(err)
@@ -621,21 +621,59 @@ func TestPendingConnectionsPerAddress(t *testing.T) {
 		t.Cleanup(func() { state(c, http.StateClosed) })
 		return c
 	}
+	authorize := func(conn *testConn, token string) {
+		ctx := s.net.server.ConnContext(t.Context(), conn)
+		r := httptest.NewRequestWithContext(ctx, "POST", "https://example.test/v1/stats", strings.NewReader(`{"paths":[]}`))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		s.authenticated(w, r)
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+	}
+	device := s.Identity.Devices()[0].ID
+	ticket, err := s.Identity.Issue(device, api.TicketRequest{Paths: []string{s.Dirs.Home}, Rights: api.Read})
+	if err != nil {
+		t.Fatal(err)
+	}
 	first := open("192.0.2.1")
-	for range 63 {
+	authorize(first, ticket.Token)
+	oldest := open("192.0.2.1")
+	for range 62 {
 		if open("192.0.2.1").closed {
 			t.Fatal("closed under limit")
 		}
 	}
-	if !open("192.0.2.1").closed || open("192.0.2.2").closed {
-		t.Fatal("address limit missing or shared")
+	if open("192.0.2.2").closed || oldest.closed {
+		t.Fatal("address limit shared")
 	}
-	ctx := s.net.server.ConnContext(t.Context(), first)
-	r := httptest.NewRequestWithContext(ctx, "GET", "https://example.test/v1/info", nil)
-	r.Header.Set("Authorization", "Bearer "+target.Token)
-	s.authenticated(httptest.NewRecorder(), r)
-	if open("192.0.2.1").closed {
-		t.Fatal("authorized connection still counted")
+	next := open("192.0.2.1")
+	if next.closed || !oldest.closed || first.closed {
+		t.Fatal("ticket must count against the address and retain its place")
+	}
+	authorize(next, target.Token)
+	last := open("192.0.2.1")
+	if last.closed || first.closed || next.closed {
+		t.Fatal("device connection still counted")
+	}
+	call(t, s, "DELETE", "devices/"+device, "", 204)
+	if !first.closed || !next.closed || last.closed {
+		t.Fatal("idle connections of the wrong device closed")
+	}
+}
+
+func TestOldestUnconfirmedConnectionMakesRoom(t *testing.T) {
+	var n network
+	var conns []*testConn
+	for i := range 257 {
+		c := &testConn{addr: net.IPv4(192, 0, 2, byte(1+i/64))}
+		n.track(c, http.StateNew)
+		conns = append(conns, c)
+	}
+	for i, c := range conns {
+		if c.closed != (i == 0) {
+			t.Fatalf("connection %d closed=%v", i, c.closed)
+		}
 	}
 }
 

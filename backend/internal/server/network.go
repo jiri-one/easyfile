@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,14 +16,19 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/connections"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
-	"golang.org/x/net/netutil"
 )
 
 type connectionKey struct{}
 
+type incoming struct {
+	conn         net.Conn
+	host, device string
+}
+
 type network struct {
 	mu          sync.Mutex
-	open        sync.Map
+	openMu      sync.Mutex
+	open        []incoming
 	connections *connections.Manager
 	address     string
 	listener    net.Listener
@@ -92,7 +98,7 @@ func (s *Server) setListen(enabled bool) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
-	n.listener = tls.NewListener(netutil.LimitListener(ln, 256), &tls.Config{
+	n.listener = tls.NewListener(ln, &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 			return s.Identity.ServerTLS(), nil
@@ -116,22 +122,71 @@ func (s *Server) setListen(enabled bool) error {
 func (n *network) track(conn net.Conn, state http.ConnState) {
 	switch state {
 	case http.StateNew:
-		// Reserve room for other addresses until the first authenticated request.
-		host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-		count := 0
-		n.open.Range(func(_, pending any) bool {
-			if pending == host {
-				count++
+		if drop := n.admit(conn); drop != nil {
+			drop.Close()
+		}
+	case http.StateClosed, http.StateHijacked:
+		n.openMu.Lock()
+		n.open = slices.DeleteFunc(n.open, func(c incoming) bool { return c.conn == conn })
+		n.openMu.Unlock()
+	}
+}
+
+func (n *network) admit(conn net.Conn) net.Conn {
+	host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+	n.openMu.Lock()
+	defer n.openMu.Unlock()
+	count, oldest, local := 0, -1, -1
+	for i, c := range n.open {
+		if c.device == "" && oldest == -1 {
+			oldest = i
+		}
+		if c.host == host {
+			count++
+			if c.device == "" && local == -1 {
+				local = i
 			}
-			return count < 64
-		})
+		}
+	}
+	var drop net.Conn
+	if count >= 64 || len(n.open) >= 256 {
+		// A client behind the same NAT still needs a chance to authenticate.
 		if count >= 64 {
-			conn.Close()
+			oldest = local
+		}
+		if oldest < 0 {
+			return conn
+		}
+		drop = n.open[oldest].conn
+		n.open = slices.Delete(n.open, oldest, oldest+1)
+	}
+	n.open = append(n.open, incoming{conn: conn, host: host})
+	return drop
+}
+
+func (n *network) authorized(conn net.Conn, a *peer.Access) {
+	n.openMu.Lock()
+	defer n.openMu.Unlock()
+	for i := range n.open {
+		c := &n.open[i]
+		if c.conn == conn {
+			c.device = a.Subject
+			if a.ID == "" {
+				c.host = ""
+			}
 			return
 		}
-		n.open.Store(conn, host)
-	case http.StateClosed, http.StateHijacked:
-		n.open.Delete(conn)
+	}
+}
+
+func (n *network) closeDevice(id string) {
+	n.openMu.Lock()
+	conns := slices.Clone(n.open)
+	n.openMu.Unlock()
+	for _, c := range conns {
+		if id == "" || c.device == id {
+			c.conn.Close()
+		}
 	}
 }
 
@@ -186,14 +241,14 @@ func (s *Server) authenticated(w http.ResponseWriter, r *http.Request) {
 		}
 		restricted = &ticketFS{access: a, disk: s.Local}
 		if r.Method != "PUT" || r.URL.Path != "/v1/content" {
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 		}
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	conn, _ := ctx.Value(connectionKey{}).(net.Conn)
 	if conn != nil {
-		s.net.open.Store(conn, "")
+		s.net.authorized(conn, a)
 	}
 	stop := context.AfterFunc(a.Context, func() {
 		cancel()
@@ -228,16 +283,14 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		s.net.mu.Lock()
 		defer s.net.mu.Unlock()
 		err := s.Identity.Reset()
-		s.net.open.Range(func(conn, _ any) bool {
-			conn.(net.Conn).Close()
-			return true
-		})
+		s.net.closeDevice("")
 		s.Jobs.End("")
 		respond(w, nil, err)
 	default:
 		id := r.PathValue("id")
 		err := s.Identity.Forget(id)
 		if files.CodeOf(err) != files.NotFound {
+			s.net.closeDevice(id)
 			s.Jobs.End(id)
 		}
 		respond(w, nil, err)
