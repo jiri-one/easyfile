@@ -12,6 +12,7 @@ class Backend extends ChangeNotifier {
 
   final BackendClient client;
   final _jobs = <String, Job>{};
+  final _reported = <String, int>{};
   final _connections = <String, Connection>{};
   final _changes = StreamController<Location>.broadcast();
   final _finished = StreamController<Job>.broadcast();
@@ -53,6 +54,8 @@ class Backend extends ChangeNotifier {
       }
       _socket = socket;
       _delay = 1;
+      // Reconnecting replays completed jobs, including deletions of names since reused.
+      _reported.removeWhere((id, _) => !_jobs.containsKey(id));
       _jobs.clear();
       _connections.clear();
       _watch();
@@ -79,13 +82,14 @@ class Backend extends ChangeNotifier {
   void _receive(BackendEvent? event) {
     switch (event) {
       case JobEvent(:final job):
-        final previous = _jobs[job.id];
         _jobs[job.id] = job;
-        if (job.state.isFinished && previous?.state.isFinished != true) {
+        if (job.state.isFinished && _reported[job.id] != job.finished) {
+          _reported[job.id] = job.finished;
           _finished.add(job);
         }
       case JobRemoved(:final id):
         _jobs.remove(id);
+        _reported.remove(id);
       case ConnectionEvent(:final connection):
         _connections[connection.id] = connection;
       case ConnectionRemoved(:final id):

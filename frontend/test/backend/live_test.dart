@@ -120,6 +120,28 @@ void main() {
       expect(result.state, JobState.done);
       expect(result.errorCount, 0);
       expect(await client.read(destination.child('renamed')), [1, 2, 3, 4]);
+      final sample = destination.child('sample.txt');
+      await File(sample.path).writeAsString('Alpha\nBeta');
+      final found = await client.search(
+        SearchQuery(
+          destination,
+          name: const TextMatch('*.txt'),
+          text: const TextMatch('Beta'),
+        ),
+      );
+      final match = await found.single;
+      expect((match.path, match.line, match.offset), (sample.path, 2, 6));
+      final replayed = <Job>[];
+      final finished = backend.finishedJobs.listen(replayed.add);
+      await stop();
+      await _until(() => !backend.online);
+      await start();
+      await _until(
+        () => backend.online && backend.jobs.any((value) => value.id == job.id),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await finished.cancel();
+      expect(replayed, isEmpty);
       await client.forget(job.id);
       await _until(() => backend.jobs.every((value) => value.id != job.id));
     },
