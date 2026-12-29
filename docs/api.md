@@ -9,7 +9,7 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 ## Basics
 
-Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers.
+Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. A backend accepts up to 16 MiB per JSON request and reads up to 64 MiB per JSON reply from another machine. File contents and search streams have separate rules.
 
 A **location** is a place and an absolute path in it:
 
@@ -17,11 +17,11 @@ A **location** is a place and an absolute path in it:
 {"fs": "nas", "path": "/srv/nfs1/film.mkv"}
 ```
 
-`fs` is `local` for the machine itself, otherwise the id of a [connection](#connections). A paired machine may use only `local`: it never reaches further through the connections stored here. `fs` defaults to `local`.
+`fs` defaults to `local` for the machine itself. The app can also use the id of a [connection](#connections). A paired machine cannot use the connections stored here. It can name `local` and, within a [direct job](#where-a-job-runs), `peer`. Both ids are reserved.
 
-File names on Linux are bytes. A byte that is not part of valid UTF-8 travels as the code point U+10FF00 plus the byte, and is turned back before the name reaches the disk.
+File names on Linux are bytes. A byte outside valid UTF-8 travels as the code point U+10FF00 plus the byte. Prefix a literal code point in U+10FF00–U+10FFFF with U+10FF00. The backend reverses this encoding before using the name on disk. A directory entry must have a single nonempty name, excluding `.`, `..`, slashes and NUL. The backend rejects invalid names and noncanonical escapes. A recursive scan of a remote folder stops with an error on a path longer than 4,096 decoded bytes.
 
-An error has an HTTP status of 400 or more and this body:
+An error has an HTTP status of 400 or more. Its optional `path` identifies the requested file or extraction target, including when the backend writes through a temporary directory handle.
 
 ```json
 {"error": {"code": "exists", "message": "file already exists", "path": "/srv/nfs1/film.mkv"}}
@@ -80,7 +80,7 @@ An **entry**:
 {"name": "film.mkv", "kind": "file", "size": 7945689088, "modified": 1735459200000000000, "mode": 420}
 ```
 
-`kind` is `file`, `dir`, `link` or `other`. `mode` holds the permission bits; set-user-ID and the like do not travel between machines. A link also has `target`, the text of the link, and `targetKind`, which is missing when the link is broken.
+`kind` is `file`, `dir`, `link` or `other`. `mode` holds the permission bits. Set-user-ID and set-group-ID do not travel between machines. A link also has `target`, the text of the link, and `targetKind`, which is missing when the link is broken.
 
 | request | |
 |---|---|
@@ -102,6 +102,8 @@ An **entry**:
 | `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |
 | `POST /v1/localpath` | `{"fs", "path"}` → `{"path"}`. A path that programs on this machine can open. Socket only. |
 
+For a remote folder opened through `localpath`, the Linux mount resolves decoded link targets within that connection. Opening an existing file for editing fails if its contents differ in length from its listed size. The mount reads at most one extra byte to check this.
+
 `PUT /v1/content` writes into an unfinished file beside the target and renames it when the body is complete, so nobody ever sees half a file under the final name. When available, the response header `EasyFile-ETag` gives the new file’s `etag` from stat.
 
 - `modified`, `mode`: attributes of the new file, both optional.
@@ -112,7 +114,7 @@ An **entry**:
 
 ## Jobs
 
-Everything that can take long is a job. A job belongs to the backend that runs it, goes on when nobody watches, survives a restart of the backend, and waits when the other machine is away.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without progress. An orderly shutdown clears that count. Local trash, delete and undo jobs fail on interruption.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -137,7 +139,9 @@ Everything that can take long is a job. A job belongs to the backend that runs i
 
 Copy, move and pack number repeated source names in selection order, for example `cover.jpg`, `cover (2).jpg`. The order survives a restart. A whole folder moved by rename counts as one item. If the file system refuses the rename, the totals grow to include the contents.
 
-A **job**:
+A local copy preserves set-user-ID and set-group-ID only when the user running the backend owns the source. Extraction keeps only the low nine permission bits (`0777`) and rejects link targets longer than 4,096 bytes in tar and zip archives.
+
+A **job** has this form.
 
 ```json
 {
@@ -181,23 +185,35 @@ A **job**:
 | `POST /v1/jobs/{id}/retry` | Tries only failed files or archive members again. A failed directory removal retries the empty directory alone. An unreadable directory is scanned again. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
+A job waiting for its machine before dispatch can be cancelled immediately. If the machine may have started it but the reply was lost, cancellation first revokes the transfer ticket. When there is no ticket to revoke, cancellation reports `offline` until the machine confirms the job.
+
 ### Where a job runs
 
-The backend of the app decides:
+The backend of the app chooses where to run a job.
 
-1. Sources and target on one other backend: that backend does it alone, on its own disks.
-2. Sources on one other backend, target on another: the target's backend pulls the files straight from the source's backend. When it cannot reach it, the source's backend pushes them.
+1. When the sources and target are on one other backend, it does the work on its own disks.
+2. When they are on two other backends, the target pulls directly from the source. If that fails because the machines cannot connect in this direction, copy, move and pack try a push from the source. Unpack requires a pull. If the machines cannot reach each other the job fails with `offline`.
 3. Anything else runs here.
 
 A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend checks that both paths really are the same folder before it trusts this.
 
-In case 2 the running backend gets the address of the other machine and a **ticket** for it instead of an `fs`:
+For a direct transfer the app’s backend sends one `peer` with the job. All locations with `"fs": "peer"` refer to that machine. In a pull, the job sent to the target looks like this.
 
 ```json
-{"peer": {"address": "192.168.1.20:13279", "key": "3fq…", "token": "…"}, "path": "/srv/nfs1/film.mkv"}
+{
+  "kind": "copy",
+  "peer": {"address": "192.168.1.20:13279", "key": "3fq…", "token": "…"},
+  "sources": [{"fs": "peer", "path": "/srv/data/a"}, {"fs": "peer", "path": "/srv/data/b"}],
+  "dest": {"fs": "local", "path": "/srv/incoming"}
+}
 ```
 
-`POST /v1/tickets` `{"paths": […], "rights": "read"}` → `{"id", "token"}` creates it, `DELETE /v1/tickets/{id}` ends it. `rights` is `read`, `move` (read, then delete) or `write`. A ticket is a token as in [Pairing](#pairing) that works only below its paths, only for its rights and for at most seven days.
+Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations.
+
+`POST /v1/tickets` accepts `{"paths": ["/srv/data/a", "/srv/data/b"], "rights": "read"}` and returns `{"id", "token"}`. The issuing backend stores the paths, rights and optional names. The JWT identifies the ticket by `jti`, so its length is independent of the number of files. A ticket expires after seven days. `DELETE /v1/tickets/{id}` ends the ticket and interrupts open requests using it.
+
+- `read` allows reading the selected paths and their contents. `move` also allows deleting them.
+- `write` allows writing under the selected paths. A push restricts this further, for example `{"paths": ["/srv/incoming"], "rights": "write", "names": ["a", "b"]}`. Only those immediate children, their numbered “keep both” variants and their descendants are writable. The runner may check the parent’s metadata and free space and sync it. It cannot list or modify the parent. For pack, `names` holds the archive name.
 
 ### Undo
 
@@ -245,15 +261,15 @@ Socket only. A **connection**:
 
 A request to an offline connection connects first. Passwords are stored only on request, in a file that only the user can read. The API never returns them.
 
-An unknown SSH key or an untrusted FTP certificate causes `unknown_host`. Send the public key fingerprint as `hostKey` to confirm it. A different key later means `host_key_changed`. SSH keys are kept in `~/.ssh/known_hosts`.
+An unknown SSH key or an untrusted FTP certificate causes `unknown_host`. Send the public key fingerprint as `hostKey` to confirm it. SSH keys are kept in `~/.ssh/known_hosts`. A changed SSH key causes `host_key_changed`.
 
-FTP uses explicit TLS when the server offers it. An address beginning with `ftps://` requires TLS. Once the connection remembers a key, it also refuses a server that stops offering TLS.
+FTP uses explicit TLS when the server offers it. An address beginning with `ftps://` requires TLS. Once the connection remembers a key, it also refuses a server that stops offering TLS. A replacement key is accepted when the new certificate validates for this host against the system trust store. Otherwise the connection reports `host_key_changed`. Changing the FTP address clears the remembered key.
 
 ## Pairing
 
 The parts are common ones: TLS, a code that works like the join token of Docker Swarm, and a JWT for the machine that was let in.
 
-Each backend creates a key on its first start. Its certificate is self-signed, so a client does not trust a name but remembers the key, as SSH does.
+Each backend creates a key on its first start and presents a self-signed certificate. The `key` in `/v1/info` is the SHA-256 fingerprint of its Ed25519 public key, in lowercase Base32 without padding. A listener accepts up to 256 simultaneous connections. A pairing request has a 4 KiB body limit and a ten-second read deadline.
 
 On the machine that lets in, over the socket:
 
@@ -261,17 +277,25 @@ On the machine that lets in, over the socket:
 |---|---|
 | `POST /v1/pairing` | `{"code": "KD7F-M2QX-9RTA-5HJK", "expires", "addresses"}`. Valid for ten minutes and one machine; five wrong attempts end it. |
 | `DELETE /v1/pairing` | |
-| `GET /v1/devices`, `DELETE /v1/devices/{id}` | Machines that are let in: `{"id", "name", "paired", "seen"}`. |
+| `GET /v1/devices` | Paired devices, each with `{"id", "name", "paired", "seen"}`. |
+| `DELETE /v1/devices/{id}` | Revokes the device and its tickets, interrupts open requests and cancels and forgets its jobs. |
+| `DELETE /v1/devices` | Does the same for all devices, ends pairing, rotates the machine key and signing secret, and closes incoming connections. The listener serves the new certificate immediately. |
 
-The code is ten bytes in Base32: the first seven of the SHA-256 of the server's public key, then three random ones. The client compares the first part with the key that it sees in the TLS connection, and only when they agree does it send the code. So the code never reaches a machine that stands in between:
+The code encodes ten bytes in Base32. The first seven are from the server’s public key fingerprint and the last three are random. Before sending the code, the client checks the first part against the key it sees over TLS.
 
-`POST /v1/pair` `{"name", "code"}` → `{"name", "token"}`
+`POST /v1/pair` `{"machine", "name", "code"}` → `{"name", "token"}`
 
-The client stores the key and the token. From then on it refuses any other key at that address and sends `Authorization: Bearer <token>` with every request. The token is a JWT signed by the server for itself (HS256), `sub` is the id of the device. It works until the device is removed, and so do the tickets that the device asked for.
+`machine` is the client’s own `key` and becomes its device id. Pairing again replaces the existing entry and ends access with the previous device token. The device keeps its jobs. When the saved connection name still equals the address, the client adopts the returned name and adds `-2`, `-3` and so on for duplicates. Its connection id stays the same.
+
+The client stores the server key and token and sends `Authorization: Bearer <token>` with each request. A changed server key causes `host_key_changed`. Connecting with a new pairing code verifies and replaces the stored key.
+
+The server signs its tokens with HS256. The JWT issuer is the server key and `sub` is the device id. A device token carries the pairing time in seconds (`iat`) and nanoseconds (`paired`). Both must match the stored time. Moving the clock back does not invalidate a pairing.
+
+On a headless server, `easyfile-backend forget ID` revokes a single device. Use `easyfile-backend forget --all` to revoke all devices and change the key. Clients then need fresh codes.
 
 Case, spaces and dashes in a code do not matter. Its letters leave out I, O, 0 and 1.
 
-Pairing works one way: the PC may then use the NAS, the NAS may not use the PC.
+Pairing works in one direction. Pairing a PC with a NAS lets the PC use the NAS. To grant access in the opposite direction, pair again on the PC.
 
 ## Trash
 
