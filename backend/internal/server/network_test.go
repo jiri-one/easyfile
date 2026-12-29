@@ -169,3 +169,39 @@ func TestTicketForOneFile(t *testing.T) {
 		t.Fatal("queried parent")
 	}
 }
+
+func TestVerifiedSmallDownload(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	address := startPeer(t, s)
+	ctx := t.Context()
+	target, err := peer.Pair(ctx, api.Peer{Address: address}, "phone", s.Identity.Begin(nil).Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := remote.New(target)
+	defer c.Close()
+	file := s.Dirs.Home + "/file"
+	if err = os.WriteFile(file, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := c.Stat(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := c.OpenSnapshot(ctx, file, d.Entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, []byte("after"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || string(b) != "before" {
+		t.Fatal(err)
+	}
+	if _, err = c.OpenSnapshot(ctx, file, d.Entry); files.CodeOf(err) != files.Invalid {
+		t.Fatal("changed source accepted", err)
+	}
+}

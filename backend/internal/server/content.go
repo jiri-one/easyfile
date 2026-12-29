@@ -1,8 +1,8 @@
 package server
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 func putOptions(r *http.Request) (files.PutOptions, error) {
@@ -70,6 +71,25 @@ func getContent(w http.ResponseWriter, r *http.Request, f files.FS, p string) {
 		}
 		size, modified = info.Size(), info.ModTime().UnixNano()
 		content = file
+		if size <= remote.SnapshotLimit && r.Header.Get("If-Match") == remote.ETag(size, modified) {
+			// A small copy can check both ends of the read in one HTTP request.
+			data := make([]byte, size)
+			_, err := io.ReadFull(file, data)
+			d, statErr := f.Stat(ctx, p)
+			if statErr != nil {
+				writeError(w, statErr)
+				return
+			}
+			if d.Entry.Kind != files.File || d.Entry.Size != size || d.Entry.Modified != modified {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			content = bytes.NewReader(data)
+		}
 	default:
 		d, err := f.Stat(ctx, p)
 		if err != nil {
@@ -82,7 +102,7 @@ func getContent(w http.ResponseWriter, r *http.Request, f files.FS, p string) {
 		content = remote
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("ETag", fmt.Sprintf("\"%x-%x\"", size, modified))
+	w.Header().Set("ETag", remote.ETag(size, modified))
 	http.ServeContent(w, r, "", time.Unix(0, modified), content)
 }
 

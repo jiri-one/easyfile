@@ -11,6 +11,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 func (p *plan) copyLink(task *item) error {
@@ -105,18 +106,23 @@ func (p *plan) copyFile(task *item) error {
 }
 
 func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) error) error {
-	if err := p.unchanged(task); err != nil {
-		return err
+	var in io.ReadCloser
+	var err error
+	reader := &checkedReader{remaining: options.Size - options.Offset, advance: advance}
+	if src, ok := task.place.(*remote.Client); ok && options.Offset == 0 && options.Size <= remote.SnapshotLimit {
+		in, err = src.OpenSnapshot(p.ctx, task.source.Path, task.entry)
+	} else {
+		if err := p.unchanged(task); err != nil {
+			return err
+		}
+		in, err = task.place.Open(p.ctx, task.source.Path, options.Offset)
+		reader.verify = func() error { return p.unchanged(task) }
 	}
-	in, err := task.place.Open(p.ctx, task.source.Path, options.Offset)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	reader := &checkedReader{
-		source: in, remaining: options.Size - options.Offset, advance: advance,
-		verify: func() error { return p.unchanged(task) },
-	}
+	reader.source = in
 	return p.dest.Put(p.ctx, task.target, reader, options)
 }
 
@@ -136,11 +142,11 @@ func (r *checkedReader) Read(buf []byte) (int, error) {
 	if r.remaining < 0 {
 		return 0, io.ErrUnexpectedEOF
 	}
-	if r.remaining == 0 {
+	if r.remaining == 0 && r.verify != nil {
 		if e := r.verify(); e != nil {
 			return 0, e
 		}
-	} else if err == io.EOF {
+	} else if r.remaining > 0 && err == io.EOF {
 		err = io.ErrUnexpectedEOF
 	}
 	if e := r.advance(int64(n)); e != nil {

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -59,11 +60,28 @@ func (r *stream) Read(p []byte) (int, error) {
 	return n, err
 }
 
+const SnapshotLimit = 64 << 10
+
+func ETag(size, modified int64) string { return fmt.Sprintf("\"%x-%x\"", size, modified) }
+
+func (c *Client) OpenSnapshot(ctx context.Context, p string, e files.Entry) (io.ReadCloser, error) {
+	match := ETag(e.Size, e.Modified)
+	resp, err := c.request(ctx, "GET", "content", query(p), nil, 0, match)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Header.Get("ETag") != match || resp.ContentLength != e.Size {
+		resp.Body.Close()
+		return nil, &files.Error{Code: files.Invalid, Path: p, Err: errors.New("file changed after scan")}
+	}
+	return &stream{resp.Body, ctx}, nil
+}
+
 func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
 	if offset < 0 {
 		return nil, &files.Error{Code: files.Invalid, Path: path}
 	}
-	resp, err := c.request(ctx, "GET", "content", query(path), nil, offset)
+	resp, err := c.request(ctx, "GET", "content", query(path), nil, offset, "")
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +115,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, o files.PutO
 	if o.Modified != nil {
 		q.Set("modified", number(*o.Modified))
 	}
-	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(r), 0)
+	resp, err := c.request(ctx, "PUT", "content", q, io.NopCloser(r), 0, "")
 	if err != nil {
 		return err
 	}

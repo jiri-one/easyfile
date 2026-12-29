@@ -53,7 +53,7 @@ func offline(ctx context.Context, err error) error {
 }
 
 func (c *Client) request(ctx context.Context, method, endpoint string, q url.Values,
-	body io.Reader, offset int64) (*http.Response, error) {
+	body io.Reader, offset int64, match string) (*http.Response, error) {
 	u := url.URL{Scheme: "https", Host: c.address(), Path: "/v1/" + endpoint, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
@@ -70,6 +70,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		if err != nil || size >= 256<<10 {
 			req.Header.Set("Expect", "100-continue")
 		}
+	}
+	if match != "" {
+		req.Header.Set("If-Match", match)
 	}
 	if offset > 0 {
 		req.Header.Set("Range", "bytes="+number(offset)+"-")
@@ -93,6 +96,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		return resp, nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed && match != "" {
+		return nil, &files.Error{Code: files.Invalid, Path: q.Get("path"), Err: errors.New("file changed after scan")}
+	}
 	if resp.StatusCode == 416 && offset > 0 && resp.Header.Get("Content-Range") == "bytes */"+number(offset) {
 		resp.Body = http.NoBody
 		return resp, nil
@@ -115,7 +121,7 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 		}
 		body = bytes.NewReader(data)
 	}
-	resp, err := c.request(ctx, method, endpoint, q, body, 0)
+	resp, err := c.request(ctx, method, endpoint, q, body, 0, "")
 	if err != nil {
 		return err
 	}
@@ -153,7 +159,7 @@ func (c *Client) Search(ctx context.Context, q api.Search) (io.ReadCloser, error
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.request(ctx, "POST", "search", nil, bytes.NewReader(data), 0)
+	resp, err := c.request(ctx, "POST", "search", nil, bytes.NewReader(data), 0, "")
 	if err != nil {
 		return nil, err
 	}
