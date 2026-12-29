@@ -299,3 +299,47 @@ func TestUndoPreservesReplacedOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartWaitsForResume(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	check(t, os.WriteFile(dir+"/in", nil, 0600))
+	rec := record{
+		Job: api.Job{ID: "paused", Kind: api.Copy, State: api.Paused},
+		Spec: api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/in"}},
+			Dest: &api.Location{Path: out}},
+	}
+	check(t, config.Save(filepath.Join(dir, "jobs", "paused.json"), rec))
+	m := manager(t, dir)
+	m.Restart()
+	got, err := m.Get("", "paused")
+	check(t, err)
+	if got.State != api.Paused {
+		t.Fatal(got.State)
+	}
+	check(t, m.Action("", "paused", "resume", api.Answer{}))
+	wait(t, m, "paused", api.Done)
+	_, err = os.Stat(out + "/in")
+	check(t, err)
+}
+
+func TestRetryAfterStateDirectoryRecovers(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	m := manager(t, dir)
+	job, err := m.Start("", api.JobSpec{
+		Kind: api.Copy, Sources: []api.Location{{Path: dir + "/in"}}, Dest: &api.Location{Path: out},
+	})
+	check(t, err)
+	wait(t, m, job.ID, api.Done)
+	check(t, os.WriteFile(dir+"/in", nil, 0600))
+	check(t, os.Rename(m.dir, m.dir+".saved"))
+	check(t, os.WriteFile(m.dir, nil, 0600))
+	if m.Action("", job.ID, "retry", api.Answer{}) == nil {
+		t.Fatal("state was not saved")
+	}
+	check(t, os.Remove(m.dir))
+	check(t, os.Rename(m.dir+".saved", m.dir))
+	check(t, m.Action("", job.ID, "retry", api.Answer{}))
+	wait(t, m, job.ID, api.Done)
+	_, err = os.Stat(out + "/in")
+	check(t, err)
+}

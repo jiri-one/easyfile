@@ -38,19 +38,20 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 	if err := t.waitForUser(); err != nil {
 		return api.Answer{}, err
 	}
-	t.Job.Files = api.Progress{Total: count}
-	t.Job.Bytes = api.Progress{Total: bytes}
-	if t.Answer.Conflicts == "" {
-		t.Answer.Conflicts = t.Spec.Conflicts
+	next := t.record
+	next.Job.Files = api.Progress{Total: count}
+	next.Job.Bytes = api.Progress{Total: bytes}
+	if next.Answer.Conflicts == "" {
+		next.Answer.Conflicts = next.Spec.Conflicts
 	}
-	if len(conflicts) > 0 && !operations.ResolutionValid(t.Answer.Conflicts) {
-		t.Job.Conflicts = conflicts
-		t.Job.State = api.Asking
+	if len(conflicts) > 0 && !operations.ResolutionValid(next.Answer.Conflicts) {
+		next.Job.Conflicts = conflicts
+		next.Job.State = api.Asking
 	} else {
-		t.rememberChoices(conflicts)
-		t.Job.State = api.Running
+		next.rememberChoices(conflicts)
+		next.Job.State = api.Running
 	}
-	if err := t.save(); err != nil {
+	if err := t.persist(next); err != nil {
 		return api.Answer{}, err
 	}
 	t.lastEvent = time.Now()
@@ -62,7 +63,7 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 }
 
 // A skipped destination must never count as a completed move after a restart.
-func (t *task) rememberChoices(conflicts []api.Conflict) {
+func (t *record) rememberChoices(conflicts []api.Conflict) {
 	if len(conflicts) == 0 || t.Spec.Kind != api.Copy && t.Spec.Kind != api.Move {
 		return
 	}

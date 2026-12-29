@@ -129,20 +129,20 @@ func (t *task) launch(resume bool) {
 		go t.follow(t.ctx, *t.Remote, t.Job.ID)
 		return
 	}
-	go t.run(resume)
+	go t.run(resume, t.record)
 }
 
-func (t *task) run(resume bool) {
+func (t *task) run(resume bool, input record) {
 	m := t.manager
 	var undo operations.Undo
 	var err error
-	if t.Undo != nil {
-		err = operations.Reverse(t.ctx, m.resolver, *t.Undo, t)
+	if input.Undo != nil {
+		err = operations.Reverse(t.ctx, m.resolver, *input.Undo, t)
 	} else {
 		options := operations.Options{
-			JobID: t.Job.ID, Resume: resume, Retry: t.Retry, Original: t.Original,
+			JobID: input.Job.ID, Resume: resume, Retry: input.Retry, Original: input.Original,
 		}
-		undo, err = operations.Run(t.ctx, m.resolver, t.Spec, t, options)
+		undo, err = operations.Run(t.ctx, m.resolver, input.Spec, t, options)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -252,48 +252,65 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	return m.apply(t, action, answer)
 }
 
+func (t *task) persist(next record) error {
+	if err := config.Save(t.manager.path(next.Job.ID), next); err != nil {
+		return err
+	}
+	t.record = next
+	return nil
+}
+
+func (t *task) retry(next record) error {
+	if next.Job.ErrorCount == 0 || next.Undo != nil {
+		return invalid
+	}
+	next.Job.Started = time.Now().UnixNano()
+	next.Job.Finished = 0
+	next.Job.Files = api.Progress{}
+	next.Job.Bytes = api.Progress{}
+	next.Job.State = api.Scanning
+	next.Job.Errors = []api.Error{}
+	next.Job.ErrorCount = 0
+	next.Retry, next.Failed = next.Failed, nil
+	next.Original = nil
+	if err := t.persist(next); err != nil {
+		return err
+	}
+	t.launch(false)
+	return nil
+}
+
 func (m *Manager) apply(t *task, action string, answer api.Answer) error {
-	if t.Job.Finished != 0 {
+	next := t.record
+	if next.Job.Finished != 0 {
 		switch action {
 		case "forget":
 			return m.forget(t)
 		case "retry":
-			if t.Job.ErrorCount == 0 || t.Undo != nil {
-				return invalid
+			if next.Remote != nil && next.Remote.Push {
+				next.Remote = &mirror{Machine: next.Spec.Dest.FS, Issuer: next.Spec.Sources[0].FS}
 			}
-			t.Job.Started = time.Now().UnixNano()
-			t.Job.Finished = 0
-			t.Job.Files = api.Progress{}
-			t.Job.Bytes = api.Progress{}
-			t.Job.State = api.Scanning
-			t.Job.Errors = []api.Error{}
-			t.Job.ErrorCount = 0
-			t.Retry, t.Failed = t.Failed, nil
-			t.Original = nil
-			if err := t.save(); err != nil {
-				return err
-			}
-			t.launch(false)
-			return nil
+			return t.retry(next)
 		}
 		return invalid
 	}
+	pause := t.pause
 	switch action {
 	case "pause":
-		if t.Job.State == api.Paused || t.Job.State == api.Asking {
+		if next.Job.State == api.Paused || next.Job.State == api.Asking {
 			return invalid
 		}
-		t.pause, t.Job.State = t.Job.State, api.Paused
+		pause, next.Job.State = next.Job.State, api.Paused
 	case "resume":
-		if t.Job.State != api.Paused {
+		if next.Job.State != api.Paused {
 			return invalid
 		}
-		t.Job.State = t.pause
+		next.Job.State = pause
 	case "cancel":
 		t.cancel()
 		return nil
 	case "answer":
-		if t.Job.State != api.Asking || !operations.ResolutionValid(answer.Conflicts) {
+		if next.Job.State != api.Asking || !operations.ResolutionValid(answer.Conflicts) {
 			return invalid
 		}
 		for _, choice := range answer.Files {
@@ -301,16 +318,17 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 				return invalid
 			}
 		}
-		t.Answer = answer
-		t.rememberChoices(t.Job.Conflicts)
-		t.Job.State = api.Running
-		t.Job.Conflicts = []api.Conflict{}
+		next.Answer = answer
+		next.rememberChoices(next.Job.Conflicts)
+		next.Job.State = api.Running
+		next.Job.Conflicts = []api.Conflict{}
 	default:
 		return invalid
 	}
-	if err := t.save(); err != nil {
+	if err := t.persist(next); err != nil {
 		return err
 	}
+	t.pause = pause
 	close(t.wake)
 	t.wake = make(chan struct{})
 	t.emit()

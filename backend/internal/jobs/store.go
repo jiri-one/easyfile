@@ -73,7 +73,11 @@ func (m *Manager) Restart() {
 			continue
 		}
 		resume := t.Job.State == api.Running || t.Job.State == api.Waiting || t.Job.State == api.Paused
-		t.Job.State = api.Scanning
+		if t.Job.State == api.Paused {
+			t.pause = api.Scanning
+		} else {
+			t.Job.State = api.Scanning
+		}
 		t.Job.Errors = []api.Error{}
 		t.Job.ErrorCount = 0
 		t.Job.Conflicts = []api.Conflict{}

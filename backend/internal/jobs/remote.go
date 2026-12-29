@@ -129,9 +129,10 @@ func (t *task) rememberRemote(d mirror) error {
 	if err := t.ctx.Err(); err != nil {
 		return err
 	}
-	t.Remote = &d
-	t.Job.Machine = d.Machine
-	return t.save()
+	next := t.record
+	next.Remote = &d
+	next.Job.Machine = d.Machine
+	return t.persist(next)
 }
 
 func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, error) {
@@ -267,22 +268,20 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 		return invalid
 	}
 	if t.Job.Finished != 0 {
-		if action == "retry" && t.Remote.Push {
-			t.Remote = &mirror{Machine: t.Spec.Dest.FS, Issuer: t.Spec.Sources[0].FS}
-		}
 		return m.apply(t, action, api.Answer{})
 	}
 	// After a POST the job can already be running even if the reply was lost.
 	if action != "cancel" || t.Remote.Sent {
 		return invalid
 	}
-	t.cancel()
-	t.waiting = nil
-	t.Job.State = api.Cancelled
-	t.Job.Finished = time.Now().UnixNano()
-	if err := t.save(); err != nil {
+	next := t.record
+	next.Job.State = api.Cancelled
+	next.Job.Finished = time.Now().UnixNano()
+	if err := t.persist(next); err != nil {
 		return err
 	}
+	t.cancel()
+	t.waiting = nil
 	t.emit()
 	m.prune()
 	return nil
@@ -340,9 +339,10 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		return m.forget(t)
 	}
 	if action == "retry" {
-		t.Remote = &d
-		t.Job.State, t.Job.Finished = api.Scanning, 0
-		if err := t.save(); err != nil {
+		next := t.record
+		next.Remote = &d
+		next.Job.State, next.Job.Finished = api.Scanning, 0
+		if err := t.persist(next); err != nil {
 			return err
 		}
 		t.launch(false)
@@ -378,11 +378,17 @@ func (m *Manager) RetryWithTicket(owner, id string, spec api.JobSpec) error {
 			loc.Peer = target
 		}
 	}
-	for i := range t.Spec.Sources {
-		update(&t.Spec.Sources[i])
+	next := t.record
+	next.Spec.Sources = slices.Clone(t.Spec.Sources)
+	for i := range next.Spec.Sources {
+		update(&next.Spec.Sources[i])
 	}
-	update(t.Spec.Dest)
-	return m.apply(t, "retry", api.Answer{})
+	if t.Spec.Dest != nil {
+		dest := *t.Spec.Dest
+		update(&dest)
+		next.Spec.Dest = &dest
+	}
+	return t.retry(next)
 }
 
 func CheckPeer(ctx context.Context, spec api.JobSpec) error {
