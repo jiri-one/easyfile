@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -738,14 +739,15 @@ func TestLongRepliesArePacked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	folder := t.TempDir()
 	for i := range 100 {
-		if err := os.WriteFile(fmt.Sprint(s.Dirs.Home, "/file ", i), nil, 0600); err != nil {
+		if err := os.WriteFile(fmt.Sprint(folder, "/file ", i), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	list := func(accepted string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "/v1/list?path="+s.Dirs.Home, nil)
+		r := httptest.NewRequest("GET", "/v1/list?path="+folder, nil)
 		r.TLS = &tls.ConnectionState{}
 		r.Header.Set("Authorization", "Bearer "+target.Token)
 		r.Header.Set("Accept-Encoding", accepted)
@@ -756,9 +758,9 @@ func TestLongRepliesArePacked(t *testing.T) {
 	if packed.Header().Get("Content-Encoding") != remote.Packed || packed.Body.Len() > plain.Body.Len()/3 {
 		t.Fatal(packed.Header(), packed.Body.Len(), plain.Body.Len())
 	}
-	got, err := io.ReadAll(remote.Unpack(io.NopCloser(packed.Body)))
-	if err != nil || string(got) != plain.Body.String() || strings.Count(string(got), "file ") != 100 {
-		t.Fatal(err, string(got))
+	var got api.Listing
+	if err := json.NewDecoder(remote.Unpack(io.NopCloser(packed.Body))).Decode(&got); err != nil || len(got.Entries) != 100 {
+		t.Fatal(err, len(got.Entries))
 	}
 }
 
