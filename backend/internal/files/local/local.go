@@ -91,6 +91,16 @@ func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, e
 	return entries, nil
 }
 
+func (f *FS) NetworkMounts(folder string) map[string]bool {
+	network := map[string]bool{}
+	for _, mount := range f.mounts() {
+		if mount.kind == api.Network && filepath.Dir(mount.path) == folder {
+			network[filepath.Base(mount.path)] = true
+		}
+	}
+	return network
+}
+
 func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, error) {
 	if err := check(dir); err != nil {
 		return nil, err
@@ -101,12 +111,7 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 		return nil, files.Wrap(dir, err)
 	}
 	defer handle.Close()
-	network := map[string]bool{}
-	for _, mount := range f.mounts() {
-		if mount.kind == api.Network && filepath.Dir(mount.path) == folder {
-			network[filepath.Base(mount.path)] = true
-		}
-	}
+	network := f.NetworkMounts(folder)
 	out := make([]files.Entry, 0)
 	for {
 		if err := ctx.Err(); err != nil {

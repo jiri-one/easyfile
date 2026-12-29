@@ -638,3 +638,22 @@ func TestPendingConnectionsPerAddress(t *testing.T) {
 		t.Fatal("authorized connection still counted")
 	}
 }
+
+func TestTicketListSkipsNetworkMount(t *testing.T) {
+	s := testServer(t)
+	defer s.closeNetwork()
+	defer s.Jobs.Close()
+	shared := t.TempDir()
+	if err := os.WriteFile(shared+"/away", []byte("hidden"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.Local.MountInfo = s.Dirs.Home + "/mountinfo"
+	if err := os.WriteFile(s.Local.MountInfo, []byte("3 2 0:3 / "+shared+"/away rw - nfs4 nas:/example rw\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ticket := &ticketFS{access: &peer.Access{Paths: map[string]bool{shared: true}, Rights: api.Read}, disk: s.Local}
+	got, err := ticket.List(t.Context(), shared)
+	if err != nil || len(got) != 1 || got[0] != (files.Entry{Name: "away", Kind: files.Dir}) {
+		t.Fatal(got, err)
+	}
+}

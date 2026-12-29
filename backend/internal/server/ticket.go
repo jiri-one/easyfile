@@ -202,10 +202,15 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	if err != nil {
 		return nil, files.Wrap(p, err)
 	}
+	network := f.disk.NetworkMounts(local.Decode(p))
 	out := make([]files.Entry, 0, len(names))
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if network[name] {
+			out = append(out, files.Entry{Name: local.Encode(name), Kind: files.Dir})
+			continue
 		}
 		d, err := detail(dir, name, local.Encode(name))
 		if errors.Is(err, os.ErrNotExist) {
