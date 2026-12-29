@@ -462,14 +462,14 @@ def power_cut(c, kind, stop):
         pc.crash()
 
     point = json.loads(record.read_text())['Confirmed']
-    marker = point['Next'].split('/')[-1]
-    assert marker <= '001-large', point
+    marker, unsure = point.get('Next', '~'), point.get('Except', {})
+    assert marker <= 'work/001-large' or 'work/001-large' in unsure, point
     lost = tail = 0
     for file in target.iterdir():
         if file.name.endswith('.part'):
             start = point['Parts'].get(file.name.split('.')[-2], 0)
             tail += file.stat().st_size - start
-        elif file.name >= marker:
+        elif (name := f'work/{file.name}') >= marker or name in unsure:
             start = 0
             lost += 1
         else:
@@ -479,7 +479,7 @@ def power_cut(c, kind, stop):
             out.seek(start)
             out.write(bytes(info.st_size - start))
         os.utime(file, ns=(info.st_atime_ns, info.st_mtime_ns))
-    assert lost > 0 and tail > 0, (lost, tail)
+    assert tail > 0 and (lost > 0 or marker == '~'), (lost, tail)
     if stop != 'local':
         nas.start()
     if stop != 'receiver':
