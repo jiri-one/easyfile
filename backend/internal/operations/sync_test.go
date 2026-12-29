@@ -137,3 +137,31 @@ func TestArchivesWaitForFlush(t *testing.T) {
 		t.Fatal(d.calls)
 	}
 }
+
+func TestMoveAcceptsDelayedRemovalOnlyAfterCheckingTheCopy(t *testing.T) {
+	for _, loseTarget := range []bool{false, true} {
+		from, to := t.TempDir()+"/sample", t.TempDir()
+		must(t, os.WriteFile(from, []byte("data"), 0600))
+		disk := &flushDisk{FS: &local.FS{}, flush: func() error {
+			if err := os.Remove(from); err != nil {
+				return err
+			}
+			if loseTarget {
+				return os.Remove(to + "/sample")
+			}
+			return nil
+		}}
+		run := &testRun{disk: &local.FS{}, other: disk}
+		spec := job(api.Move, to, from)
+		spec.Dest.FS = "other"
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		if loseTarget {
+			if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.NotFound {
+				t.Fatal(run.errors)
+			}
+		} else if len(run.errors) != 0 {
+			t.Fatal(run.errors)
+		}
+	}
+}

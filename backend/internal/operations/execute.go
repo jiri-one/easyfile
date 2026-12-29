@@ -520,11 +520,10 @@ func (p *plan) originals(pending chan<- []*item) {
 }
 
 func (p *plan) remove(task *item) error {
-	sent := false
-	return retry(p.control, func() error { return p.removeOriginal(task, &sent) })
+	return retry(p.control, func() error { return p.removeOriginal(task) })
 }
 
-func (p *plan) removeOriginal(task *item, sent *bool) error {
+func (p *plan) removeOriginal(task *item) error {
 	if p.dest != nil {
 		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
@@ -538,19 +537,19 @@ func (p *plan) removeOriginal(task *item, sent *bool) error {
 			return changed(task.target())
 		}
 	}
+	// A previous runner's removal can arrive after this runner's scan.
 	if task.entry.Kind != files.Dir {
 		if err := p.unchanged(task); err != nil {
-			if *sent && files.CodeOf(err) == files.NotFound {
+			if files.CodeOf(err) == files.NotFound {
 				return nil
 			}
 			return err
 		}
 	}
 	err := task.place().Remove(p.ctx, task.source().Path)
-	if *sent && files.CodeOf(err) == files.NotFound {
+	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}
-	*sent = true
 	return err
 }
 
