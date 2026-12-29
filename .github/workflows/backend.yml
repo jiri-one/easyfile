@@ -1,0 +1,48 @@
+name: Backend
+
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Build Linux servers
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARM: '7'
+        run: |
+          for arch in amd64 arm64 arm; do
+            GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" \
+              -o bin/easyfile-backend ./cmd/easyfile-backend
+            tar -C bin -czf "$PWD/bin/EasyFile-linux-$arch.tar.gz" easyfile-backend
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyFile-servers
+          path: backend/bin/*.tar.gz
+          if-no-files-found: error
+      - run: docker compose -f packaging/compose.yaml config --quiet
+      - run: docker build -f packaging/Dockerfile .
