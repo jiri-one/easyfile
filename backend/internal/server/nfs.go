@@ -29,6 +29,15 @@ func (s *Server) mapJob(ctx context.Context, spec *api.JobSpec) {
 		locations = append(locations, *spec.Dest)
 	}
 	s.mapNFS(ctx, locations)
+	if spec.Kind == api.Move {
+		for i, source := range spec.Sources {
+			if source.FS != locations[i].FS {
+				if mounted, err := s.Local.Mounted(source.Path); mounted != "" || err != nil {
+					locations[i] = source
+				}
+			}
+		}
+	}
 	spec.Sources = locations[:len(spec.Sources)]
 	if spec.Dest != nil {
 		spec.Dest = &locations[len(spec.Sources)]

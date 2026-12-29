@@ -138,7 +138,11 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 		return files.Details{}, err
 	}
 	defer root.Close()
-	return detail(root, rel, path.Base(p))
+	info, err := detail(root, rel, path.Base(p))
+	if err == nil && info.Entry.Kind == files.Dir {
+		info.Mounted, err = f.disk.Mounted(p)
+	}
+	return info, err
 }
 
 func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {

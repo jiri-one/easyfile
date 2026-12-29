@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -19,12 +20,17 @@ type mount struct {
 }
 
 func (f *FS) mounts() []mount {
+	mounts, _ := f.readMounts()
+	return mounts
+}
+
+func (f *FS) readMounts() ([]mount, error) {
 	if f.MountInfo == "" {
-		return nil
+		return nil, nil
 	}
 	r, err := os.Open(f.MountInfo)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer r.Close()
 	unescape := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\012", "\n", "\\134", "\\")
@@ -53,7 +59,36 @@ func (f *FS) mounts() []mount {
 		}
 		out = append(out, m)
 	}
-	return out
+	return out, scanner.Err()
+}
+
+func (f *FS) Mounted(path string) (string, error) {
+	mounts, err := f.readMounts()
+	if err != nil || len(mounts) == 0 {
+		return "", files.Wrap(path, err)
+	}
+	p := filepath.Clean(Decode(path))
+	if p != "/" {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(p))
+		if err != nil {
+			return "", files.Wrap(path, err)
+		}
+		p = filepath.Join(parent, filepath.Base(p))
+	}
+	for _, m := range mounts {
+		if within(m.path, p) {
+			return Encode(m.path), nil
+		}
+	}
+	return "", nil
+}
+
+func (f *FS) checkMounts(path string) error {
+	mount, err := f.Mounted(path)
+	if mount != "" {
+		return &files.Error{Code: files.Mounted, Path: mount}
+	}
+	return err
 }
 
 func within(path, root string) bool {

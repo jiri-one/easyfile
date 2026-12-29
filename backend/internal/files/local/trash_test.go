@@ -123,3 +123,23 @@ func TestTrashOnMountedFilesystems(t *testing.T) {
 		})
 	}
 }
+
+func TestTrashDeleteRefusesMount(t *testing.T) {
+	dir := t.TempDir()
+	disk := &FS{Home: dir, DataDir: dir + "/data", MountInfo: dir + "/mounts"}
+	must(t, os.WriteFile(disk.MountInfo, nil, 0600))
+	must(t, os.MkdirAll(dir+"/tree/drive", 0700))
+	must(t, os.WriteFile(dir+"/tree/file", nil, 0600))
+	id, err := disk.Trash(t.Context(), dir+"/tree")
+	must(t, err)
+	tree := dir + "/data/Trash/files/tree"
+	for _, mounted := range []string{tree + "/drive", tree} {
+		line := "4 3 1:1 / " + mounted + " rw - tmpfs tmpfs rw\n"
+		must(t, os.WriteFile(disk.MountInfo, []byte(line), 0600))
+		if err := disk.DeleteTrash(t.Context(), []string{id}); files.CodeOf(err) != "mounted" {
+			t.Fatal(err)
+		}
+		_, err = os.Stat(tree + "/file")
+		must(t, err)
+	}
+}

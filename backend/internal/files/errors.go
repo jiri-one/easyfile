@@ -15,6 +15,7 @@ const (
 	NotFound       Code = "not_found"
 	Exists         Code = "exists"
 	NotEmpty       Code = "not_empty"
+	Mounted        Code = "mounted"
 	NoTrash        Code = "no_trash"
 	Unsupported    Code = "unsupported"
 	NoSpace        Code = "no_space"

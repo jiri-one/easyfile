@@ -91,6 +91,10 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 			control.Problem(src, err)
 			continue
 		}
+		if info.Mounted != "" && (spec.Kind == api.Delete || spec.Kind == api.Move || spec.Kind == api.Trash) {
+			control.Problem(src, &files.Error{Code: files.Mounted, Path: info.Mounted})
+			continue
+		}
 		name := path.Base(src.Path)
 		if spec.Name != "" {
 			name = spec.Name

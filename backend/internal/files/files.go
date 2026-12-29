@@ -27,10 +27,11 @@ type Entry struct {
 }
 
 type Details struct {
-	Entry Entry  `json:"entry"`
-	Owner string `json:"owner"`
-	Group string `json:"group"`
-	Inode uint64 `json:"inode"`
+	Entry   Entry  `json:"entry"`
+	Owner   string `json:"owner"`
+	Group   string `json:"group"`
+	Inode   uint64 `json:"inode"`
+	Mounted string `json:"mounted,omitempty"`
 }
 
 type Space struct {

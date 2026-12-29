@@ -35,6 +35,7 @@ An error has an HTTP status of 400 or more and this body:
 | `not_found` | 404 | no such file, job or connection |
 | `exists` | 409 | the target exists |
 | `not_empty` | 409 | the folder is not empty |
+| `mounted` | 409 | a mount at or below this folder prevents moving, trashing or deleting it. `path` names the mount |
 | `no_trash` | 409 | this place has no trash |
 | `unsupported` | 422 | the place cannot do this |
 | `no_space` | 507 | the disk is full |
@@ -84,7 +85,7 @@ An **entry**:
 | request | |
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. |
-| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode"}`. Does not follow a link. |
+| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "mounted"?}`. Does not follow a link. For folders, `mounted` names a mount at or below the folder, including an automount. |
 | `GET /v1/size?fs=&path=` | `{"files", "dirs", "bytes"}` of a whole folder. Closing the request stops the counting. |
 | `GET /v1/content?fs=&path=` | The bytes. Supports `Range` and `If-Range`; the `ETag` changes with the size or the time of the file. |
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |

@@ -151,8 +151,14 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	p := Decode(path)
-	if _, err := os.Lstat(p); err != nil {
+	info, err := os.Lstat(p)
+	if err != nil {
 		return "", files.Wrap(path, err)
+	}
+	if info.IsDir() {
+		if err := f.checkMounts(path); err != nil {
+			return "", err
+		}
 	}
 	b := f.trashFor(p)
 	if !b.ready(true) || p == b.dir || strings.HasPrefix(p, b.dir+"/") || strings.HasPrefix(b.dir, p+"/") {
@@ -364,6 +370,11 @@ func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error 
 			return files.Wrap("", err)
 		}
 		p := b.dir + "/files/" + name
+		if item.Kind == files.Dir {
+			if err := f.checkMounts(Encode(p)); err != nil {
+				return err
+			}
+		}
 		if restore {
 			target := Decode(item.Path)
 			err = os.MkdirAll(filepath.Dir(target), 0700)

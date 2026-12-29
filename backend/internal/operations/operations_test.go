@@ -102,3 +102,39 @@ func TestCopyWrongArgumentsAndCollisions(t *testing.T) {
 		t.Fatal(data)
 	}
 }
+
+func TestMountedTreeStopsOnlyItsSource(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Delete, api.Trash, api.Move} {
+		t.Run(string(kind), func(t *testing.T) {
+			dir := t.TempDir()
+			disk := &local.FS{Home: dir, DataDir: dir + "/data", MountInfo: dir + "/mounts"}
+			must(t, os.MkdirAll(dir+"/protected/sub", 0700))
+			must(t, os.Symlink(dir, dir+"/alias"))
+			must(t, os.WriteFile(dir+"/protected/keep", nil, 0600))
+			must(t, os.WriteFile(dir+"/other", nil, 0600))
+			line := "4 3 1:1 / " + dir + "/protected/sub rw - autofs systemd rw\n"
+			must(t, os.WriteFile(disk.MountInfo, []byte(line), 0600))
+			dest := ""
+			if kind == api.Move {
+				dest = dir + "/out"
+				must(t, os.Mkdir(dest, 0700))
+			}
+			run := &testRun{disk: disk}
+			spec := job(kind, dest, dir+"/alias/protected", dir+"/other")
+			_, err := Run(t.Context(), run, spec, run, Options{})
+			must(t, err)
+			if len(run.errors) != 1 {
+				t.Fatal(run.errors)
+			}
+			problem, ok := run.errors[0].(*files.Error)
+			if !ok || problem.Code != "mounted" || problem.Path != dir+"/protected/sub" {
+				t.Fatal(problem)
+			}
+			_, err = os.Stat(dir + "/protected/keep")
+			must(t, err)
+			if _, err := os.Stat(dir + "/other"); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

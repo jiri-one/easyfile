@@ -132,6 +132,12 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	if err != nil {
 		return d, files.Wrap(path, err)
 	}
+	if i.IsDir() {
+		d.Mounted, err = f.Mounted(path)
+		if err != nil {
+			return d, err
+		}
+	}
 	d.Entry, err = entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)
 	d.Inode = stat.Ino
@@ -221,6 +227,11 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	}
 	if err := check(to); err != nil {
 		return err
+	}
+	if info, err := os.Lstat(Decode(from)); err == nil && info.IsDir() {
+		if err := f.checkMounts(from); err != nil {
+			return err
+		}
 	}
 	return files.Wrap(to, rename(Decode(from), Decode(to), replace))
 }

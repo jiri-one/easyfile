@@ -40,7 +40,13 @@ func TestDeviceAndTicket(t *testing.T) {
 	if err = client.JSON(ctx, "GET", "settings", nil, nil, nil); files.CodeOf(err) != files.Unauthorized {
 		t.Fatal(err)
 	}
+	s.Local.MountInfo = s.Dirs.Home + "/mounts"
 	base := s.Dirs.Home + "/shared"
+	mounted := base + "/drive"
+	table := "3 2 0:1 / " + mounted + " rw - autofs systemd rw\n"
+	if err := os.WriteFile(s.Local.MountInfo, []byte(table), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err = client.Mkdir(ctx, base); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +69,11 @@ func TestDeviceAndTicket(t *testing.T) {
 		return c
 	}
 	read, write, move := issue(api.Read), issue(api.Write), issue(api.ReadMove)
+	for _, c := range []*remote.Client{client, move} {
+		if info, err := c.Stat(ctx, base); err != nil || info.Mounted != mounted {
+			t.Fatal(info, err)
+		}
+	}
 	file := base + "/file"
 	put := func(c *remote.Client, p string) error {
 		return c.Put(ctx, p, strings.NewReader("inside"), files.PutOptions{Size: 6, Replace: true, Part: "x"})
