@@ -941,6 +941,12 @@ abstract class AppLocalizations {
   /// **'Loading…'**
   String get dialogLoading;
 
+  /// No description provided for @dialogMounted.
+  ///
+  /// In en, this message translates to:
+  /// **'A disk is mounted here. Unmount it first.'**
+  String get dialogMounted;
+
   /// No description provided for @dialogNeedsCode.
   ///
   /// In en, this message translates to:

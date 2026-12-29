@@ -443,6 +443,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogLoading => 'Loading…';
 
   @override
+  String get dialogMounted => 'A disk is mounted here. Unmount it first.';
+
+  @override
   String get dialogNeedsCode => 'Enter the pairing code.';
 
   @override

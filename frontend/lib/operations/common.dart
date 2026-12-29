@@ -14,6 +14,7 @@ String errorMessage(BuildContext context, Object error) {
     ErrorCode.notFound => t.dialogNotFound,
     ErrorCode.exists => t.dialogExists,
     ErrorCode.notEmpty => t.dialogNotEmpty,
+    ErrorCode.mounted => t.dialogMounted,
     ErrorCode.noTrash => t.dialogNoTrash,
     ErrorCode.unsupported => t.dialogUnsupported,
     ErrorCode.noSpace => t.dialogNoSpace,

@@ -141,6 +141,7 @@
   "dialogExists": "Položka s tímto názvem již existuje.",
   "dialogInvalid": "Zkontrolujte název a cestu.",
   "dialogLoading": "Načítání…",
+  "dialogMounted": "Je tu připojený disk. Nejdřív ho odpojte.",
   "dialogNeedsCode": "Zadejte párovací kód.",
   "dialogNoSpace": "Na disku není dost místa.",
   "dialogNoTrash": "Zde není k dispozici koš.",

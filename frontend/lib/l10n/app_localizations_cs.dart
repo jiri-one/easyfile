@@ -442,6 +442,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogLoading => 'Načítání…';
 
   @override
+  String get dialogMounted => 'Je tu připojený disk. Nejdřív ho odpojte.';
+
+  @override
   String get dialogNeedsCode => 'Zadejte párovací kód.';
 
   @override

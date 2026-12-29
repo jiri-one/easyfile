@@ -194,6 +194,7 @@ enum ErrorCode {
   notFound('not_found'),
   exists,
   notEmpty('not_empty'),
+  mounted,
   noTrash('no_trash'),
   unsupported,
   noSpace('no_space'),

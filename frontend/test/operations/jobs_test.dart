@@ -266,6 +266,36 @@ void main() {
     expect(find.text('Apply'), findsNothing);
   });
 
+  testWidgets(
+    'a mounted disk explains a refused trash job without offering deletion',
+    (tester) async {
+      final context = await mount(
+        tester,
+        backend,
+        child: const JobsIndicator(),
+      );
+      backend.jobs = [
+        job(
+          JobState.done,
+          kind: JobKind.trash,
+          error: 'mounted',
+          finished: DateTime.now().microsecondsSinceEpoch * 1000,
+        ),
+      ];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Delete permanently'), findsNothing);
+      showJobs(context);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete permanently'), findsNothing);
+      await tester.tap(find.text('Errors (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('A disk is mounted'), findsOneWidget);
+      expect(find.textContaining('/source/test.txt:'), findsOneWidget);
+      expect(client.specs, isEmpty);
+    },
+  );
+
   testWidgets('only a new trash failure offers permanent deletion once', (
     tester,
   ) async {

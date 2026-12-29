@@ -141,6 +141,7 @@
   "dialogExists": "An item with that name already exists.",
   "dialogInvalid": "Check the name and path.",
   "dialogLoading": "Loading…",
+  "dialogMounted": "A disk is mounted here. Unmount it first.",
   "dialogNeedsCode": "Enter the pairing code.",
   "dialogNoSpace": "There is not enough free space.",
   "dialogNoTrash": "There is no trash here.",
