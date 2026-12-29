@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"errors"
+	"maps"
 	"path"
 	"time"
 
@@ -32,7 +33,7 @@ func (t *task) waitForUser() error {
 	return t.ctx.Err()
 }
 
-func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, error) {
+func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Answer, error) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
 	if err := t.waitForUser(); err != nil {
@@ -44,11 +45,19 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 	if next.Answer.Conflicts == "" {
 		next.Answer.Conflicts = next.Spec.Conflicts
 	}
-	if len(conflicts) > 0 && !operations.ResolutionValid(next.Answer.Conflicts) {
-		next.Job.Conflicts = conflicts
+	if len(conflicts.Targets) > 0 {
+		if next.Approved == nil {
+			next.Approved = conflicts.Targets
+		} else {
+			next.Approved = maps.Clone(next.Approved)
+			maps.Copy(next.Approved, conflicts.Targets)
+		}
+	}
+	if len(conflicts.Sample) > 0 && !operations.ResolutionValid(next.Answer.Conflicts) {
+		next.Job.Conflicts = conflicts.Sample
+		next.Job.ConflictCount = int64(len(conflicts.Targets))
 		next.Job.State = api.Asking
 	} else {
-		next.rememberChoices(conflicts)
 		next.Job.State = api.Running
 	}
 	if err := t.persist(next); err != nil {
@@ -62,17 +71,13 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 	return t.Answer, nil
 }
 
-// A skipped destination must never count as a completed move after a restart.
-func (t *record) rememberChoices(conflicts []api.Conflict) {
-	if len(conflicts) == 0 || t.Spec.Kind != api.Copy && t.Spec.Kind != api.Move {
-		return
-	}
-	if t.Original == nil {
-		t.Original = make(map[string]api.Resolution, len(conflicts))
-	}
-	for _, conflict := range conflicts {
-		t.Original[conflict.Path] = operations.Choice(t.Answer, conflict)
-	}
+func (t *task) RememberNames(names map[string]string) error {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	next := t.record
+	next.Names = maps.Clone(names)
+	maps.Copy(next.Names, t.Names)
+	return t.persist(next)
 }
 
 func (t *task) Grow(count, bytes int64) {

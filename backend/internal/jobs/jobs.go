@@ -35,7 +35,9 @@ type record struct {
 	Spec     api.JobSpec
 	Owner    string
 	Answer   api.Answer
-	Original map[string]api.Resolution `json:",omitempty"`
+	Names    map[string]string              `json:",omitempty"`
+	Approved map[string]operations.Approval `json:",omitempty"`
+	Original map[string]api.Resolution      `json:",omitempty"`
 	Failed   []operations.Failure
 	Retry    []operations.Failure
 	Undo     *operations.Undo
@@ -141,6 +143,7 @@ func (t *task) run(resume bool, input record) {
 	} else {
 		options := operations.Options{
 			JobID: input.Job.ID, Resume: resume, Retry: input.Retry, Original: input.Original,
+			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
 		undo, err = operations.Run(t.ctx, m.resolver, input.Spec, t, options)
 	}
@@ -166,6 +169,9 @@ func (t *task) run(resume bool, input record) {
 	t.Job.Speed = 0
 	t.Job.Current = ""
 	t.Job.Conflicts = []api.Conflict{}
+	t.Job.ConflictCount = 0
+	t.Approved = nil
+	t.Original = nil
 	if err := t.save(); err != nil {
 		t.addError(api.Location{}, err)
 	}
@@ -273,6 +279,7 @@ func (t *task) retry(next record) error {
 	next.Job.ErrorCount = 0
 	next.Retry, next.Failed = next.Failed, nil
 	next.Original = nil
+	next.Approved = nil
 	next.Answer = api.Answer{}
 	if err := t.persist(next); err != nil {
 		return err
@@ -320,9 +327,12 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			}
 		}
 		next.Answer = answer
-		next.rememberChoices(next.Job.Conflicts)
+		next.Job.ConflictCount = 0
 		next.Job.State = api.Running
 		next.Job.Conflicts = []api.Conflict{}
+		t.Job.ConflictCount = 0
+		t.Approved = nil
+		t.Original = nil
 	default:
 		return invalid
 	}

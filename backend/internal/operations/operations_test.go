@@ -27,12 +27,13 @@ func (r *testRun) Resolve(ctx context.Context, l api.Location) (files.FS, error)
 	}
 	return r.disk, nil
 }
-func (r *testRun) Plan(int64, int64, []api.Conflict) (api.Answer, error) { return r.answer, nil }
-func (r *testRun) Grow(int64, int64)                                     {}
-func (r *testRun) Check() error                                          { return nil }
-func (r *testRun) Advance(string, int64, int64)                          {}
-func (r *testRun) Problem(_ Failure, err error)                          { r.errors = append(r.errors, err) }
-func (r *testRun) Wait(err error, d time.Duration) error                 { return err }
+func (r *testRun) Plan(int64, int64, Conflicts) (api.Answer, error) { return r.answer, nil }
+func (r *testRun) RememberNames(map[string]string) error            { return nil }
+func (r *testRun) Grow(int64, int64)                                {}
+func (r *testRun) Check() error                                     { return nil }
+func (r *testRun) Advance(string, int64, int64)                     {}
+func (r *testRun) Problem(_ Failure, err error)                     { r.errors = append(r.errors, err) }
+func (r *testRun) Wait(err error, d time.Duration) error            { return err }
 
 func job(kind api.JobKind, dest string, sources ...string) api.JobSpec {
 	spec := api.JobSpec{Kind: kind}

@@ -166,21 +166,8 @@ func (x *extraction) inspect(name string, entry files.Entry, _ io.Reader) error 
 		} else if child.Kind == files.Dir {
 			task.setTarget(task.target())
 		}
-		if task.mayExist() {
-			info, err := x.dest.Stat(x.ctx, task.target())
-			if err == nil {
-				task.existing = &info
-				if child.Kind != files.Dir || info.Entry.Kind != files.Dir {
-					if x.options.Resume && sameEntry(info.Entry, child) {
-						task.skip = true
-					} else {
-						conflict := api.Conflict{Path: task.relative(), Source: child, Dest: info.Entry}
-						x.conflicts = append(x.conflicts, conflict)
-					}
-				}
-			} else if files.CodeOf(err) != files.NotFound {
-				return err
-			}
+		if err := x.inspectTarget(task); err != nil {
+			return err
 		}
 		if task.size() > math.MaxInt64-x.bytes {
 			return invalid(name)

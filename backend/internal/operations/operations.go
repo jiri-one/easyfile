@@ -18,7 +18,8 @@ type Resolver interface {
 
 type Control interface {
 	Check() error
-	Plan(int64, int64, []api.Conflict) (api.Answer, error)
+	Plan(int64, int64, Conflicts) (api.Answer, error)
+	RememberNames(map[string]string) error
 	Grow(count, bytes int64)
 	Advance(name string, count, bytes int64)
 	Problem(Failure, error)
@@ -28,6 +29,9 @@ type Control interface {
 type Options struct {
 	JobID    string
 	Original map[string]api.Resolution
+	Answer   api.Answer
+	Approved map[string]Approval
+	Names    map[string]string
 	Resume   bool
 	Retry    []Failure
 }
@@ -160,7 +164,7 @@ func Run(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		return Undo{}, err
 	}
 	if spec.Kind == api.Pack {
-		return Undo{}, pack(ctx, resolver, spec, control)
+		return Undo{}, pack(ctx, resolver, spec, control, options)
 	}
 	if spec.Kind == api.Unpack {
 		return Undo{}, unpack(ctx, resolver, spec, control, options)

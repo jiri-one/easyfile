@@ -22,9 +22,10 @@ type plan struct {
 	dest      files.FS
 	items     []*item
 	bytes     int64
-	conflicts []api.Conflict
+	conflicts Conflicts
 	workers   int
 	reserved  map[string]bool
+	compare   []byte
 }
 
 func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
@@ -172,27 +173,20 @@ func (p *plan) add(next *item) error {
 	if next.entry.Kind == files.Dir && next.parent != nil {
 		next.setTarget(next.target())
 	}
-	if p.dest != nil && next.mayExist() {
-		info, err := p.dest.Stat(p.ctx, next.target())
-		switch files.CodeOf(err) {
-		case files.Offline:
-			return err
-		case files.NotFound:
-		default:
-			if err != nil {
-				next.incomplete = true
-				p.problem(next, err, next.entry.Kind == files.Dir)
-				return nil
-			}
-			if err := p.conflict(next, info); err != nil {
+	if p.dest != nil {
+		if err := p.inspectTarget(next); err != nil {
+			if files.CodeOf(err) == files.Offline {
 				return err
 			}
+			next.incomplete = true
+			p.problem(next, err, next.entry.Kind == files.Dir)
+			return nil
 		}
 	}
 	var children []files.Entry
 	next.whole = next.entry.Kind == files.Dir && next.location().direct &&
 		next.existing == nil && len(p.options.Retry) == 0
-	if read && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
+	if read && !next.skip && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
 		entries, err := local.ListTree(p.ctx, next.place(), next.source().Path)
 		if err != nil {
 			if files.CodeOf(err) == files.Offline {
@@ -245,51 +239,17 @@ func (p *plan) children(parent *item, entries []files.Entry) error {
 	return nil
 }
 
-func (p *plan) conflict(next *item, info files.Details) error {
-	next.existing = &info
-	if next.entry.Kind == files.Dir && info.Entry.Kind == files.Dir {
-		return nil
-	}
-	rel := next.relative()
-	original := p.options.Original[rel]
-	if p.options.Resume && original != api.Skip && original != api.Rename {
-		same, err := p.matches(next, info.Entry)
-		if err != nil {
-			return err
-		}
-		next.resumed = same
-		next.replace = same && original == api.Overwrite
-	}
-	if !next.resumed {
-		p.conflicts = append(p.conflicts, api.Conflict{Path: rel, Source: next.entry, Dest: info.Entry})
-	}
-	return nil
-}
-
 func sameEntry(a, b files.Entry) bool {
 	return a.Kind == b.Kind && a.Size == b.Size && a.Modified == b.Modified && a.Target == b.Target
 }
 
-func Choice(answer api.Answer, conflict api.Conflict) api.Resolution {
-	choice := answer.Conflicts
-	if perFile, ok := answer.Files[conflict.Path]; ok {
-		choice = perFile
-	}
-	if choice == api.Newer {
-		if conflict.Dest.Modified >= conflict.Source.Modified {
-			return api.Skip
-		}
-		return api.Overwrite
-	}
-	return choice
-}
-
 func (p *plan) decide(answer api.Answer) error {
 	var needed int64
+	var chosen map[string]string
 	for _, item := range p.items {
 		if item.parent != nil {
 			if item.paths != nil {
-				item.setTarget(join(item.parent.target(), item.entry.Name))
+				item.setTarget(join(item.parent.target(), path.Base(item.target())))
 			}
 			if item.parent.skip {
 				item.skip = true
@@ -300,7 +260,8 @@ func (p *plan) decide(answer api.Answer) error {
 		}
 		if item.existing != nil && !item.skip {
 			old := item.existing.Entry
-			choice := Choice(answer, api.Conflict{Path: item.relative(), Source: item.entry, Dest: old})
+			rel := item.relative()
+			choice := p.conflicts.Targets[rel].choice(answer, rel)
 			switch {
 			case item.entry.Kind == files.Dir && old.Kind == files.Dir:
 			case choice == api.Skip:
@@ -312,6 +273,10 @@ func (p *plan) decide(answer api.Answer) error {
 				}
 				item.setTarget(target)
 				item.existing = nil
+				if chosen == nil {
+					chosen = make(map[string]string)
+				}
+				chosen[rel] = path.Base(target)
 			case item.entry.Kind == files.Dir || old.Kind == files.Dir || old.Kind == files.Other:
 				p.problem(item, invalid(item.target()), item.entry.Kind == files.Dir)
 				item.skip = true
@@ -341,6 +306,11 @@ func (p *plan) decide(answer api.Answer) error {
 		}
 		needed += n
 	}
+	if len(chosen) > 0 {
+		if err := p.control.RememberNames(chosen); err != nil {
+			return err
+		}
+	}
 	return p.space(needed)
 }
 
@@ -358,31 +328,4 @@ func (p *plan) space(needed int64) error {
 		}
 		return nil
 	})
-}
-
-func (p *plan) freeName(target string) (string, error) {
-	dir, name := path.Split(target)
-	if p.reserved == nil {
-		p.reserved = make(map[string]bool)
-		for _, t := range p.items {
-			p.reserved[t.target()] = true
-		}
-	}
-	for i := 2; ; i++ {
-		if err := p.control.Check(); err != nil {
-			return "", err
-		}
-		candidate := dir + numbered(name, i)
-		if p.reserved[candidate] {
-			continue
-		}
-		_, err := p.dest.Stat(p.ctx, candidate)
-		if files.CodeOf(err) == files.NotFound {
-			p.reserved[candidate] = true
-			return candidate, nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
 }

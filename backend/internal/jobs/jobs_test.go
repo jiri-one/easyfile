@@ -3,6 +3,7 @@ package jobs
 import (
 	"archive/zip"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
 type resolver struct{ disk *local.FS }
@@ -214,7 +216,8 @@ func TestRestartKeepsSkippedSource(t *testing.T) {
 		},
 	}
 	interrupted := &task{manager: m, ctx: m.ctx, record: rec}
-	_, err := interrupted.Plan(1, 4, []api.Conflict{{Path: "file"}})
+	conflicts := operations.Conflicts{Targets: map[string]operations.Approval{"file": {}}}
+	_, err := interrupted.Plan(1, 4, conflicts)
 	check(t, err)
 	m.Close()
 	m = manager(t, dir)
@@ -379,6 +382,66 @@ func TestRetryOnlyFailedMember(t *testing.T) {
 		check(t, err)
 		if string(got) != want {
 			t.Fatal(name, string(got))
+		}
+	}
+}
+
+func TestConflictLimitAndSkippedRemainder(t *testing.T) {
+	root := t.TempDir()
+	src, dst := root+"/tree", root+"/out/tree"
+	check(t, os.MkdirAll(src, 0700))
+	check(t, os.MkdirAll(dst, 0700))
+	for i := range 1003 {
+		name := fmt.Sprintf("/page-%d", i)
+		check(t, os.WriteFile(src+name, nil, 0600))
+		check(t, os.WriteFile(dst+name, nil, 0600))
+	}
+	m := manager(t, root)
+	job, err := m.Start("", api.JobSpec{
+		Kind: api.Move, Sources: []api.Location{{Path: src}}, Dest: &api.Location{Path: root + "/out"},
+	})
+	check(t, err)
+	asking := wait(t, m, job.ID, api.Asking)
+	if asking.ConflictCount != 1003 || len(asking.Conflicts) != 1000 {
+		t.Fatal(asking.ConflictCount, len(asking.Conflicts))
+	}
+	check(t, m.Action("", job.ID, "answer", api.Answer{Conflicts: api.Skip}))
+	done := wait(t, m, job.ID, api.Done)
+	if done.ErrorCount != 0 || done.ConflictCount != 0 || done.Files.Done != 1004 {
+		t.Fatal(done)
+	}
+	all, err := os.ReadDir(src)
+	check(t, err)
+	if len(all) != 1003 {
+		t.Fatal(len(all))
+	}
+}
+
+func TestRestartDoesNotExtendOverwriteAnswer(t *testing.T) {
+	for _, policy := range []api.Resolution{api.Ask, api.Overwrite} {
+		dir, out := t.TempDir(), t.TempDir()
+		check(t, os.WriteFile(dir+"/draft", []byte("original"), 0600))
+		check(t, os.WriteFile(out+"/draft", []byte("late"), 0600))
+		rec := record{
+			Job: api.Job{ID: "recovered", Kind: api.Move, State: api.Running},
+			Spec: api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: dir + "/draft"}},
+				Dest: &api.Location{Path: out}, Conflicts: policy},
+			Answer: api.Answer{Conflicts: api.Overwrite},
+		}
+		check(t, config.Save(filepath.Join(dir, "jobs", "recovered.json"), rec))
+		m := manager(t, dir)
+		m.Restart()
+		done := wait(t, m, "recovered", api.Done)
+		got, err := os.ReadFile(out + "/draft")
+		check(t, err)
+		if policy == api.Ask {
+			if string(got) != "late" || done.ErrorCount != 1 || done.Errors[0].Code != files.Exists {
+				t.Fatal(done)
+			}
+			_, err = os.Stat(dir + "/draft")
+			check(t, err)
+		} else if string(got) != "original" || done.ErrorCount != 0 {
+			t.Fatal(done)
 		}
 	}
 }

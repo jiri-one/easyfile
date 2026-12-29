@@ -1,0 +1,146 @@
+package operations
+
+import (
+	"path"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+type Approval struct {
+	Identity string
+	Newer    bool
+}
+
+type Conflicts struct {
+	Sample  []api.Conflict
+	Targets map[string]Approval
+}
+
+func (a Approval) choice(answer api.Answer, name string) api.Resolution {
+	choice := answer.Conflicts
+	if one, ok := answer.Files[name]; ok {
+		choice = one
+	}
+	if choice != api.Newer {
+		return choice
+	}
+	if a.Newer {
+		return api.Overwrite
+	}
+	return api.Skip
+}
+
+func (p *plan) inspectTarget(task *item) error {
+	if p.options.Resume && (len(p.options.Approved) > 0 || len(p.options.Original) > 0) {
+		rel := task.relative()
+		if p.previous(rel) == api.Skip {
+			task.skip = true
+			return nil
+		}
+	}
+	if len(p.options.Names) > 0 {
+		if chosen := p.options.Names[task.relative()]; chosen != "" {
+			if !validName(chosen) {
+				return invalid(chosen)
+			}
+			task.setTarget(join(path.Dir(task.target()), chosen))
+		}
+	}
+	if !task.mayExist() {
+		return nil
+	}
+	info, err := p.dest.Stat(p.ctx, task.target())
+	if files.CodeOf(err) == files.NotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	task.existing = &info
+	if task.entry.Kind == files.Dir && info.Entry.Kind == files.Dir {
+		return nil
+	}
+	rel := task.relative()
+	if p.options.Resume {
+		handled, err := p.resumeConflict(task, rel, info)
+		if handled || err != nil {
+			return err
+		}
+	}
+	if p.conflicts.Targets == nil {
+		p.conflicts.Targets = make(map[string]Approval)
+	}
+	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: task.entry.Modified > info.Entry.Modified}
+	if len(p.conflicts.Sample) < 1000 {
+		c := api.Conflict{Path: rel, Source: task.entry, Dest: info.Entry}
+		p.conflicts.Sample = append(p.conflicts.Sample, c)
+	}
+	return nil
+}
+
+func (p *plan) previous(rel string) api.Resolution {
+	if approved, known := p.options.Approved[rel]; known {
+		return approved.choice(p.options.Answer, rel)
+	}
+	return p.options.Original[rel]
+}
+
+func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool, error) {
+	approved, known := p.options.Approved[rel]
+	choice := p.previous(rel)
+	renamed := p.options.Names[rel] != ""
+	if choice == api.Rename && !renamed {
+		return false, nil
+	}
+	var same bool
+	var err error
+	switch p.spec.Kind {
+	case api.Move, api.Copy:
+		same, err = p.matches(task, info.Entry)
+	case api.Unpack:
+		same = sameEntry(task.entry, info.Entry)
+	}
+	if err != nil {
+		return false, err
+	}
+	if same {
+		task.resumed = true
+		task.skip = p.spec.Kind == api.Unpack
+		task.replace = choice == api.Overwrite
+		return true, nil
+	}
+	if !renamed && (ResolutionValid(p.spec.Conflicts) || known && approved.Identity == info.Identity()) {
+		return false, nil
+	}
+	p.problem(task, &files.Error{Code: files.Exists, Path: task.target()}, task.entry.Kind == files.Dir)
+	task.skip = true
+	return true, nil
+}
+
+func (p *plan) freeName(target string) (string, error) {
+	dir, name := path.Split(target)
+	if p.reserved == nil {
+		p.reserved = make(map[string]bool)
+		for _, t := range p.items {
+			p.reserved[t.target()] = true
+		}
+	}
+	for i := 2; ; i++ {
+		if err := p.control.Check(); err != nil {
+			return "", err
+		}
+		candidate := dir + numbered(name, i)
+		if p.reserved[candidate] {
+			continue
+		}
+		_, err := p.dest.Stat(p.ctx, candidate)
+		if files.CodeOf(err) == files.NotFound {
+			p.reserved[candidate] = true
+			return candidate, nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+}

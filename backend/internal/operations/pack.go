@@ -25,7 +25,7 @@ func archiveName(name string) bool {
 		strings.HasSuffix(name, ".tar.zst")
 }
 
-func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control) error {
+func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
 	archive := *spec.Dest
 	dest, err := resolver.Resolve(ctx, archive)
 	if err != nil {
@@ -47,21 +47,18 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		}
 	}
 	source := files.Entry{Name: path.Base(archive.Path), Kind: files.File, Modified: time.Now().UnixNano()}
-	target := &item{entry: source, paths: &paths{target: archive.Path, relative: source.Name}}
-	var conflicts []api.Conflict
-	if old, err := dest.Stat(ctx, archive.Path); err == nil {
-		target.existing = &old
-		conflicts = []api.Conflict{{Path: source.Name, Source: source, Dest: old.Entry}}
-	} else if files.CodeOf(err) != files.NotFound {
+	target := &item{entry: source, paths: &paths{target: archive.Path, relative: source.Name, source: archive}}
+	folder := archive
+	folder.Path = path.Dir(archive.Path)
+	spec.Dest = &folder
+	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}, spec: spec, options: options}
+	if err := output.inspectTarget(target); err != nil {
 		return err
 	}
-	answer, err := control.Plan(int64(len(contents.items)), contents.bytes, conflicts)
+	answer, err := control.Plan(int64(len(contents.items)), contents.bytes, output.conflicts)
 	if err != nil {
 		return err
 	}
-	folder := archive
-	folder.Path = path.Dir(archive.Path)
-	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}, spec: api.JobSpec{Dest: &folder}}
 	if err := output.decide(answer); err != nil || target.skip {
 		return err
 	}

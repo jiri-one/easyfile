@@ -153,6 +153,7 @@ A **job**:
   "started": 1735459200000000000,
   "finished": 0,
   "conflicts": [],
+  "conflictCount": 0,
   "errors": [{"code": "denied", "message": "permission denied", "path": "/srv/nfs1/x"}],
   "errorCount": 1
 }
@@ -169,14 +170,14 @@ A **job**:
 | `failed` | could not go on at all |
 | `cancelled` | |
 
-`machine` is the connection of the machine that does the work. A **conflict** is `{"path", "source": entry, "dest": entry}` with the path relative to `dest`.
+`machine` is the connection of the machine that does the work. A **conflict** is `{"path", "source": entry, "dest": entry}` with the path relative to `dest`. While asking, `conflicts` contains the first 1,000 conflicts and `conflictCount` gives the total. The answer applies to them all. A later unapproved target is left alone and reported as `exists`. An explicit policy in the original job applies to new conflicts too.
 
 | request | |
 |---|---|
 | `GET /v1/jobs`, `GET /v1/jobs/{id}` | |
 | `POST /v1/jobs/{id}/pause`, `…/resume`, `…/cancel` | |
 | `POST /v1/jobs/{id}/answer` | `{"conflicts": "skip", "files": {"a/b.txt": "overwrite"}}`. `files` decides single paths, `conflicts` the rest. |
-| `POST /v1/jobs/{id}/retry` | Tries the failed files again. |
+| `POST /v1/jobs/{id}/retry` | Tries only failed files or archive members again. A failed directory removal retries the empty directory alone. An unreadable directory is scanned again. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
 ### Where a job runs

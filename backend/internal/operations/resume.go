@@ -11,17 +11,22 @@ import (
 // A mount may round or refuse timestamps even when the copy succeeded.
 func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	source := task.entry
-	if p.spec.Kind == api.Copy && sameEntry(source, dest) {
-		return true, nil
-	}
 	if source.Kind != dest.Kind || source.Size != dest.Size {
 		return false, nil
+	}
+	if p.spec.Kind == api.Move {
+		if err := p.unchanged(task); err != nil {
+			return false, err
+		}
 	}
 	if source.Kind == files.Link {
 		return source.Target == dest.Target, nil
 	}
 	if source.Kind != files.File {
 		return false, nil
+	}
+	if source.Size == 0 {
+		return true, nil
 	}
 	left, err := task.place().Open(p.ctx, task.source().Path, 0)
 	if err != nil {
@@ -33,7 +38,10 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 		return false, err
 	}
 	defer right.Close()
-	a, b := make([]byte, 128<<10), make([]byte, 128<<10)
+	if p.compare == nil {
+		p.compare = make([]byte, 256<<10)
+	}
+	a, b := p.compare[:128<<10], p.compare[128<<10:]
 	for remaining := source.Size; remaining > 0; {
 		if err := p.control.Check(); err != nil {
 			return false, err

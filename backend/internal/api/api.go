@@ -124,21 +124,22 @@ type Answer struct {
 }
 
 type Job struct {
-	ID         string     `json:"id"`
-	Kind       JobKind    `json:"kind"`
-	State      JobState   `json:"state"`
-	Machine    string     `json:"machine"`
-	Sources    []Location `json:"sources"`
-	Dest       *Location  `json:"dest,omitempty"`
-	Files      Progress   `json:"files"`
-	Bytes      Progress   `json:"bytes"`
-	Speed      int64      `json:"speed"`
-	Current    string     `json:"current"`
-	Started    int64      `json:"started"`
-	Finished   int64      `json:"finished"`
-	Conflicts  []Conflict `json:"conflicts"`
-	Errors     []Error    `json:"errors"`
-	ErrorCount int64      `json:"errorCount"`
+	ID            string     `json:"id"`
+	Kind          JobKind    `json:"kind"`
+	State         JobState   `json:"state"`
+	Machine       string     `json:"machine"`
+	Sources       []Location `json:"sources"`
+	Dest          *Location  `json:"dest,omitempty"`
+	Files         Progress   `json:"files"`
+	Bytes         Progress   `json:"bytes"`
+	Speed         int64      `json:"speed"`
+	Current       string     `json:"current"`
+	Started       int64      `json:"started"`
+	Finished      int64      `json:"finished"`
+	Conflicts     []Conflict `json:"conflicts"`
+	ConflictCount int64      `json:"conflictCount"`
+	Errors        []Error    `json:"errors"`
+	ErrorCount    int64      `json:"errorCount"`
 }
 
 type Error struct {

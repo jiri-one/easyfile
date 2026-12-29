@@ -12,7 +12,7 @@ import (
 )
 
 func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control) error {
-	if _, err := control.Plan(int64(len(undo.Steps)), 0, nil); err != nil {
+	if _, err := control.Plan(int64(len(undo.Steps)), 0, Conflicts{}); err != nil {
 		return err
 	}
 	for _, step := range undo.Steps {
@@ -85,9 +85,9 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 
 type reverseControl struct{ Control }
 
-func (c reverseControl) Plan(_, _ int64, conflicts []api.Conflict) (api.Answer, error) {
-	if len(conflicts) > 0 {
-		return api.Answer{}, &files.Error{Code: files.Exists, Path: conflicts[0].Path}
+func (c reverseControl) Plan(_, _ int64, conflicts Conflicts) (api.Answer, error) {
+	if len(conflicts.Sample) > 0 {
+		return api.Answer{}, &files.Error{Code: files.Exists, Path: conflicts.Sample[0].Path}
 	}
 	return api.Answer{}, nil
 }
