@@ -177,6 +177,24 @@ func TestFTP(t *testing.T) {
 		t.Fatal("source error", err)
 	}
 
+	stage := strings.Repeat("b", 32)
+	tmp := ".small." + stage + ".part"
+	if err := root.WriteFile(tmp, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Put(ctx, "/small", strings.NewReader("new"), files.PutOptions{Size: 3, Stage: stage}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := root.ReadFile("small"); err != nil || string(b) != "new" {
+		t.Fatal(string(b), err)
+	}
+	if _, err := root.Stat(tmp); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale upload", err)
+	}
+	if err := root.Remove("small"); err != nil {
+		t.Fatal(err)
+	}
+
 	o := files.PutOptions{Part: "part", Size: 6}
 	if err = f.Put(ctx, "/data", strings.NewReader("abc"), o); err == nil {
 		t.Fatal("short write")

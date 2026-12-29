@@ -125,6 +125,23 @@ func TestSSH(t *testing.T) {
 		t.Fatal("source error", err)
 	}
 
+	stage := strings.Repeat("b", 32)
+	if err := os.WriteFile(dir+"/.small."+stage+".part", []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Put(ctx, dir+"/small", strings.NewReader("new"), files.PutOptions{Size: 3, Stage: stage}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(dir + "/small"); err != nil || string(b) != "new" {
+		t.Fatal(string(b), err)
+	}
+	if _, err := os.Stat(dir + "/.small." + stage + ".part"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale upload", err)
+	}
+	if err := os.Remove(dir + "/small"); err != nil {
+		t.Fatal(err)
+	}
+
 	p := dir + "/data"
 	o := files.PutOptions{Size: 6, Part: "x"}
 	if err = f.Put(ctx, p, strings.NewReader("abc"), o); err == nil {

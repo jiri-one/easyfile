@@ -292,6 +292,14 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 		}
 	}
 	out, err := f.client.OpenFile(tmp, flags)
+	if err != nil && o.Stage != "" {
+		// SFTP v3 may report a generic failure when the stage already exists.
+		if info, statErr := f.client.Lstat(tmp); statErr == nil && info.Mode().IsRegular() {
+			if err = f.client.Remove(tmp); err == nil {
+				out, err = f.client.OpenFile(tmp, flags)
+			}
+		}
+	}
 	if err != nil {
 		return wrap(p, err)
 	}

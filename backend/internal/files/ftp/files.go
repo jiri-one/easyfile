@@ -387,6 +387,12 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 				return &files.Error{Code: files.Invalid}
 			}
 		} else {
+			if o.Stage != "" {
+				// Some servers leave the tail of a longer upload after STOR.
+				if err := c.Delete(tmp); err != nil && files.CodeOf(wrap(tmp, err)) != files.NotFound {
+					return err
+				}
+			}
 			defer c.Delete(tmp)
 		}
 		if err := c.StorFrom(tmp, remote.UploadReader{Reader: r}, uint64(o.Offset)); err != nil {
