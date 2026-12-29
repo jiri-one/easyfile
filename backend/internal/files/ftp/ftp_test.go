@@ -1,0 +1,170 @@
+package ftp
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+func control(t *testing.T, root *os.Root, conn net.Conn) {
+	defer conn.Close()
+	send := func(s string) { fmt.Fprint(conn, s+"\r\n") }
+	send("220 ready")
+	var l net.Listener
+	var from string
+	var offset int64
+	scan := bufio.NewScanner(conn)
+	for scan.Scan() {
+		cmd, arg, _ := strings.Cut(scan.Text(), " ")
+		name := strings.TrimPrefix(arg, "/")
+		switch cmd {
+		case "USER":
+			if arg != "anonymous" {
+				t.Error("expected anonymous login")
+			}
+			send("230 ok")
+		case "TYPE":
+			send("200 ok")
+		case "PWD":
+			send(`257 "/"`)
+		case "EPSV":
+			var err error
+			l, err = net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			send(fmt.Sprintf("229 (|||%d|)", l.Addr().(*net.TCPAddr).Port))
+		case "SIZE":
+			if i, err := root.Stat(name); err == nil {
+				send(fmt.Sprintf("213 %d", i.Size()))
+			} else {
+				send("550 missing")
+			}
+		case "REST":
+			offset, _ = strconv.ParseInt(arg, 10, 64)
+			send("350 continue")
+		case "STOR", "RETR", "LIST":
+			send("150 data")
+			data, err := l.Accept()
+			l.Close()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if cmd == "LIST" {
+				list, _ := fs.ReadDir(root.FS(), ".")
+				for _, e := range list {
+					i, _ := e.Info()
+					fmt.Fprintf(data, "-rw-r--r-- 1 user group %d Dec 10 12:00 %s\r\n", i.Size(), e.Name())
+				}
+			} else if cmd == "STOR" {
+				f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY, 0600)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				f.Seek(offset, io.SeekStart)
+				io.Copy(f, data)
+				f.Close()
+			} else {
+				f, err := root.Open(name)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				f.Seek(offset, io.SeekStart)
+				io.Copy(data, f)
+				f.Close()
+			}
+			offset = 0
+			data.Close()
+			send("226 ok")
+		case "RNFR":
+			from = name
+			send("350 ok")
+		case "RNTO":
+			if err := root.Rename(from, name); err != nil {
+				t.Error(err)
+			}
+			send("250 ok")
+		case "DELE":
+			root.Remove(name)
+			send("250 ok")
+		case "QUIT":
+			send("221 bye")
+			return
+		default:
+			send("502 unsupported")
+		}
+	}
+}
+
+func TestFTP(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			wg.Go(func() { control(t, root, c) })
+		}
+	})
+	defer func() { l.Close(); wg.Wait() }()
+	ctx := t.Context()
+	f, err := Dial(ctx, api.Connection{Address: l.Addr().String()}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	o := files.PutOptions{Part: "part", Size: 6}
+	if err = f.Put(ctx, "/data", strings.NewReader("abc"), o); err == nil {
+		t.Fatal("short write")
+	}
+	o.Offset, err = f.Partial(ctx, "/data", "part")
+	if err != nil || o.Offset != 3 {
+		t.Fatal(o.Offset, err)
+	}
+	if err = f.Put(ctx, "/data", strings.NewReader("def"), o); err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.List(ctx, "/")
+	if err != nil || len(list) != 1 || list[0].Name != "data" || list[0].Size != 6 {
+		t.Fatal(list, err)
+	}
+	r, err := f.Open(ctx, "/data", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	r.Close()
+	if err != nil || string(b) != "cdef" {
+		t.Fatal(string(b), err)
+	}
+	if err = f.Put(ctx, "/data", strings.NewReader(""), files.PutOptions{}); files.CodeOf(err) != files.Exists {
+		t.Fatal(err)
+	}
+	if err = f.Remove(ctx, "/data"); err != nil {
+		t.Fatal(err)
+	}
+}

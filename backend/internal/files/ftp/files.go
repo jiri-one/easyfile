@@ -1,0 +1,281 @@
+package ftp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	ftp "github.com/jlaffaye/ftp"
+)
+
+var _ files.FS = (*FS)(nil)
+
+func (f *FS) Places(context.Context) ([]api.Place, error) {
+	return []api.Place{{Path: f.home, Kind: api.Home}, {Path: "/", Kind: api.Root}}, nil
+}
+
+func entry(i *ftp.Entry) files.Entry {
+	e := files.Entry{Name: local.Encode(i.Name), Size: int64(i.Size), Kind: files.File, Mode: 0644}
+	if !i.Time.IsZero() {
+		e.Modified = i.Time.UnixNano()
+	}
+	switch i.Type {
+	case ftp.EntryTypeLink:
+		e.Kind = files.Link
+		e.Target = local.Encode(i.Target)
+	case ftp.EntryTypeFolder:
+		e.Kind = files.Dir
+		e.Mode = 0755
+	}
+	return e
+}
+
+func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	out := []files.Entry{}
+	err := f.do(ctx, p, func(c *ftp.ServerConn) error {
+		l, err := c.List(local.Decode(p))
+		if err != nil {
+			return err
+		}
+		for _, i := range l {
+			if i.Name == "." || i.Name == ".." {
+				continue
+			}
+			if i.Name == "" || strings.ContainsAny(i.Name, "/\r\n\x00") {
+				return &files.Error{Code: files.Invalid}
+			}
+			out = append(out, entry(i))
+		}
+		return nil
+	})
+	return out, err
+}
+
+func stat(c *ftp.ServerConn, p string) (files.Entry, error) {
+	if p == "/" {
+		return files.Entry{Kind: files.Dir, Name: "/", Mode: 0755}, nil
+	}
+	if i, err := c.GetEntry(p); err == nil {
+		i.Name = path.Base(p)
+		return entry(i), nil
+	}
+	list, err := c.List(path.Dir(p))
+	if err != nil {
+		return files.Entry{}, err
+	}
+	for _, i := range list {
+		if i.Name == path.Base(p) {
+			if i.Type == ftp.EntryTypeFile && c.IsGetTimeSupported() {
+				if m, err := c.GetTime(p); err == nil {
+					i.Time = m
+				}
+			}
+			return entry(i), nil
+		}
+	}
+	return files.Entry{}, os.ErrNotExist
+}
+func (f *FS) Stat(ctx context.Context, p string) (d files.Details, err error) {
+	err = f.do(ctx, p, func(c *ftp.ServerConn) error {
+		var e error
+		d.Entry, e = stat(c, local.Decode(p))
+		return e
+	})
+	return
+}
+
+type reader struct {
+	*ftp.Response
+	once   sync.Once
+	finish func(error)
+	path   string
+	err    error
+	stop   func() bool
+}
+
+func (r *reader) Close() error {
+	r.once.Do(func() {
+		r.stop()
+		err := r.Response.Close()
+		r.finish(err)
+		r.err = wrap(r.path, err)
+	})
+	return r.err
+}
+func (r *reader) Read(b []byte) (int, error) {
+	n, err := r.Response.Read(b)
+	if err == io.EOF {
+		if e := r.Close(); e != nil {
+			return n, e
+		}
+	} else if err != nil {
+		return n, wrap(r.path, err)
+	}
+	return n, err
+}
+
+func (f *FS) Open(ctx context.Context, p string, offset int64) (io.ReadCloser, error) {
+	if offset < 0 {
+		return nil, &files.Error{Code: files.Invalid}
+	}
+	select {
+	case f.download <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	c, err := f.acquire(ctx)
+	if err != nil {
+		<-f.download
+		return nil, err
+	}
+	finish := func(err error) { f.release(c, err); <-f.download }
+	res, err := c.RetrFrom(local.Decode(p), uint64(offset))
+	if err != nil {
+		finish(err)
+		return nil, wrap(p, err)
+	}
+	return &reader{Response: res, finish: finish, path: p, stop: context.AfterFunc(ctx, func() { res.SetDeadline(time.Now()) })}, nil
+}
+
+func partial(c *ftp.ServerConn, tmp string) (int64, error) {
+	n, err := c.FileSize(tmp)
+	if err == nil {
+		return n, nil
+	}
+	e, err := stat(c, tmp)
+	if files.CodeOf(wrap(tmp, err)) == files.NotFound {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if e.Kind != files.File {
+		return 0, &files.Error{Code: files.Invalid}
+	}
+	return e.Size, nil
+}
+
+func (f *FS) Partial(ctx context.Context, p, part string) (n int64, err error) {
+	tmp, err := remote.PartialName(local.Decode(p), part)
+	if err != nil {
+		return 0, err
+	}
+	err = f.do(ctx, p, func(c *ftp.ServerConn) error {
+		var e error
+		n, e = partial(c, tmp)
+		return e
+	})
+	return
+}
+
+func (f *FS) DropPartial(ctx context.Context, p, part string) error {
+	tmp, err := remote.PartialName(local.Decode(p), part)
+	if err != nil {
+		return err
+	}
+	err = f.do(ctx, p, func(c *ftp.ServerConn) error { return c.Delete(tmp) })
+	if files.CodeOf(err) == files.NotFound {
+		return nil
+	}
+	return err
+}
+
+func rename(c *ftp.ServerConn, src, dst string, replace bool) error {
+	if !replace {
+		_, err := stat(c, dst)
+		if err == nil {
+			return os.ErrExist
+		}
+		if files.CodeOf(wrap(dst, err)) != files.NotFound {
+			return err
+		}
+	}
+	return c.Rename(src, dst)
+}
+func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	tmp, err := remote.UploadName(local.Decode(p), o)
+	if err != nil {
+		return err
+	}
+	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+		if o.Part != "" {
+			n, err := partial(c, tmp)
+			if err != nil {
+				return err
+			}
+			if n != o.Offset {
+				return &files.Error{Code: files.Invalid}
+			}
+		} else {
+			defer c.Delete(tmp)
+		}
+		if err := c.StorFrom(tmp, r, uint64(o.Offset)); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if o.Size >= 0 {
+			n, err := partial(c, tmp)
+			if err != nil {
+				return err
+			}
+			if n != o.Size {
+				return io.ErrUnexpectedEOF
+			}
+		}
+		if o.Modified != nil && c.IsSetTimeSupported() {
+			if err := c.SetTime(tmp, time.Unix(0, *o.Modified)); err != nil && files.CodeOf(wrap(p, err)) != files.Unsupported {
+				return err
+			}
+		}
+		return rename(c, tmp, local.Decode(p), o.Replace)
+	})
+}
+
+func (f *FS) Mkdir(ctx context.Context, p string) error {
+	return f.do(ctx, p, func(c *ftp.ServerConn) error { return c.MakeDir(local.Decode(p)) })
+}
+func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
+	return f.do(ctx, to, func(c *ftp.ServerConn) error { return rename(c, local.Decode(from), local.Decode(to), replace) })
+}
+func (f *FS) Remove(ctx context.Context, p string) error {
+	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+		name := local.Decode(p)
+		e, err := stat(c, name)
+		if err != nil {
+			return err
+		}
+		if e.Kind == files.Dir {
+			return c.RemoveDir(name)
+		}
+		return c.Delete(name)
+	})
+}
+
+func (f *FS) SetAttributes(ctx context.Context, p string, a files.Attributes) error {
+	if a.Modified == nil {
+		return files.Wrap(p, errors.ErrUnsupported)
+	}
+	return f.do(ctx, p, func(c *ftp.ServerConn) error {
+		if !c.IsSetTimeSupported() {
+			return errors.ErrUnsupported
+		}
+		return c.SetTime(local.Decode(p), time.Unix(0, *a.Modified))
+	})
+}
+func (f *FS) Space(ctx context.Context, p string) (files.Space, error) {
+	return files.Space{}, files.Wrap(p, errors.ErrUnsupported)
+}
+func (f *FS) Symlink(ctx context.Context, target, p string) error {
+	return files.Wrap(p, errors.ErrUnsupported)
+}
