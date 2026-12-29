@@ -2,10 +2,12 @@ package ftp
 
 import (
 	"bufio"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
+	"net/http/httptest"
 	"net/textproto"
 	"os"
 	"strconv"
@@ -17,7 +19,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-func control(t *testing.T, root *os.Root, conn net.Conn) {
+func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 	defer conn.Close()
 	send := func(s string) { fmt.Fprint(conn, s+"\r\n") }
 	send("220 ready")
@@ -29,6 +31,16 @@ func control(t *testing.T, root *os.Root, conn net.Conn) {
 		cmd, arg, _ := strings.Cut(scan.Text(), " ")
 		name := strings.TrimPrefix(arg, "/")
 		switch cmd {
+		case "AUTH":
+			if cfg == nil {
+				send("502 unsupported")
+				continue
+			}
+			send("234 start TLS")
+			conn = tls.Server(conn, cfg)
+			scan = bufio.NewScanner(conn)
+		case "PBSZ", "PROT":
+			send("200 ok")
 		case "USER":
 			if arg != "anonymous" {
 				t.Error("expected anonymous login")
@@ -128,12 +140,25 @@ func TestFTP(t *testing.T) {
 			if err != nil {
 				return
 			}
-			wg.Go(func() { control(t, root, c) })
+			wg.Go(func() { control(t, root, c, nil) })
 		}
 	})
 	defer func() { l.Close(); wg.Wait() }()
 	ctx := t.Context()
-	f, err := Dial(ctx, api.Connection{Address: l.Addr().String()}, "")
+	addr := l.Addr().String()
+	for _, tc := range []struct {
+		address, key string
+		code         files.Code
+	}{
+		{"ftps://" + addr, "", files.Unsupported},
+		{addr, "previous", files.HostKeyChanged},
+	} {
+		_, _, err := Dial(ctx, api.Connection{Address: tc.address}, api.Connect{}, tc.key)
+		if files.CodeOf(err) != tc.code {
+			t.Fatal(err)
+		}
+	}
+	f, _, err := Dial(ctx, api.Connection{Address: l.Addr().String()}, api.Connect{}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,5 +203,50 @@ func TestAmbiguous550(t *testing.T) {
 		if files.CodeOf(wrap("", &textproto.Error{Code: 550, Msg: message})) != code {
 			t.Error(message)
 		}
+	}
+}
+
+func TestExplicitTLS(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			wg.Go(func() { control(t, nil, c, server.TLS) })
+		}
+	})
+	defer func() { l.Close(); wg.Wait() }()
+	ctx := t.Context()
+	conn := api.Connection{Address: l.Addr().String()}
+	_, _, err = Dial(ctx, conn, api.Connect{}, "")
+	if files.CodeOf(err) != files.UnknownHost || !strings.HasPrefix(err.Error(), "SHA256:") {
+		t.Fatal(err)
+	}
+	pin := err.Error()
+	f, saved, err := Dial(ctx, conn, api.Connect{HostKey: pin}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if pin != saved {
+		t.Fatal("did not save confirmed key")
+	}
+	conn.Address = "ftps://" + conn.Address
+	f, _, err = Dial(ctx, conn, api.Connect{}, saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	_, _, err = Dial(ctx, conn, api.Connect{HostKey: pin}, "previous")
+	if files.CodeOf(err) != files.HostKeyChanged {
+		t.Fatal(err)
 	}
 }

@@ -2,7 +2,10 @@ package ftp
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -18,24 +21,54 @@ import (
 )
 
 type FS struct {
-	address, user, password, home string
-	tls                           *tls.Config
-	mu                            sync.Mutex
-	closed                        bool
-	slots                         chan *ftp.ServerConn
-	download                      chan struct{}
+	address, user, password, home, key string
+	tls                                *tls.Config
+	mu                                 sync.Mutex
+	closed                             bool
+	slots                              chan *ftp.ServerConn
+	download                           chan struct{}
 }
 
-func Dial(ctx context.Context, conn api.Connection, password string) (*FS, error) {
+func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key string) (*FS, string, error) {
 	address := strings.TrimPrefix(strings.TrimPrefix(conn.Address, "ftps://"), "ftp://")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		host = strings.Trim(address, "[]")
 		address = net.JoinHostPort(host, "21")
 	}
-	f := &FS{address: address, user: conn.User, password: password, slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1)}
-	if strings.HasPrefix(conn.Address, "ftps://") {
-		f.tls = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(4)}
+	f := &FS{
+		address: address, user: conn.User, password: answer.Password, key: key,
+		slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1),
+	}
+	f.tls = &tls.Config{
+		ServerName: host, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(4),
+		// A self-signed certificate can be confirmed by its public key.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(s tls.ConnectionState) error {
+			leaf := s.PeerCertificates[0]
+			fingerprint := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+			pin := "SHA256:" + base64.RawStdEncoding.EncodeToString(fingerprint[:])
+			if f.key != "" {
+				if pin != f.key {
+					return &files.Error{Code: files.HostKeyChanged}
+				}
+				return nil
+			}
+			if answer.HostKey != "" && pin != answer.HostKey {
+				return &files.Error{Code: files.HostKeyChanged}
+			}
+			if answer.HostKey == "" {
+				chain := x509.NewCertPool()
+				for _, cert := range s.PeerCertificates[1:] {
+					chain.AddCert(cert)
+				}
+				if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Intermediates: chain}); err != nil {
+					return &files.Error{Code: files.UnknownHost, Err: errors.New(pin)}
+				}
+			}
+			f.key = pin
+			return nil
+		},
 	}
 	if f.user == "" {
 		f.user = "anonymous"
@@ -44,8 +77,17 @@ func Dial(ctx context.Context, conn api.Connection, password string) (*FS, error
 		}
 	}
 	c, err := f.dial(ctx)
+	if files.CodeOf(err) == files.Unsupported {
+		if key != "" || answer.HostKey != "" {
+			return nil, "", &files.Error{Code: files.HostKeyChanged}
+		}
+		if !strings.HasPrefix(conn.Address, "ftps://") {
+			f.tls = nil
+			c, err = f.dial(ctx)
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, f.key, err
 	}
 	home, err := c.CurrentDir()
 	if err != nil {
@@ -56,7 +98,7 @@ func Dial(ctx context.Context, conn api.Connection, password string) (*FS, error
 	if c.IsTimePreciseInList() {
 		f.slots <- nil
 	}
-	return f, nil
+	return f, f.key, nil
 }
 
 type timedConn struct{ net.Conn }
@@ -97,10 +139,16 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 	}
 	c, err := ftp.Dial(f.address, opts...)
 	if err != nil {
+		if f.tls != nil && !first && files.CodeOf(wrap("", err)) == files.Unsupported {
+			return nil, &files.Error{Code: files.Unsupported}
+		}
 		return nil, &files.Error{Code: files.Offline, Err: err}
 	}
 	if err := c.Login(f.user, f.password); err != nil {
 		c.Quit()
+		if coded, ok := errors.AsType[*files.Error](err); ok {
+			return nil, coded
+		}
 		if files.CodeOf(wrap("", err)) == files.Offline {
 			return nil, &files.Error{Code: files.Offline}
 		}

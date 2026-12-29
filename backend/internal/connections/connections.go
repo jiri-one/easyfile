@@ -298,13 +298,14 @@ func (m *Manager) Connect(ctx context.Context, id string, a api.Connect) (api.Co
 		closeFS(&entry{fs: f})
 		return api.Connection{}, nil, missing
 	}
-	if err == nil {
+	if err == nil || in.Kind == api.FTP && target.Key != "" && files.CodeOf(err) == files.NeedsPassword {
 		e.Key, e.Token = target.Key, target.Token
-		if a.Save {
+		if err == nil && a.Save {
 			e.Password = a.Password
 		}
 		if e.Key != in.Key || e.Token != in.Token || e.Password != in.Password {
-			if err = m.save(); err != nil {
+			if saveErr := m.save(); saveErr != nil {
+				err = saveErr
 				e.saved = in
 			}
 		}
@@ -343,11 +344,12 @@ func (m *Manager) dial(ctx context.Context, v saved, a api.Connect) (files.FS, a
 		}
 		return f, empty, nil
 	case api.FTP:
-		f, err := ftp.Dial(ctx, v.Connection, a.Password)
+		f, key, err := ftp.Dial(ctx, v.Connection, a, v.Key)
+		target := api.Peer{Key: key}
 		if err != nil {
-			return nil, empty, err
+			return nil, target, err
 		}
-		return f, empty, nil
+		return f, target, nil
 	}
 	target := api.Peer{Address: Address(v.Address), Key: v.Key, Token: v.Token}
 	if a.Code != "" {
