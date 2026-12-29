@@ -129,7 +129,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. A partial file counts as progress only when the destination confirms a larger saved size at the next start. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. It marks a job `failed` after three interruptions without anything new being stored. A partial file counts as progress only when the destination confirms a larger saved size at the next start. An orderly shutdown clears that count and a paused job is not counted. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
 
 `POST /v1/jobs` starts one and returns it:
 

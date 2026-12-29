@@ -55,6 +55,7 @@ type record struct {
 type task struct {
 	record
 	manager   *Manager
+	volatile  bool
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wake      chan struct{}
@@ -132,7 +133,10 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	rec.Job = job
 	t := &task{manager: m, record: rec}
 	if err := t.save(); err != nil {
-		return api.Job{}, err
+		if rec.Undo != nil || spec.Kind != api.Delete && spec.Kind != api.Trash || files.CodeOf(err) != files.NoSpace {
+			return api.Job{}, err
+		}
+		t.volatile = true
 	}
 	m.jobs[job.ID] = t
 	t.launch()
@@ -308,7 +312,7 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 }
 
 func (t *task) persist(next record) error {
-	if err := config.Save(t.manager.path(next.Job.ID), next); err != nil {
+	if err := t.write(next); err != nil {
 		return err
 	}
 	t.record = next
@@ -423,7 +427,7 @@ func (m *Manager) detach(t *task, ctx context.Context) {
 		return
 	}
 	// An uninterruptible mount call can outlive a retry or the entire job history.
-	ended := &task{record: t.record, manager: m}
+	ended := &task{record: t.record, manager: m, volatile: t.volatile}
 	ended.Job.State = api.Cancelled
 	m.jobs[id] = ended
 	ended.finish()
@@ -443,4 +447,11 @@ func (m *Manager) forget(t *task) error {
 }
 
 func (m *Manager) path(id string) string { return filepath.Join(m.dir, id+".json") }
-func (t *task) save() error              { return config.Save(t.manager.path(t.Job.ID), t.record) }
+func (t *task) save() error              { return t.write(t.record) }
+
+func (t *task) write(r record) error {
+	if t.volatile {
+		return nil
+	}
+	return config.Save(t.manager.path(r.Job.ID), r)
+}

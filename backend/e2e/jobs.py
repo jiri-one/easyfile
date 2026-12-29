@@ -165,6 +165,25 @@ def test_full_disk(c):
 
 
 @tmpfs
+def test_delete_on_full_state_disk(c):
+    pc, filler, old = c.pc, c.disk / 'large', c.pc.home / 'old'
+    pc.end()
+    pc.env['XDG_STATE_HOME'] = str(c.disk)
+    pc.start()
+    old.write_text('old')
+    big_file(filler, shutil.disk_usage(c.disk).free)
+    assert shutil.disk_usage(c.disk).free == 0
+    fails('no_space', pc.start_job, 'copy', [old], c.disk)
+    pc.clean('trash', [old])
+    assert not old.exists()
+    job = pc.clean('delete', [filler])
+    assert not filler.exists() and shutil.disk_usage(c.disk).free > 0
+    pc.end()
+    pc.start()
+    fails('not_found', pc.get, f"/v1/jobs/{job['id']}")
+
+
+@tmpfs
 def test_retry_whole_job_after_disk_fills(c):
     pc, target = c.pc, c.disk
     sources = [pc.home / name for name in ('one', 'two', 'three')]
