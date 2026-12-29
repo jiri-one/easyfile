@@ -237,6 +237,8 @@ For a direct transfer the app’s backend sends one `peer` with the job. All loc
 
 Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations. A backend following the job can add `follow=1` to `POST /v1/jobs` and `GET /v1/jobs/{id}` to receive an empty `sources` array. It already has the selection.
 
+A backend advertising `EasyFile-Batch: 1` on `stat` or `stats` accepts `POST /v1/batch/list`, `POST /v1/batch/mkdir` and `POST /v1/batch/attributes` from peers. Each request contains an array of 1–16 independent operations on this machine, up to 256 KiB. Every item has a `path`. Folder creation takes `mode` and setting attributes takes both `mode` and `modified`. The same ticket checks apply to each path as for individual requests. Results are in request order, each with `{"ok":true}` or `{"error": …}`. A successful listing includes `entries` when nonempty or `"separate":true` to request that folder individually. Older peers keep using individual requests.
+
 A backend following a job reports `invalid` for unknown kinds, states or error codes and for negative counts. Missing lists become empty arrays. It trims remote error messages to 1 KiB and error paths and the current file name to 4 KiB, keeping whole UTF-8 characters.
 
 `POST /v1/tickets` accepts `{"paths": ["/srv/data/a", "/srv/data/b"], "rights": "read"}` and returns `{"id", "token"}`. The issuing backend stores the paths, rights and optional names. The JWT identifies the ticket by `jti`, so its length is independent of the number of files. A ticket expires after seven days. `DELETE /v1/tickets/{id}` ends the ticket and interrupts open requests using it.

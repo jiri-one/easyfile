@@ -23,7 +23,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	if err := p.work(cancel, p.file, func(pending chan<- *item) { p.schedule(pending, cancel) }); err != nil {
 		return err
 	}
-	p.bottomUp(levels, p.finishDirectory)
+	p.bottomUp(levels, false)
 	if err := context.Cause(p.ctx); err != nil {
 		return err
 	}
@@ -36,7 +36,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 		}
 	}
 	if p.spec.Kind == api.Move || p.spec.Kind == api.Delete {
-		p.bottomUp(levels, p.removeDirectory)
+		p.bottomUp(levels, true)
 	}
 	return context.Cause(p.ctx)
 }
@@ -153,7 +153,7 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 			case t.whole:
 				// A cross-device rename can add new descendants to the plan.
 				count := len(p.items)
-				p.prepare(t, cancel)
+				p.prepare(t, cancel, nil)
 				levels.add(p.items[count:])
 			case t.existing != nil:
 				check = append(check, t)
@@ -163,7 +163,7 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 		}
 		_, batch := p.dest.(files.BatchStatter)
 		_, disk := p.dest.(*local.FS)
-		if (batch || disk) && len(check) > 1 {
+		if (batch || disk) && len(check) > 0 {
 			for group := range slices.Chunk(check, files.MaxStats) {
 				if err := p.checkFolders(group, cancel); err != nil {
 					return nil, err
@@ -172,7 +172,9 @@ func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, 
 		} else {
 			create = append(create, check...)
 		}
-		p.parallel(len(create), func(i int) { p.prepare(create[i], cancel) })
+		p.folders(create, "mkdir", func(t *item, result *remote.BatchResult) {
+			p.prepare(t, cancel, result)
+		})
 		if err := context.Cause(p.ctx); err != nil {
 			return nil, err
 		}
@@ -197,10 +199,10 @@ func (p *plan) checkFolders(group []*item, cancel context.CancelCauseFunc) error
 	for i, t := range group {
 		r := found[i]
 		if r.Err != nil {
-			p.prepare(t, cancel)
+			p.prepare(t, cancel, nil)
 			continue
 		}
-		if r.Details.Entry.Kind != files.Dir || r.Details.Inode != t.existing.Inode {
+		if !sameFolder(t, r.Details) {
 			p.problem(t, changed(t.target()), true)
 			t.skip = true
 		}
@@ -208,11 +210,18 @@ func (p *plan) checkFolders(group []*item, cancel context.CancelCauseFunc) error
 	return nil
 }
 
-func (p *plan) prepare(t *item, cancel context.CancelCauseFunc) {
+func (p *plan) prepare(t *item, cancel context.CancelCauseFunc, result *remote.BatchResult) {
 	if p.ctx.Err() != nil {
 		return
 	}
-	if err := p.write(t, p.directory); err != nil {
+	if err := p.write(t, func(t *item) error {
+		if result != nil {
+			err := result.Err()
+			result = nil
+			return err
+		}
+		return p.directory(t)
+	}); err != nil {
 		if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 			cancel(err)
 			return
@@ -257,13 +266,17 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 	}
 }
 
+func sameFolder(t *item, now files.Details) bool {
+	return now.Entry.Kind == files.Dir && now.Device == t.existing.Device && now.Inode == t.existing.Inode
+}
+
 func (p *plan) directory(task *item) error {
 	if task.existing != nil {
 		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
 			return err
 		}
-		if info.Entry.Kind != files.Dir || info.Inode != task.existing.Inode {
+		if !sameFolder(task, info) {
 			return changed(task.target())
 		}
 		return nil
@@ -378,7 +391,7 @@ func (p *plan) unchanged(task *item) error {
 	return nil
 }
 
-func (p *plan) bottomUp(levels directories, do func(*item)) {
+func (p *plan) bottomUp(levels directories, remove bool) {
 	if len(levels) == 0 {
 		return
 	}
@@ -391,12 +404,27 @@ func (p *plan) bottomUp(levels directories, do func(*item)) {
 		if p.ctx.Err() != nil {
 			return
 		}
-		p.parallel(len(level), func(i int) {
-			t := level[i]
-			if !t.skip && !t.renamed && p.ctx.Err() == nil {
-				do(t)
+		if remove {
+			p.parallel(len(level), func(i int) {
+				t := level[i]
+				if !t.skip && !t.renamed && p.ctx.Err() == nil {
+					p.removeDirectory(t)
+				}
+			})
+		} else {
+			var set []*item
+			for _, t := range level {
+				if t.skip || t.renamed {
+					continue
+				}
+				if p.needsMetadata(t) {
+					set = append(set, t)
+				} else {
+					p.finishedDirectory(t, nil)
+				}
 			}
-		})
+			p.folders(set, "attributes", p.finishDirectory)
+		}
 		// Siblings must not update their shared parent concurrently.
 		for _, t := range level {
 			if (!t.complete || t.incomplete) && t.parent != nil {
@@ -406,8 +434,20 @@ func (p *plan) bottomUp(levels directories, do func(*item)) {
 	}
 }
 
-func (p *plan) finishDirectory(t *item) {
-	if err := retry(p.control, func() error { return p.finishDir(t) }); err != nil {
+func (p *plan) finishDirectory(t *item, result *remote.BatchResult) {
+	err := retry(p.control, func() error {
+		if result != nil {
+			err := result.Err()
+			result = nil
+			return metadataError(err)
+		}
+		return p.finishDir(t)
+	})
+	p.finishedDirectory(t, err)
+}
+
+func (p *plan) finishedDirectory(t *item, err error) {
+	if err != nil {
 		t.incomplete = true
 		p.problem(t, err, false)
 	}
@@ -477,18 +517,23 @@ func (p *plan) removeDirectory(t *item) {
 	}
 }
 
-func (p *plan) finishDir(task *item) error {
+func (p *plan) needsMetadata(task *item) bool {
 	_, merged := p.options.Folders[task.target()]
-	if p.dest == nil || task.existing != nil && (!p.options.Resume || merged) || task.entry.Mode == 0 && task.entry.Modified == 0 {
-		return nil
-	}
+	return p.dest != nil && (task.existing == nil || p.options.Resume && !merged) &&
+		(task.entry.Mode != 0 || task.entry.Modified != 0)
+}
+
+func (p *plan) finishDir(task *item) error {
 	_, srcLocal := task.place().(*local.FS)
 	_, dstLocal := p.dest.(*local.FS)
 	if srcLocal && dstLocal {
 		return local.CopyDirMetadata(task.source().Path, task.target(), task.entry)
 	}
 	attrs := files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified}
-	err := p.dest.SetAttributes(p.ctx, task.target(), attrs)
+	return metadataError(p.dest.SetAttributes(p.ctx, task.target(), attrs))
+}
+
+func metadataError(err error) error {
 	if files.CodeOf(err) == files.Unsupported {
 		return nil
 	}

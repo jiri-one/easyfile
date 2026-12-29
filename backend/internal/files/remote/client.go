@@ -24,6 +24,7 @@ type Client struct {
 	target    api.Peer
 	transport *http.Transport
 	current   atomic.Pointer[string]
+	batches   atomic.Bool
 	find      func(context.Context, string) string
 	observe   func(error)
 	mu        sync.Mutex
@@ -97,6 +98,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if endpoint == "stat" || endpoint == "stats" {
+			c.batches.Store(resp.Header.Get("EasyFile-Batch") == "1")
+		}
 		return resp, nil
 	}
 	defer resp.Body.Close()
@@ -144,6 +148,7 @@ var replyLimits = jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(
 	limitItems[api.Trashed](1<<20),
 	limitItems[api.Place](1<<14),
 	limitItems[api.StatResult](files.MaxStats),
+	limitItems[BatchResult](BatchSize),
 	limitItems[api.Location](1<<20),
 	limitItems[api.Conflict](1000),
 	limitItems[api.Error](101),

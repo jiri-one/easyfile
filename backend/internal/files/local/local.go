@@ -81,16 +81,20 @@ func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, e
 	if err != nil {
 		return nil, err
 	}
+	return entries, CheckTree(dir, entries)
+}
+
+func CheckTree(dir string, entries []files.Entry) error {
 	prefix := len(Decode(dir))
 	if dir != "/" {
 		prefix++
 	}
 	for _, entry := range entries {
 		if prefix+len(Decode(entry.Name)) > 4096 {
-			return nil, &files.Error{Code: files.Invalid, Path: dir, Err: syscall.ENAMETOOLONG}
+			return &files.Error{Code: files.Invalid, Path: dir, Err: syscall.ENAMETOOLONG}
 		}
 	}
-	return entries, nil
+	return nil
 }
 
 func (f *FS) NetworkMounts(ctx context.Context, folder string) map[string]bool {

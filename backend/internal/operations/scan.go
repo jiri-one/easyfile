@@ -209,7 +209,7 @@ func (p *walk) scanFolders() error {
 	}
 	p.children = make(map[*item][]item)
 	width := p.workers * 2
-	if _, batch := p.dest.(files.BatchStatter); batch {
+	if _, batch := p.dest.(files.BatchStatter); batch || remote.BatchPeer(p.pending[0].parent.place()) != nil {
 		width = 256
 	}
 	for len(p.pending) > 0 {
@@ -219,19 +219,7 @@ func (p *walk) scanFolders() error {
 		if disk, ok := group[0].parent.place().(*local.FS); ok {
 			ctx = disk.WithMountTable(ctx)
 		}
-		p.parallel(len(group), func(i int) {
-			f := &group[i]
-			if f.err = p.control.Check(); f.err != nil {
-				return
-			}
-			t := f.parent
-			f.entries, f.err = local.ListTree(ctx, t.place(), t.source().Path)
-			if f.err == nil && t.entry.Mode == 0 && t.entry.Modified == 0 {
-				if d, err := t.place().Stat(p.ctx, t.source().Path); err == nil && d.Entry.Kind == files.Dir {
-					t.entry.Mode, t.entry.Modified = d.Entry.Mode, d.Entry.Modified
-				}
-			}
-		})
+		p.readFolders(ctx, group)
 		if err := p.control.Check(); err != nil {
 			return err
 		}

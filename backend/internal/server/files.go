@@ -20,6 +20,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("GET /v1/list", s.file(list))
 	s.Mux.HandleFunc("GET /v1/stat", s.file(stat))
 	s.Mux.HandleFunc("POST /v1/stats", s.stats)
+	s.Mux.HandleFunc("POST /v1/batch/{action}", s.batch)
 	s.Mux.HandleFunc("GET /v1/size", s.file(size))
 	s.Mux.HandleFunc("GET /v1/space", s.file(space))
 	s.Mux.HandleFunc("POST /v1/sync", s.file(syncFolder))
@@ -147,6 +148,7 @@ func list(ctx context.Context, req *fileRequest) (any, error) {
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("EasyFile-Batch", "1")
 	var req struct {
 		FS    string
 		Paths []string
@@ -201,6 +203,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 func stat(ctx context.Context, req *fileRequest) (any, error) {
+	req.header.Set("EasyFile-Batch", "1")
 	if name := req.request.URL.Query().Get("probe"); name != "" {
 		f, ok := req.place.(*ticketFS)
 		if !ok || f.access.Rights == api.Read {

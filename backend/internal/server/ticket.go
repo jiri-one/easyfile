@@ -59,14 +59,14 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 
 func permits(a *peer.Access, r *http.Request) bool {
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/stat", "POST /v1/stats", "GET /v1/list", "GET /v1/space":
+	case "GET /v1/stat", "POST /v1/stats", "GET /v1/list", "GET /v1/space", "POST /v1/batch/list":
 		return true
 	case "GET /v1/content":
 		return a.Rights == api.Read || a.Rights == api.ReadMove
 	case "DELETE /v1/entry":
 		return a.Rights == api.ReadMove
 	case "POST /v1/sync", "GET /v1/partial", "DELETE /v1/partial", "PUT /v1/content", "POST /v1/create",
-		"POST /v1/mkdir", "POST /v1/symlink", "POST /v1/attributes":
+		"POST /v1/mkdir", "POST /v1/symlink", "POST /v1/attributes", "POST /v1/batch/mkdir", "POST /v1/batch/attributes":
 		return a.Rights == api.Write
 	default:
 		return false
