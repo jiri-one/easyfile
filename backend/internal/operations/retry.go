@@ -7,7 +7,7 @@ import (
 )
 
 type retryPath struct {
-	fs, peer, name string
+	fs, name string
 }
 
 type selection struct {
@@ -18,9 +18,6 @@ type selection struct {
 type RetrySet map[retryPath]selection
 
 func retryKey(loc api.Location) retryPath {
-	if loc.Peer != nil {
-		return retryPath{peer: loc.Peer.Key, name: loc.Path}
-	}
 	return retryPath{fs: orLocal(loc.FS), name: loc.Path}
 }
 

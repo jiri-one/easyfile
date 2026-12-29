@@ -55,8 +55,8 @@ func (p *plan) writeLink(task *item) error {
 func (p *plan) partID(task *item) string {
 	source := task.source()
 	id := orLocal(source.FS)
-	if source.Peer != nil {
-		id = source.Peer.Key
+	if id == api.PeerFS {
+		id = p.spec.Peer.Key
 	}
 	key := fmt.Sprintf("%s\x00%s\x00%s\x00%d:%d",
 		p.options.JobID, id, source.Path, task.entry.Size, task.entry.Modified)

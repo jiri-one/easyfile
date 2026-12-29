@@ -7,15 +7,14 @@ const (
 	Version = 1
 	Port    = 13279
 	Local   = "local"
+	PeerFS  = "peer"
 )
 
 type Location struct {
 	FS   string `json:"fs,omitempty"`
 	Path string `json:"path"`
-	Peer *Peer  `json:"peer,omitempty"`
 }
 
-// Peer lets the backend that runs a job reach files on another paired machine.
 type Peer struct {
 	Address string `json:"address"`
 	Key     string `json:"key"`
@@ -100,6 +99,7 @@ const (
 )
 
 type JobSpec struct {
+	Peer      *Peer      `json:"peer,omitempty"`
 	Kind      JobKind    `json:"kind"`
 	Sources   []Location `json:"sources"`
 	Dest      *Location  `json:"dest,omitempty"`

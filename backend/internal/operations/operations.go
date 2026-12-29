@@ -120,18 +120,20 @@ func Validate(spec api.JobSpec) error {
 	default:
 		return invalid("")
 	}
+	usesPeer := spec.Dest != nil && spec.Dest.FS == api.PeerFS
 	for _, src := range spec.Sources {
+		usesPeer = usesPeer || src.FS == api.PeerFS
 		if !local.ValidPath(src.Path) || path.Clean(src.Path) == "/" {
 			return invalid(src.Path)
 		}
+	}
+	if usesPeer != (spec.Peer != nil) {
+		return invalid("")
 	}
 	return nil
 }
 
 func sameFS(a, b api.Location) bool {
-	if a.Peer != nil || b.Peer != nil {
-		return a.Peer != nil && b.Peer != nil && a.Peer.Key == b.Peer.Key
-	}
 	return orLocal(a.FS) == orLocal(b.FS)
 }
 func orLocal(id string) string {

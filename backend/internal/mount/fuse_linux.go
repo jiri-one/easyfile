@@ -56,7 +56,7 @@ func detach(dir string) error {
 }
 
 func (m *Mount) LocalPath(ctx context.Context, l api.Location) (string, error) {
-	if !local.ValidPath(l.Path) || l.Peer != nil || l.FS == "" || l.FS == "." ||
+	if !local.ValidPath(l.Path) || l.FS == "" || l.FS == "." ||
 		l.FS == ".." || strings.Contains(l.FS, "/") {
 		return "", &files.Error{Code: files.Invalid}
 	}

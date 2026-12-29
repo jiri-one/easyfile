@@ -65,7 +65,6 @@ var (
 )
 
 func publicLocation(loc api.Location) api.Location {
-	loc.Peer = nil
 	if loc.FS == "" {
 		loc.FS = api.Local
 	}
@@ -82,6 +81,9 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	}
 	var d *mirror
 	if owner == "" {
+		if spec.Peer != nil {
+			return api.Job{}, invalid
+		}
 		d = route(spec, peers)
 		request = ""
 	}
@@ -134,7 +136,7 @@ func (t *task) launch(resume bool) {
 	t.lastBytes = 0
 	t.emit()
 	if t.Remote != nil {
-		go t.follow(t.ctx, *t.Remote, t.Job.ID)
+		go t.follow(t.ctx, *t.Remote, t.Job.ID, t.Spec)
 		return
 	}
 	go t.run(resume, t.record)
@@ -154,7 +156,7 @@ func (t *task) run(resume bool, input record) {
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
 		if err == nil {
-			undo, err = operations.Run(t.ctx, m.resolver, input.Spec, t, options)
+			undo, err = t.execute(input.Spec, options)
 		}
 	}
 	m.mu.Lock()
@@ -257,9 +259,9 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	m.mu.Lock()
 	t := m.find(owner, id)
 	if t != nil && t.Remote != nil {
-		d, finished := *t.Remote, t.Job.Finished != 0
+		d, finished, spec := *t.Remote, t.Job.Finished != 0, t.Spec
 		m.mu.Unlock()
-		return m.forward(t, d, finished, action, answer)
+		return m.forward(t, d, finished, action, answer, spec)
 	}
 	defer m.mu.Unlock()
 	if t == nil {

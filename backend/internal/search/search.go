@@ -37,7 +37,7 @@ type scan struct {
 }
 
 func Start(ctx context.Context, place files.FS, q api.Search) (<-chan Result, error) {
-	if !local.ValidPath(q.Path) || q.Peer != nil || q.Kind != "" && q.Kind != files.Dir && q.Kind != files.File {
+	if !local.ValidPath(q.Path) || q.Kind != "" && q.Kind != files.Dir && q.Kind != files.File {
 		return nil, &files.Error{Code: files.Invalid}
 	}
 	q.Path = path.Clean(q.Path)

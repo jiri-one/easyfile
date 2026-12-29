@@ -36,14 +36,14 @@ func route(spec api.JobSpec, peers Peers) *mirror {
 		return nil
 	}
 	for _, src := range spec.Sources {
-		if src.FS != from || src.Peer != nil {
+		if src.FS != from {
 			return nil
 		}
 	}
 	if spec.Dest == nil || spec.Dest.FS == from {
 		return &mirror{Machine: from}
 	}
-	if _, ok := peers.Peer(spec.Dest.FS); !ok || spec.Dest.Peer != nil {
+	if _, ok := peers.Peer(spec.Dest.FS); !ok {
 		return nil
 	}
 	return &mirror{Machine: spec.Dest.FS, Issuer: from}
@@ -67,7 +67,6 @@ func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.Jo
 		dest := *spec.Dest
 		spec.Dest = &dest
 	}
-	var target *api.Peer
 	if d.Issuer != "" {
 		client, err := m.client(ctx, d.Issuer)
 		if err != nil {
@@ -89,18 +88,18 @@ func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.Jo
 				return spec, err
 			}
 		}
-		target = client.WithTicket(d.Ticket)
+		spec.Peer = client.WithTicket(d.Ticket)
 	}
 	for i := range spec.Sources {
 		spec.Sources[i].FS = api.Local
-		if !d.Push && target != nil {
-			spec.Sources[i].FS, spec.Sources[i].Peer = "", target
+		if !d.Push && spec.Peer != nil {
+			spec.Sources[i].FS = api.PeerFS
 		}
 	}
 	if spec.Dest != nil {
 		spec.Dest.FS = api.Local
 		if d.Push {
-			spec.Dest.FS, spec.Dest.Peer = "", target
+			spec.Dest.FS = api.PeerFS
 		}
 	}
 	return spec, nil
@@ -135,7 +134,7 @@ func (t *task) rememberRemote(d mirror) error {
 	return t.persist(next)
 }
 
-func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, error) {
+func (t *task) poll(ctx context.Context, d *mirror, request string, input api.JobSpec) (api.Job, error) {
 	m := t.manager
 	var job api.Job
 	runner, err := m.client(ctx, d.Machine)
@@ -146,7 +145,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, nil, nil, &job)
 		return job, err
 	}
-	spec, err := d.spec(ctx, m, t.Spec)
+	spec, err := d.spec(ctx, m, input)
 	if err != nil {
 		return job, err
 	}
@@ -168,7 +167,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
 		}
 		d.Machine, d.Issuer, d.Push = d.Issuer, d.Machine, true
-		return t.poll(ctx, d, request)
+		return t.poll(ctx, d, request, input)
 	}
 	if err != nil {
 		return job, err
@@ -180,14 +179,14 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 	return job, t.rememberRemote(*d)
 }
 
-func (t *task) follow(ctx context.Context, d mirror, request string) {
+func (t *task) follow(ctx context.Context, d mirror, request string, input api.JobSpec) {
 	m := t.manager
 	delay := time.Second
 	for ctx.Err() == nil {
 		m.mu.Lock()
 		wake := t.wake
 		m.mu.Unlock()
-		job, err := t.poll(ctx, &d, request)
+		job, err := t.poll(ctx, &d, request, input)
 		if ctx.Err() != nil {
 			return
 		}
@@ -288,7 +287,8 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 }
 
 // No manager lock may be held while the other backend is answering.
-func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer) error {
+func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer,
+	input api.JobSpec) error {
 	if d.ID == "" {
 		return m.beforeDispatch(t, action)
 	}
@@ -316,7 +316,7 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		body = answer
 	}
 	if action == "retry" && d.Issuer != "" {
-		spec, err := d.spec(ctx, m, t.Spec)
+		spec, err := d.spec(ctx, m, input)
 		if err != nil {
 			return err
 		}
@@ -363,50 +363,47 @@ func (m *Manager) RetryWithTicket(owner, id string, spec api.JobSpec) error {
 	if t.Job.Finished == 0 || t.Job.ErrorCount == 0 || owner == "" {
 		return invalid
 	}
-	var target *api.Peer
-	if spec.Dest != nil {
-		target = spec.Dest.Peer
-	}
-	if target == nil && len(spec.Sources) > 0 {
-		target = spec.Sources[0].Peer
-	}
-	if target == nil {
+	if t.Spec.Peer == nil || spec.Peer == nil || t.Spec.Peer.Key != spec.Peer.Key {
 		return invalid
 	}
-	update := func(loc *api.Location) {
-		if loc != nil && loc.Peer != nil && loc.Peer.Key == target.Key {
-			loc.Peer = target
-		}
-	}
 	next := t.record
-	next.Spec.Sources = slices.Clone(t.Spec.Sources)
-	for i := range next.Spec.Sources {
-		update(&next.Spec.Sources[i])
-	}
-	if t.Spec.Dest != nil {
-		dest := *t.Spec.Dest
-		update(&dest)
-		next.Spec.Dest = &dest
-	}
+	next.Spec.Peer = spec.Peer
 	return t.retry(next)
+}
+
+type peerResolver struct {
+	operations.Resolver
+	client *remote.Client
+}
+
+func (r peerResolver) Resolve(ctx context.Context, loc api.Location) (files.FS, error) {
+	if loc.FS == api.PeerFS {
+		return r.client, nil
+	}
+	return r.Resolver.Resolve(ctx, loc)
+}
+
+func (t *task) execute(spec api.JobSpec, options operations.Options) (operations.Undo, error) {
+	resolver := t.manager.resolver
+	if spec.Peer != nil {
+		client := remote.New(*spec.Peer)
+		defer client.Close()
+		resolver = peerResolver{resolver, client}
+	}
+	return operations.Run(t.ctx, resolver, spec, t, options)
 }
 
 func CheckPeer(ctx context.Context, spec api.JobSpec) error {
 	var first *api.Location
 	check := func(loc api.Location) error {
-		if loc.FS != "" && loc.FS != api.Local {
+		switch loc.FS {
+		case "", api.Local:
+		case api.PeerFS:
+			if first == nil {
+				first = &loc
+			}
+		default:
 			return &files.Error{Code: files.Unauthorized}
-		}
-		if loc.Peer == nil {
-			return nil
-		}
-		if loc.Peer.Token == "" || len(loc.Peer.Key) != 52 || loc.Peer.Address == "" {
-			return invalid
-		}
-		if first == nil {
-			first = &loc
-		} else if *loc.Peer != *first.Peer {
-			return invalid
 		}
 		return nil
 	}
@@ -421,11 +418,17 @@ func CheckPeer(ctx context.Context, spec api.JobSpec) error {
 		}
 	}
 	if first == nil {
+		if spec.Peer != nil {
+			return invalid
+		}
 		return nil
+	}
+	if spec.Peer == nil || spec.Peer.Token == "" || len(spec.Peer.Key) != 52 || spec.Peer.Address == "" {
+		return invalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	client := remote.New(*first.Peer)
+	client := remote.New(*spec.Peer)
 	defer client.Close()
 	_, err := client.Stat(ctx, first.Path)
 	if files.CodeOf(err) == files.Offline || ctx.Err() != nil {

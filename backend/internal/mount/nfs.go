@@ -139,7 +139,7 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	for i, l := range locations {
-		if l.Peer != nil || l.FS != "" && l.FS != api.Local || !local.ValidPath(l.Path) {
+		if l.FS != "" && l.FS != api.Local || !local.ValidPath(l.Path) {
 			continue
 		}
 		p := path.Clean(l.Path)

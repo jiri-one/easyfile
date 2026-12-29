@@ -110,7 +110,7 @@ func (s *Server) Resolve(ctx context.Context, l api.Location) (files.FS, error) 
 	if l.FS == "" {
 		l.FS = api.Local
 	}
-	if l.FS == api.Local && l.Peer == nil {
+	if l.FS == api.Local {
 		if m, ok := ctx.Value(machineKey{}).(machine); ok && m.fs != nil {
 			return m.fs, nil
 		}

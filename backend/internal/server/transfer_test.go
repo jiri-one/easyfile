@@ -3,10 +3,12 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -263,5 +265,40 @@ func TestUnpackNeedsReachableSource(t *testing.T) {
 	if len(job.Errors) != 1 || job.Errors[0].Code != files.Offline ||
 		!strings.Contains(job.Errors[0].Message, "cannot reach each other") {
 		t.Fatal(job)
+	}
+}
+
+func TestDirectSelectionReusesConnections(t *testing.T) {
+	pc, a, b := testServer(t), testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	ordinary := a.Mux
+	a.Mux = http.NewServeMux()
+	var clients sync.Map
+	a.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/content" {
+			clients.Store(r.RemoteAddr, true)
+		}
+		ordinary.ServeHTTP(w, r)
+	})
+	from := connectPeer(t, pc, a, "phone", true)
+	to := connectPeer(t, pc, b, "nas", true)
+	spec := api.JobSpec{Kind: api.Copy, Dest: &api.Location{FS: to, Path: b.Dirs.Home}}
+	for i := range 48 {
+		name := fmt.Sprintf("%s/item%d", a.Dirs.Home, i)
+		if err := os.WriteFile(name, []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		spec.Sources = append(spec.Sources, api.Location{FS: from, Path: name})
+	}
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job = waitJob(t, pc, job.ID, api.Done)
+	count := 0
+	clients.Range(func(_, _ any) bool { count++; return true })
+	if job.ErrorCount != 0 || job.Files.Done != 48 || count == 0 || count > 12 {
+		t.Fatalf("%d connections for %d files, errors %v", count, job.Files.Done, job.Errors)
 	}
 }

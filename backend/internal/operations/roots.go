@@ -15,11 +15,6 @@ type sourceGroup struct {
 	indices []int
 }
 
-type sourceKey struct {
-	fs   string
-	peer api.Peer
-}
-
 func WriteTicket(spec api.JobSpec) api.TicketRequest {
 	req := api.TicketRequest{Rights: api.Write, Paths: []string{spec.Dest.Path}}
 	switch {
@@ -44,7 +39,7 @@ func (p *plan) roots(resolver Resolver) error {
 			return err
 		}
 		var roots []*item
-		groups := map[sourceKey]*sourceGroup{}
+		groups := map[string]*sourceGroup{}
 		for _, src := range block {
 			src.Path = path.Clean(src.Path)
 			name := used.reserve(path.Base(src.Path))
@@ -54,10 +49,7 @@ func (p *plan) roots(resolver Resolver) error {
 			if _, wanted := p.options.Retry[retryKey(src)]; len(p.options.Retry) > 0 && !wanted {
 				continue
 			}
-			key := sourceKey{fs: orLocal(src.FS)}
-			if src.Peer != nil {
-				key.peer = *src.Peer
-			}
+			key := orLocal(src.FS)
 			group := groups[key]
 			if group == nil {
 				place, err := resolver.Resolve(p.ctx, src)

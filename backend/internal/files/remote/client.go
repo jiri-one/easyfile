@@ -154,7 +154,6 @@ func (c *Client) Places(ctx context.Context) ([]api.Place, error) {
 
 func (c *Client) Search(ctx context.Context, q api.Search) (io.ReadCloser, error) {
 	q.Location.FS = api.Local
-	q.Location.Peer = nil
 	data, err := json.Marshal(q)
 	if err != nil {
 		return nil, err

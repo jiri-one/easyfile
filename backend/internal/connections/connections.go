@@ -19,7 +19,6 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/ftp"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
-	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/files/sftp"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
@@ -251,12 +250,6 @@ func (m *Manager) Peer(id string) (api.Peer, bool) {
 }
 
 func (m *Manager) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
-	if l.Peer != nil {
-		if l.Peer.Token == "" || l.Peer.Key == "" {
-			return nil, invalid
-		}
-		return remote.New(*l.Peer), nil
-	}
 	_, f, err := m.Connect(ctx, l.FS, api.Connect{})
 	return f, err
 }

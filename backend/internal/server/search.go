@@ -19,7 +19,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &query) {
 		return
 	}
-	if !local.ValidPath(query.Path) || query.Peer != nil {
+	if !local.ValidPath(query.Path) {
 		writeError(w, invalid)
 		return
 	}
