@@ -410,3 +410,25 @@ def test_cancel_after_removing_the_source(c):
     assert pc.wait(job)['state'] == 'cancelled'
     wait_for(lambda: not tickets(nas), 'ticket removal without saved connection', timeout=5)
     assert (nas.home / 'file').read_text() == 'nas'
+
+
+def test_retry_with_offline_runner(c):
+    pc, nas, server = c.pc, c.nas, c.server
+    for m in (nas, server):
+        (m.home / 'file').write_text(m.name)
+    job = pc.start_job('copy', [('nas', nas.home / 'file')], ('server', server.home), conflicts='ask')
+    pc.wait(job, {'asking'})
+    path = f"/v1/jobs/{job['id']}"
+    pc.post(path + '/cancel')
+    pc.wait(job, {'cancelled'})
+    server.crash()
+    fails('offline', pc.post, path + '/retry')
+    wait_for(lambda: not tickets(nas), 'ticket removal after a refused retry')
+    assert pc.wait(job)['state'] == 'cancelled'
+    server.start()
+    pc.post(path + '/retry')
+    pc.wait(job, {'asking'})
+    pc.post(path + '/answer', conflicts='overwrite')
+    success(pc.wait(job))
+    assert (server.home / 'file').read_text() == 'nas'
+    wait_for(lambda: not tickets(nas), 'ticket removal after a successful retry')

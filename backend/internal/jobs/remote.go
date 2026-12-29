@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -508,9 +510,24 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		}
 		body = spec
 	}
-	if err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil); err != nil {
+	var sent, answered atomic.Bool
+	if action == "retry" {
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+			WroteRequest:         func(info httptrace.WroteRequestInfo) { sent.Store(info.Err == nil) },
+			GotFirstResponseByte: func() { answered.Store(true) },
+		})
+	}
+	err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil)
+	// A runner may have accepted the retry even though the reply never arrived.
+	if err != nil && (!sent.Load() || answered.Load()) {
 		if action == "retry" {
-			d.revoke(ctx, m)
+			p, saveErr := m.retire(&d)
+			if p != nil {
+				go m.revokeLater(p)
+			}
+			if saveErr != nil {
+				return saveErr
+			}
 		}
 		return err
 	}

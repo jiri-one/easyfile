@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -618,5 +619,80 @@ func waitForRevocation(t *testing.T, source *Server) {
 			t.Fatal("ticket remained after job")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestDirectRetryAfterLostReply(t *testing.T) {
+	for _, lost := range []string{"order", "retry", "refused"} {
+		t.Run(lost, func(t *testing.T) {
+			pc, source, runner := testServer(t), testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			original := runner.Mux
+			runner.Mux = http.NewServeMux()
+			runner.Mux.Handle("/", original)
+			ordered := make(chan struct{})
+			var first atomic.Pointer[string]
+			result := api.Job{ID: "original", Kind: api.Copy, State: api.Cancelled, Finished: 1}
+			runner.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+				request := r.URL.Query().Get("request")
+				if lost == "order" && first.CompareAndSwap(nil, &request) {
+					io.Copy(io.Discard, r.Body)
+					close(ordered)
+					<-r.Context().Done()
+					return
+				}
+				job := result
+				if lost == "order" && request != *first.Load() {
+					job.ID, job.State = "second", api.Done
+				}
+				writeJSON(w, job)
+			})
+			runner.Mux.HandleFunc("POST /v1/jobs/original/retry", func(w http.ResponseWriter, r *http.Request) {
+				if lost == "refused" {
+					writeError(w, &files.Error{Code: files.Invalid})
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			runner.Mux.HandleFunc("GET /v1/jobs/original", func(w http.ResponseWriter, r *http.Request) {
+				job := result
+				job.State = api.Done
+				writeJSON(w, job)
+			})
+			from := connectPeer(t, pc, source, "phone", true)
+			to := connectPeer(t, pc, runner, "nas", true)
+			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}},
+				Dest: &api.Location{FS: to, Path: runner.Dirs.Home}}
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lost == "order" {
+				select {
+				case <-ordered:
+				case <-time.After(3 * time.Second):
+					t.Fatal("no order")
+				}
+				if err := pc.Jobs.Action("", job.ID, "cancel", api.Answer{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitJob(t, pc, job.ID, api.Cancelled)
+			waitForRevocation(t, source)
+			err = pc.Jobs.Action("", job.ID, "retry", api.Answer{})
+			if lost == "refused" {
+				if files.CodeOf(err) != files.Invalid {
+					t.Fatal(err)
+				}
+				waitJob(t, pc, job.ID, api.Cancelled)
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				waitJob(t, pc, job.ID, api.Done)
+			}
+			waitForRevocation(t, source)
+		})
 	}
 }

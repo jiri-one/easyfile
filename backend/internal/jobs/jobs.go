@@ -145,7 +145,7 @@ func (t *task) launch() {
 	t.lastBytes = 0
 	t.emit()
 	if t.Remote != nil {
-		go t.follow(t.ctx, *t.Remote, t.Job.ID, t.Spec)
+		go t.follow(t.ctx, *t.Remote, cmp.Or(t.Request, t.Job.ID), t.Spec)
 		return
 	}
 	go t.run(t.record)
@@ -354,8 +354,13 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 		case "forget":
 			return m.forget(t)
 		case "retry":
-			if next.Remote != nil && next.Remote.Push {
-				next.Remote = &mirror{Machine: next.Spec.Dest.FS, Issuer: next.Spec.Sources[0].FS}
+			if d := next.Remote; d != nil {
+				// A lost first reply can leave the cancelled order under its original request ID.
+				next.Request = rand.Text()
+				next.Remote = &mirror{Machine: d.Machine, Issuer: d.Issuer}
+				if d.Push {
+					next.Remote.Machine, next.Remote.Issuer = d.Issuer, d.Machine
+				}
 			}
 			return t.retry(next)
 		}
