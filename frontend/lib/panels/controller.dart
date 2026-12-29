@@ -180,7 +180,22 @@ class PanelController extends ChangeNotifier {
     }
   }
 
-  Future<void> reload({String? focus, bool cached = false}) async {
+  (bool, ColumnId, bool) get _order => (hidden, sort, descending);
+
+  Future<Rows> _prepare(Listing listing) =>
+      Rows.prepare(listing.entries, hidden, sort, descending);
+
+  Future<void> rearrange() async {
+    final listing = _listing;
+    if (listing == null || _disposed) return;
+    final order = _order;
+    final rows = await _prepare(listing);
+    if (_disposed || listing != _listing || order != _order) return;
+    _install(rows, current?.id);
+    notifyListeners();
+  }
+
+  Future<void> reload({String? focus}) async {
     if (_disposed) return;
     if (results) {
       _showResults();
@@ -196,21 +211,18 @@ class PanelController extends ChangeNotifier {
     final request = _request = Completer<void>();
     notifyListeners();
     try {
-      final listing = cached && _listing != null
-          ? _listing!
-          : await backend.client.list(folder, abort: request.future);
-      if (request != _request) return;
-      final rows = await Rows.prepare(
-        listing.entries,
-        hidden,
-        sort,
-        descending,
-      );
-      if (request != _request) return;
-      _listing = listing;
-      if (!cached) sizes.clear();
-      _install(rows, focus ?? _focusAfterRename ?? current?.id);
-      _focusAfterRename = null;
+      final listing = await backend.client.list(folder, abort: request.future);
+      while (request == _request) {
+        final order = _order;
+        final rows = await _prepare(listing);
+        if (request != _request) return;
+        if (order != _order) continue;
+        _listing = listing;
+        sizes.clear();
+        _install(rows, focus ?? _focusAfterRename ?? current?.id);
+        _focusAfterRename = null;
+        break;
+      }
     } catch (e) {
       if (request == _request) error = e;
     } finally {
@@ -258,7 +270,7 @@ class PanelController extends ChangeNotifier {
     if (results) {
       _results!.sort(Rows.compare(sort, descending));
     } else {
-      await reload(cached: true);
+      await rearrange();
     }
   }
 

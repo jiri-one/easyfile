@@ -134,6 +134,25 @@ void main() {
     },
   );
 
+  test('sorting visible files also sorts a pending refresh', () async {
+    client.entries = [file('a', size: 2), file('b', size: 1)];
+    await panel.reload();
+    final pending = client.delayed[home] = Completer<Listing>();
+    final refresh = panel.reload();
+    await panel.order(ColumnId.size);
+    expect(panel.items.map((row) => row.id), ['b', 'a']);
+    expect(panel.loading, isTrue);
+    expect(client.aborted, isEmpty);
+    pending.complete(
+      Listing(
+        path: home.path,
+        entries: [...client.entries, file('c', size: 0)],
+      ),
+    );
+    await refresh;
+    expect(panel.items.map((row) => row.id), ['c', 'b', 'a']);
+  });
+
   test(
     'late reply cannot replace a new folder, Escape aborts a slow request',
     () async {

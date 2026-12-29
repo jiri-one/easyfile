@@ -162,7 +162,7 @@ class PanelTabs extends ChangeNotifier {
   void showHidden(bool value) {
     if (hidden == value) return;
     hidden = panel.hidden = value;
-    if (!panel.results) panel.reload(cached: true);
+    if (!panel.results) panel.rearrange();
   }
 
   @override
