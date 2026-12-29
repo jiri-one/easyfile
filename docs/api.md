@@ -42,8 +42,8 @@ An error has an HTTP status of 400 or more and this body:
 | `needs_code` | 409 | the machine must be paired first |
 | `wrong_code` | 409 | the pairing code is wrong or has expired |
 | `needs_password` | 409 | the server wants a password |
-| `unknown_host` | 409 | the SSH host key is not known, `message` holds its fingerprint |
-| `host_key_changed` | 409 | the SSH host key differs from the known one |
+| `unknown_host` | 409 | the SSH or FTP server needs confirmation. `message` holds the public key fingerprint |
+| `host_key_changed` | 409 | the server no longer presents the expected key |
 | `update_needed` | 409 | the other backend speaks an incompatible API |
 | `internal` | 500 | anything else |
 
@@ -237,9 +237,9 @@ Socket only. A **connection**:
 
 A request to an offline connection connects first. Passwords are stored only on request, in a file that only the user can read. The API never returns them.
 
-An SSH server with an unknown key, or an FTP server whose certificate the system does not trust, ends the attempt with `unknown_host` and its fingerprint in the message; `hostKey` confirms it. A different key later means `host_key_changed`. SSH keys are kept in `~/.ssh/known_hosts`.
+An unknown SSH key or an untrusted FTP certificate causes `unknown_host`. Send the public key fingerprint as `hostKey` to confirm it. A different key later means `host_key_changed`. SSH keys are kept in `~/.ssh/known_hosts`.
 
-FTP is encrypted when the server offers it. An address that begins with `ftps://` insists on it.
+FTP uses explicit TLS when the server offers it. An address beginning with `ftps://` requires TLS. Once the connection remembers a key, it also refuses a server that stops offering TLS.
 
 ## Pairing
 
