@@ -78,7 +78,7 @@ class _ConnectState extends State<_Connect> {
         hostKey: _unknown ? (_error as BackendError).message : null,
       );
       if (result.error case final error?) throw error;
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) finishSheet(context, true);
     } catch (error) {
       if (!mounted) return;
       setState(() {

@@ -125,7 +125,7 @@ class _EditorState extends State<_Editor> {
           ? await _client.addConnection(connection)
           : await _client.saveConnection(connection);
       if (mounted) {
-        Navigator.pop(context, (
+        finishSheet<SavedConnection>(context, (
           connection: saved,
           code: code.isEmpty ? null : code,
         ));

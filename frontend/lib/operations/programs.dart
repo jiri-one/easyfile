@@ -95,7 +95,7 @@ class _ProgramsState extends State<_Programs> {
         return;
       }
     }
-    if (mounted) Navigator.pop(context, program);
+    if (mounted) finishSheet(context, program);
   }
 
   @override

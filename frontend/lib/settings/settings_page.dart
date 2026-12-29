@@ -58,7 +58,7 @@ class _SettingsPageState extends State<_SettingsPage> {
       ..terminal = terminal.isEmpty ? null : terminal;
     try {
       await _settings.save();
-      if (mounted) Navigator.pop(context);
+      if (mounted) finishSheet<void>(context);
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

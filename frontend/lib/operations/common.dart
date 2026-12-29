@@ -102,6 +102,13 @@ Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder) =>
           FocusScope(autofocus: true, child: Builder(builder: builder)),
     );
 
+void finishSheet<T>(BuildContext context, [T? result]) {
+  final route = ModalRoute.of<T>(context);
+  if (route != null && route.isActive) {
+    Navigator.removeRoute(context, route, result);
+  }
+}
+
 Icon checkIcon(bool checked) => Icon(
   checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
   size: 18,

@@ -49,7 +49,7 @@ class _Connections extends StatelessWidget {
     String? code,
   }) async {
     final folder = await openConnection(context, connection, code: code);
-    if (folder != null && context.mounted) Navigator.pop(context, folder);
+    if (folder != null && context.mounted) finishSheet(context, folder);
   }
 
   Future<void> _remove(BuildContext context, Connection c) async {

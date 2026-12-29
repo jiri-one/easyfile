@@ -126,7 +126,7 @@ class _PropertiesState extends State<_Properties> {
         return;
       }
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) finishSheet<void>(context);
   }
 
   Future<void> _change() async {

@@ -19,12 +19,14 @@ class _Client extends FakeClient {
   final count = Completer<TreeSize>();
   (Location, int)? saved;
   bool aborted = false;
+  Completer<void>? creating;
 
   @override
   Future<void> createFolder(Location folder) async {
     if (folder.name == 'used') {
       throw const BackendError(ErrorCode.exists, 'collision');
     }
+    await creating?.future;
     created.add(folder);
   }
 
@@ -126,6 +128,27 @@ void main() {
       expect(host.opened, [parent.child('readme.txt')]);
     },
   );
+
+  testWidgets('a slow Create finishes under a newer conflict dialog', (
+    tester,
+  ) async {
+    client.creating = Completer<void>();
+    final context = await mount(tester, backend, child: const JobsIndicator());
+    final folder = createFolder(context, parent);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'new');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    backend.jobs = [job(JobState.asking, count: 2)];
+    backend.update();
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsOneWidget);
+    client.creating!.complete();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Apply'), findsOneWidget);
+    expect(find.text('Create'), findsNothing);
+    expect(await folder, parent.child('new'));
+  });
 
   testWidgets(
     'archives have a full destination and unpack one job per archive',

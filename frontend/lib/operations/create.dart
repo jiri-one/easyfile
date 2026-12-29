@@ -57,7 +57,7 @@ class _CreateState extends State<_Create> {
       } else {
         await client.createFile(location);
       }
-      if (mounted) Navigator.pop(context, location);
+      if (mounted) finishSheet(context, location);
     } catch (error) {
       if (!mounted) return;
       setState(() {
