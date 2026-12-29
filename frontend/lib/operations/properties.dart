@@ -183,16 +183,26 @@ class _PropertiesState extends State<_Properties> {
                   ? t.opCount
                   : pending,
             ),
-            _field(
-              t.opContents,
-              size == null
-                  ? pending
-                  : t.opSelection(
-                      fmt.number(size.dirs),
-                      fmt.number(size.files),
-                    ),
-              fixed: true,
-            ),
+            if (isPhone(context)) ...[
+              _field(
+                t.jobFiles,
+                size == null ? pending : fmt.number(size.files),
+              ),
+              _field(
+                t.searchFolders,
+                size == null ? pending : fmt.number(size.dirs),
+              ),
+            ] else
+              _field(
+                t.opContents,
+                size == null
+                    ? pending
+                    : t.opSelection(
+                        fmt.number(size.dirs),
+                        fmt.number(size.files),
+                      ),
+                fixed: true,
+              ),
           ],
           if (entry != null) ...[
             _field(t.panelModified, fmt.date(entry.modifiedTime)),

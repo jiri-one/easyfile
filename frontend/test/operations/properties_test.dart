@@ -86,6 +86,34 @@ void main() {
   );
 
   testWidgets(
+    'large folder counts fit the phone without horizontal scrolling',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(392, 785);
+      addTearDown(tester.view.reset);
+      final client = _Client();
+      final context = await mount(
+        tester,
+        Live(client),
+        scale: 1.8,
+        language: 'cs',
+      );
+      showProperties(context, [ref('/folder', kind: EntryKind.dir)]);
+      await tester.pumpAndSettle();
+      client.count.complete(
+        TreeSize.fromJson({'files': 12789, 'dirs': 483, 'bytes': 100}),
+      );
+      await tester.pumpAndSettle();
+      for (final count in ['789', '483']) {
+        expect(
+          tester.getTopRight(find.textContaining(count)).dx,
+          lessThanOrEqualTo(392),
+        );
+      }
+    },
+  );
+
+  testWidgets(
     'a folder count fills reserved rows without moving the permissions grid',
     (tester) async {
       final client = _Client();
