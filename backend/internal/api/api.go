@@ -229,16 +229,45 @@ type Trashed struct {
 	Kind    files.Kind `json:"kind"`
 }
 
+type TextMatch struct {
+	Pattern   string `json:"pattern"`
+	Regexp    bool   `json:"regexp"`
+	MatchCase bool   `json:"matchCase"`
+	Words     bool   `json:"words"`
+}
+
+type Limits struct {
+	Min int64 `json:"min"`
+	Max int64 `json:"max"`
+}
+
 type Search struct {
 	Location
-	Name   string `json:"name"`
-	Text   string `json:"text"`
-	Hidden bool   `json:"hidden"`
+	Name       TextMatch  `json:"name"`
+	Text       TextMatch  `json:"text"`
+	Kind       files.Kind `json:"kind,omitempty"`
+	Extensions []string   `json:"extensions,omitempty"`
+	Size       Limits     `json:"size"`
+	Modified   Limits     `json:"modified"`
+	Hidden     bool       `json:"hidden"`
+	Subfolders bool       `json:"subfolders"`
 }
 
 type Found struct {
 	Path  string      `json:"path"`
 	Entry files.Entry `json:"entry"`
+	*Match
+}
+
+type Match struct {
+	Line   int64  `json:"line"`
+	Offset int64  `json:"offset"`
+	Text   string `json:"text"`
+}
+
+type SearchDone struct {
+	Files      int64 `json:"files"`
+	Unreadable int64 `json:"unreadable"`
 }
 
 type Undo struct {
