@@ -156,6 +156,7 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 	if err := w.scanFolders(); err != nil {
 		return err
 	}
+	p.items = slices.Grow(p.items, w.count)
 	for _, t := range selected {
 		w.collect(t)
 	}

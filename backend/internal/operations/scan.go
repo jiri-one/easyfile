@@ -109,6 +109,7 @@ type walk struct {
 	*plan
 	pending  []folderScan
 	children map[*item][]item
+	count    int
 }
 
 func (p *walk) add(next *item, cached *files.StatResult, tree bool) error {
@@ -147,6 +148,7 @@ func (p *walk) add(next *item, cached *files.StatResult, tree bool) error {
 			return nil
 		}
 	}
+	p.count++
 	next.whole = next.entry.Kind == files.Dir && next.location().direct &&
 		next.existing == nil && len(p.options.Retry) == 0
 	if read && !next.skip && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
@@ -181,8 +183,12 @@ func (p *walk) scanFolders() error {
 		return nil
 	}
 	p.children = make(map[*item][]item)
+	width := p.workers * 2
+	if _, batch := p.dest.(files.BatchStatter); batch {
+		width = 256
+	}
 	for len(p.pending) > 0 {
-		group := p.pending[:min(256, len(p.pending))]
+		group := p.pending[:min(width, len(p.pending))]
 		p.pending = p.pending[len(group):]
 		p.parallel(len(group), func(i int) {
 			f := &group[i]
