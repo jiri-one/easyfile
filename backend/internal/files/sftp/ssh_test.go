@@ -260,15 +260,16 @@ func TestKnownAlgorithmAndPartialWindow(t *testing.T) {
 	if _, err := io.CopyBuffer(&got, struct{ io.Reader }{r}, make([]byte, 9000)); err != nil || !bytes.Equal(got.Bytes(), data[7:]) {
 		t.Fatal("wrong contents", got.Len(), err)
 	}
-	early, err := f.Open(ctx, p, 0)
+	block, err := f.Open(ctx, p, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.ReadFull(early, make([]byte, 100_000)); err != nil {
+	defer block.Close()
+	if _, err := io.CopyN(io.Discard, block, 64<<10); err != nil {
 		t.Fatal(err)
 	}
-	if err := early.Close(); err != nil {
-		t.Fatal(err)
+	if r := block.(*reader); r.ahead != nil || r.buffer.Buffered() != 0 {
+		t.Fatal("a viewer waits for more than its block")
 	}
 }
 

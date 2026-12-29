@@ -1,6 +1,7 @@
 package sftp
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -155,12 +156,13 @@ func (f *FS) Stats(ctx context.Context, paths []string) ([]files.StatResult, err
 }
 
 type reader struct {
-	file  *sftp.File
-	ahead *io.PipeReader
-	full  bool
-	conn  *remote.Conn
-	ctx   context.Context
-	path  string
+	file   *sftp.File
+	buffer *bufio.Reader
+	ahead  *io.PipeReader
+	passed int64
+	conn   *remote.Conn
+	ctx    context.Context
+	path   string
 }
 
 func (r *reader) Close() error {
@@ -176,7 +178,7 @@ func (r *reader) Read(buf []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if r.full && r.ahead == nil {
+	if r.ahead == nil && (r.buffer == nil || r.buffer.Buffered() == 0) {
 		r.readAhead()
 	}
 	var n int
@@ -184,17 +186,21 @@ func (r *reader) Read(buf []byte) (int, error) {
 	if r.ahead != nil {
 		n, err = r.ahead.Read(buf)
 	} else {
-		n, err = r.file.Read(buf)
-		r.full = n == len(buf)
+		n, err = r.buffer.Read(buf)
 	}
+	r.passed += int64(n)
 	if err != io.EOF {
 		err = wrap(r.path, err)
 	}
 	return n, err
 }
 
-// Without it every read of a small buffer costs a round trip. Files read at once do not need it.
+// Every request costs a round trip, but a viewer may want only one small block.
 func (r *reader) readAhead() {
+	if r.passed < window {
+		r.buffer = bufio.NewReaderSize(r.file, int(r.passed))
+		return
+	}
 	in, out := io.Pipe()
 	r.ahead = in
 	go func() {

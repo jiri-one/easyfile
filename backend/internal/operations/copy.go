@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -210,6 +211,12 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 	}
 	defer in.Close()
 	reader.source = in
+	_, fromDisk := task.place().(*local.FS)
+	_, toDisk := p.dest.(*local.FS)
+	if !fromDisk && !toDisk {
+		// An upload asks for small pieces, and a server needs a round trip for each.
+		reader.source = bufio.NewReaderSize(in, int(min(1<<20, reader.remaining)))
+	}
 	return p.dest.Put(p.writeContext(task), task.target(), reader, options)
 }
 
