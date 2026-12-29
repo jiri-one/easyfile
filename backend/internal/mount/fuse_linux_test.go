@@ -47,11 +47,17 @@ func (d *mountedDisk) Put(ctx context.Context, p string, r io.Reader, o files.Pu
 
 func mounted(t *testing.T) (*mountedDisk, *Mount, string) {
 	t.Helper()
+	d := &mountedDisk{FS: &local.FS{}, dir: t.TempDir()}
+	m, name := mountPlace(t, d)
+	return d, m, name
+}
+
+func mountPlace(t *testing.T, place files.FS) (*Mount, string) {
+	t.Helper()
 	if _, err := os.Stat("/dev/fuse"); err != nil {
 		t.Skip(err)
 	}
-	d := &mountedDisk{FS: &local.FS{}, dir: t.TempDir()}
-	m := New(t.TempDir(), t.TempDir(), folders{remote: d}, func() []api.Connection {
+	m := New(t.TempDir(), t.TempDir(), folders{remote: place}, func() []api.Connection {
 		return []api.Connection{{ID: "nas"}}
 	})
 	t.Cleanup(m.Close)
@@ -59,7 +65,40 @@ func mounted(t *testing.T) (*mountedDisk, *Mount, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d, m, name
+	return m, name
+}
+
+func TestMountedLinkStaysInsideConnection(t *testing.T) {
+	f := remoteFolder{stat: func(context.Context, string) (files.Details, error) {
+		entry := files.Entry{Kind: files.Link, Target: "\U0010ff00../other", Mode: 0777}
+		return files.Details{Entry: entry}, nil
+	}}
+	_, name := mountPlace(t, f)
+	link, err := os.Readlink(name)
+	if err != nil || link != filepath.Join(filepath.Dir(name), "other") {
+		t.Fatal(link, err)
+	}
+}
+
+type growingFile struct {
+	files.FS
+	data *bytes.Reader
+}
+
+func (f growingFile) Open(context.Context, string, int64) (io.ReadCloser, error) {
+	return io.NopCloser(f.data), nil
+}
+
+func TestMountedEditStopsAtAdvertisedSize(t *testing.T) {
+	f := growingFile{data: bytes.NewReader(make([]byte, 4096))}
+	m := &Mount{edits: t.TempDir()}
+	h := handle{node: &node{mount: m}, place: f, entry: files.Entry{Size: 10}}
+	if err := h.edit(t.Context(), false); err == nil || f.data.Len() != 4096-11 {
+		t.Fatal("read beyond the first extra byte", f.data.Len(), err)
+	}
+	if left, err := os.ReadDir(m.edits); err != nil || len(left) != 0 || h.node.writer != nil {
+		t.Fatal("unfinished edit remained", err)
+	}
 }
 
 func TestMountedReadAndEdit(t *testing.T) {

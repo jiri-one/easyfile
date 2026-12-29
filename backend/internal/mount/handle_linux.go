@@ -87,7 +87,7 @@ func (h *handle) edit(ctx context.Context, truncate bool) error {
 		r, err = h.place.Open(ctx, h.name, 0)
 		if err == nil {
 			var size int64
-			size, err = io.Copy(tmp, r)
+			size, err = io.Copy(tmp, io.LimitReader(r, h.entry.Size+1))
 			if e := r.Close(); err == nil {
 				err = e
 			}

@@ -168,11 +168,11 @@ func (n *node) Readlink(ctx context.Context) ([]byte, syscall.Errno) {
 		return nil, code
 	}
 	l := n.location()
-	target := e.Target
+	target := local.Decode(e.Target)
 	if !path.IsAbs(target) {
-		target = path.Join(path.Dir(l.Path), target)
+		target = path.Join(path.Dir(local.Decode(l.Path)), target)
 	}
-	return []byte(path.Join(n.mount.dir, l.FS, local.Decode(path.Clean(target)))), 0
+	return []byte(path.Join(n.mount.dir, l.FS, path.Clean(target))), 0
 }
 
 func (n *node) Mkdir(ctx context.Context, name string, perm uint32,
