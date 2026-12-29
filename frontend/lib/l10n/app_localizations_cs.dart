@@ -354,6 +354,139 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogWrongCode => 'Kód není správný nebo jeho platnost vypršela.';
 
   @override
+  String get jobAll => 'Pro všechny';
+
+  @override
+  String get jobAnswer => 'Vyřešit konflikty';
+
+  @override
+  String get jobApply => 'Použít';
+
+  @override
+  String get jobAsking => 'Čeká na rozhodnutí';
+
+  @override
+  String get jobCancelled => 'Zrušeno';
+
+  @override
+  String get jobDest => 'Cíl';
+
+  @override
+  String get jobDone => 'Hotovo';
+
+  @override
+  String get jobEmpty => 'Žádné úlohy';
+
+  @override
+  String get jobErrors => 'Chyby';
+
+  @override
+  String jobException(Object count) {
+    return 'Vlastní volby: $count';
+  }
+
+  @override
+  String get jobFailed => 'Nezdařilo se';
+
+  @override
+  String get jobFiles => 'Soubory';
+
+  @override
+  String get jobForget => 'Skrýt';
+
+  @override
+  String get jobFrom => 'Odkud';
+
+  @override
+  String get jobKeep => 'Ponechat oba';
+
+  @override
+  String get jobMachine => 'Provádí';
+
+  @override
+  String get jobNewer => 'Je-li novější';
+
+  @override
+  String get jobOverwrite => 'Nahradit';
+
+  @override
+  String get jobPause => 'Pozastavit';
+
+  @override
+  String get jobPaused => 'Pozastaveno';
+
+  @override
+  String get jobReset => 'Zrušit vlastní volby';
+
+  @override
+  String get jobResume => 'Pokračovat';
+
+  @override
+  String get jobRunning => 'Probíhá';
+
+  @override
+  String get jobScanning => 'Prohledávání';
+
+  @override
+  String get jobSkip => 'Přeskočit';
+
+  @override
+  String get jobSource => 'Zdroj';
+
+  @override
+  String get jobStop => 'Zrušit úlohu';
+
+  @override
+  String jobSummary(Object count) {
+    return 'Položek: $count';
+  }
+
+  @override
+  String jobTime(Object time) {
+    return 'Zbývá $time';
+  }
+
+  @override
+  String get jobTo => 'Kam';
+
+  @override
+  String jobWaiting(Object machine) {
+    return 'Čeká se na $machine';
+  }
+
+  @override
+  String get opChoose => 'Vybrat umístění';
+
+  @override
+  String get opDeletePrompt => 'Trvale smazat? Tuto akci nelze vrátit.';
+
+  @override
+  String get opInvalidName => 'Zadejte název bez lomítka.';
+
+  @override
+  String get opInvalidTarget => 'Zadejte /cestu nebo připojení:/cestu.';
+
+  @override
+  String get opLocal => 'Tento počítač';
+
+  @override
+  String get opName => 'Název';
+
+  @override
+  String get opPlace => 'Umístění';
+
+  @override
+  String opSelection(Object dirs, Object files) {
+    return 'Souborů: $files · Složek: $dirs';
+  }
+
+  @override
+  String get opTarget => 'Cílová složka';
+
+  @override
+  String get opTrashPrompt => 'Přesunout do koše?';
+
+  @override
   String get panelAccess => 'Povolit přístup k souborům';
 
   @override

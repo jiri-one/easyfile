@@ -355,6 +355,139 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogWrongCode => 'The code is incorrect or has expired.';
 
   @override
+  String get jobAll => 'For all';
+
+  @override
+  String get jobAnswer => 'Resolve conflicts';
+
+  @override
+  String get jobApply => 'Apply';
+
+  @override
+  String get jobAsking => 'Waiting for your decision';
+
+  @override
+  String get jobCancelled => 'Cancelled';
+
+  @override
+  String get jobDest => 'Destination';
+
+  @override
+  String get jobDone => 'Finished';
+
+  @override
+  String get jobEmpty => 'No jobs';
+
+  @override
+  String get jobErrors => 'Errors';
+
+  @override
+  String jobException(Object count) {
+    return 'Individual choices: $count';
+  }
+
+  @override
+  String get jobFailed => 'Failed';
+
+  @override
+  String get jobFiles => 'Files';
+
+  @override
+  String get jobForget => 'Dismiss';
+
+  @override
+  String get jobFrom => 'From';
+
+  @override
+  String get jobKeep => 'Keep both';
+
+  @override
+  String get jobMachine => 'Running on';
+
+  @override
+  String get jobNewer => 'If newer';
+
+  @override
+  String get jobOverwrite => 'Replace';
+
+  @override
+  String get jobPause => 'Pause';
+
+  @override
+  String get jobPaused => 'Paused';
+
+  @override
+  String get jobReset => 'Reset choices';
+
+  @override
+  String get jobResume => 'Resume';
+
+  @override
+  String get jobRunning => 'Running';
+
+  @override
+  String get jobScanning => 'Scanning';
+
+  @override
+  String get jobSkip => 'Skip';
+
+  @override
+  String get jobSource => 'Source';
+
+  @override
+  String get jobStop => 'Cancel job';
+
+  @override
+  String jobSummary(Object count) {
+    return 'Items: $count';
+  }
+
+  @override
+  String jobTime(Object time) {
+    return '$time left';
+  }
+
+  @override
+  String get jobTo => 'To';
+
+  @override
+  String jobWaiting(Object machine) {
+    return 'Waiting for $machine';
+  }
+
+  @override
+  String get opChoose => 'Choose a location';
+
+  @override
+  String get opDeletePrompt => 'Delete permanently? This cannot be undone.';
+
+  @override
+  String get opInvalidName => 'Enter a name without a slash.';
+
+  @override
+  String get opInvalidTarget => 'Enter /path or connection:/path.';
+
+  @override
+  String get opLocal => 'This machine';
+
+  @override
+  String get opName => 'Name';
+
+  @override
+  String get opPlace => 'Location';
+
+  @override
+  String opSelection(Object dirs, Object files) {
+    return 'Files: $files · Folders: $dirs';
+  }
+
+  @override
+  String get opTarget => 'Destination folder';
+
+  @override
+  String get opTrashPrompt => 'Move to trash?';
+
+  @override
   String get panelAccess => 'Allow access to files';
 
   @override

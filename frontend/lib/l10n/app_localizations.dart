@@ -779,6 +779,252 @@ abstract class AppLocalizations {
   /// **'The code is incorrect or has expired.'**
   String get dialogWrongCode;
 
+  /// No description provided for @jobAll.
+  ///
+  /// In en, this message translates to:
+  /// **'For all'**
+  String get jobAll;
+
+  /// No description provided for @jobAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolve conflicts'**
+  String get jobAnswer;
+
+  /// No description provided for @jobApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get jobApply;
+
+  /// No description provided for @jobAsking.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for your decision'**
+  String get jobAsking;
+
+  /// No description provided for @jobCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get jobCancelled;
+
+  /// No description provided for @jobDest.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get jobDest;
+
+  /// No description provided for @jobDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Finished'**
+  String get jobDone;
+
+  /// No description provided for @jobEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No jobs'**
+  String get jobEmpty;
+
+  /// No description provided for @jobErrors.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get jobErrors;
+
+  /// No description provided for @jobException.
+  ///
+  /// In en, this message translates to:
+  /// **'Individual choices: {count}'**
+  String jobException(Object count);
+
+  /// No description provided for @jobFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get jobFailed;
+
+  /// No description provided for @jobFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get jobFiles;
+
+  /// No description provided for @jobForget.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get jobForget;
+
+  /// No description provided for @jobFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'From'**
+  String get jobFrom;
+
+  /// No description provided for @jobKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep both'**
+  String get jobKeep;
+
+  /// No description provided for @jobMachine.
+  ///
+  /// In en, this message translates to:
+  /// **'Running on'**
+  String get jobMachine;
+
+  /// No description provided for @jobNewer.
+  ///
+  /// In en, this message translates to:
+  /// **'If newer'**
+  String get jobNewer;
+
+  /// No description provided for @jobOverwrite.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get jobOverwrite;
+
+  /// No description provided for @jobPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get jobPause;
+
+  /// No description provided for @jobPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get jobPaused;
+
+  /// No description provided for @jobReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset choices'**
+  String get jobReset;
+
+  /// No description provided for @jobResume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get jobResume;
+
+  /// No description provided for @jobRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get jobRunning;
+
+  /// No description provided for @jobScanning.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning'**
+  String get jobScanning;
+
+  /// No description provided for @jobSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get jobSkip;
+
+  /// No description provided for @jobSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get jobSource;
+
+  /// No description provided for @jobStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel job'**
+  String get jobStop;
+
+  /// No description provided for @jobSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Items: {count}'**
+  String jobSummary(Object count);
+
+  /// No description provided for @jobTime.
+  ///
+  /// In en, this message translates to:
+  /// **'{time} left'**
+  String jobTime(Object time);
+
+  /// No description provided for @jobTo.
+  ///
+  /// In en, this message translates to:
+  /// **'To'**
+  String get jobTo;
+
+  /// No description provided for @jobWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for {machine}'**
+  String jobWaiting(Object machine);
+
+  /// No description provided for @opChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a location'**
+  String get opChoose;
+
+  /// No description provided for @opDeletePrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently? This cannot be undone.'**
+  String get opDeletePrompt;
+
+  /// No description provided for @opInvalidName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name without a slash.'**
+  String get opInvalidName;
+
+  /// No description provided for @opInvalidTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter /path or connection:/path.'**
+  String get opInvalidTarget;
+
+  /// No description provided for @opLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'This machine'**
+  String get opLocal;
+
+  /// No description provided for @opName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get opName;
+
+  /// No description provided for @opPlace.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get opPlace;
+
+  /// No description provided for @opSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Files: {files} · Folders: {dirs}'**
+  String opSelection(Object dirs, Object files);
+
+  /// No description provided for @opTarget.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination folder'**
+  String get opTarget;
+
+  /// No description provided for @opTrashPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to trash?'**
+  String get opTrashPrompt;
+
   /// No description provided for @panelAccess.
   ///
   /// In en, this message translates to:
