@@ -69,7 +69,20 @@ func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, e
 	if disk, ok := place.(*FS); ok {
 		return disk.list(ctx, dir, unix.O_NOFOLLOW)
 	}
-	return place.List(ctx, dir)
+	entries, err := place.List(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	prefix := len(Decode(dir))
+	if dir != "/" {
+		prefix++
+	}
+	for _, entry := range entries {
+		if prefix+len(Decode(entry.Name)) > 4096 {
+			return nil, &files.Error{Code: files.Invalid, Path: dir, Err: syscall.ENAMETOOLONG}
+		}
+	}
+	return entries, nil
 }
 
 func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, error) {

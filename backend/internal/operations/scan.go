@@ -117,7 +117,7 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 	if read && !next.skip && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
 		entries, err := local.ListTree(p.ctx, next.place(), next.source().Path)
 		if err != nil {
-			if files.CodeOf(err) == files.Offline {
+			if files.CodeOf(err) == files.Offline || errors.Is(err, syscall.ENAMETOOLONG) {
 				return err
 			}
 			next.incomplete = true

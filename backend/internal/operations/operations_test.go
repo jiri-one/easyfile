@@ -362,3 +362,30 @@ func TestWriteTicket(t *testing.T) {
 	spec.Kind, spec.Name, spec.Dest.Path = api.Pack, "", "/dest/output.zip"
 	check("/dest", "output.zip")
 }
+
+type deepTree struct{ files.FS }
+
+func (deepTree) Stat(context.Context, string) (files.Details, error) {
+	return files.Details{Entry: files.Entry{Name: "root", Kind: files.Dir}}, nil
+}
+
+func (deepTree) List(_ context.Context, dir string) ([]files.Entry, error) {
+	if len(dir) > 4096 {
+		return nil, errors.New("tree walked beyond the path limit")
+	}
+	return []files.Entry{{Name: strings.Repeat("x", 255), Kind: files.Dir}}, nil
+}
+
+func TestRemoteTreePathLimit(t *testing.T) {
+	out := t.TempDir()
+	run := &testRun{disk: &local.FS{}, other: deepTree{}}
+	spec := job(api.Copy, out, "/root")
+	spec.Sources[0].FS = "other"
+	_, err := Run(t.Context(), run, spec, run, Options{})
+	if files.CodeOf(err) != files.Invalid || !errors.Is(err, syscall.ENAMETOOLONG) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(out + "/root"); !os.IsNotExist(err) {
+		t.Fatal("started copying an unscannable tree")
+	}
+}
