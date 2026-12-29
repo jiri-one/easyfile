@@ -143,6 +143,43 @@ func TestDeviceAndTicket(t *testing.T) {
 	if got := contents(t, read, file); got != "inside" {
 		t.Fatal(got)
 	}
+	if err := write.Mkdir(ctx, base); files.CodeOf(err) != files.Exists ||
+		!strings.Contains(err.Error(), base) || strings.Contains(err.Error(), "/proc/self/fd") {
+		t.Error("internal directory in write error", err)
+	}
+	var limited api.Ticket
+	req := api.TicketRequest{Rights: api.Write, Paths: []string{base}, Names: []string{"note.txt", "folder"}}
+	if err = client.JSON(ctx, "POST", "tickets", nil, req, &limited); err != nil {
+		t.Fatal(err)
+	}
+	target.Token = limited.Token
+	push := remote.New(target)
+	defer push.Close()
+	if err := push.Mkdir(ctx, base+"/folder"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"note.txt", "note (2).txt", "folder/subfile"} {
+		if err := put(push, base+"/"+name); err != nil {
+			t.Fatal("selected name", name, err)
+		}
+	}
+	for _, name := range []string{"unrelated", "note (1).txt", "note (two).txt"} {
+		if err := put(push, base+"/"+name); files.CodeOf(err) != files.Unauthorized {
+			t.Error("unexpected write permission", name, err)
+		}
+	}
+	if err := push.SetAttributes(ctx, base, files.Attributes{}); files.CodeOf(err) != files.Unauthorized {
+		t.Error("allowed change to parent", err)
+	}
+	if _, err := push.List(ctx, base); files.CodeOf(err) != files.Unauthorized {
+		t.Error("allowed listing of parent", err)
+	}
+	if err := os.Symlink("..", base+"/folder/up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(push, base+"/folder/up/extra"); err == nil {
+		t.Error("left selected folder")
+	}
 	if err = move.Remove(ctx, file); err != nil {
 		t.Fatal(err)
 	}

@@ -17,10 +17,10 @@ type grant struct {
 }
 
 type Access struct {
-	ID, Subject string
-	Paths       map[string]bool
-	Rights      api.Rights
-	Context     context.Context `json:"-"`
+	ID, Subject  string
+	Paths, Names map[string]bool
+	Rights       api.Rights
+	Context      context.Context `json:"-"`
 }
 
 type sessionID struct{ device, ticket string }
@@ -126,7 +126,9 @@ func (id *Identity) Issue(device string, req api.TicketRequest) (api.Ticket, err
 		return false
 	})
 	next.Tickets = append(next.Tickets, grant{
-		Access:  Access{ID: a.ID, Subject: device, Paths: set(req.Paths), Rights: req.Rights},
+		Access: Access{
+			ID: a.ID, Subject: device, Paths: set(req.Paths), Names: set(req.Names), Rights: req.Rights,
+		},
 		Expires: a.ExpiresAt.Unix(),
 	})
 	if err := id.save(next); err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 	"golang.org/x/sys/unix"
 )
@@ -40,6 +41,13 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Paths[i] = path.Clean(p)
+	}
+	for _, name := range req.Names {
+		if req.Rights != api.Write || name == "" || name == "." || strings.Contains(name, "/") ||
+			!local.ValidPath("/"+name) {
+			writeError(w, invalid)
+			return
+		}
 	}
 	t, err := s.Identity.Issue(owner, req)
 	if err != nil {
@@ -70,6 +78,20 @@ type ticketFS struct {
 	disk   *local.FS
 }
 
+func (f *ticketFS) allowed(name string) bool {
+	if f.access.Names[name] {
+		return true
+	}
+	if strings.Contains(name, " (") {
+		for original := range f.access.Names {
+			if operations.Numbered(original, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
 	base := p
 	for !f.access.Paths[base] {
@@ -77,6 +99,15 @@ func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
 			return nil, "", unauthorized
 		}
 		base = path.Dir(base)
+	}
+	if len(f.access.Names) > 0 && p != base {
+		rel := strings.TrimPrefix(p, strings.TrimSuffix(base, "/")+"/")
+		name, _, _ := strings.Cut(rel, "/")
+		if !f.allowed(name) {
+			return nil, "", unauthorized
+		}
+		// Links in a selected folder must stay inside that folder.
+		base = path.Join(base, name)
 	}
 	raw := local.Decode(base)
 	info, err := os.Lstat(raw)
@@ -147,6 +178,9 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 }
 
 func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	if len(f.access.Names) > 0 && f.access.Paths[p] {
+		return nil, unauthorized
+	}
 	root, rel, err := f.root(p, true)
 	if err != nil {
 		return nil, err
@@ -253,12 +287,23 @@ func (f *ticketFS) Remove(ctx context.Context, p string) error {
 }
 
 func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
+	if len(f.access.Names) > 0 {
+		if f.access.Paths[p] {
+			return unauthorized
+		}
+		// A named file can have its own resumable part beside it.
+		tree = false
+	}
 	dir, name, err := f.parent(p, tree)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	return fn("/proc/self/fd/" + strconv.Itoa(int(dir.Fd())) + "/" + local.Encode(name))
+	err = fn("/proc/self/fd/" + strconv.Itoa(int(dir.Fd())) + "/" + local.Encode(name))
+	if e, ok := errors.AsType[*files.Error](err); ok {
+		return &files.Error{Code: e.Code, Path: p, Err: e.Err}
+	}
+	return err
 }
 
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
