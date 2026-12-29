@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/models.dart';
@@ -220,62 +221,68 @@ class _SearchState extends State<_Search> {
         FileButton(t.dialogCancel, () => Navigator.pop(context)),
         FileButton(t.cmdSearch, _busy ? null : _submit, primary: true),
       ],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          _field(t.searchWhere, _folder),
-          pair(
-            CheckRow(
-              t.searchSubfolders,
-              _subfolders,
-              () => setState(() => _subfolders = !_subfolders),
-            ),
-            CheckRow(
-              t.cmdHidden,
-              _hidden,
-              () => setState(() => _hidden = !_hidden),
-            ),
-          ),
-          PatternField(_name, submit: _submit, error: _errors[_name]),
-          PatternField(
-            _text,
-            submit: _submit,
-            contents: true,
-            error: _errors[_text],
-          ),
-          pair(
-            _choice(t.searchKind, _kind, {
-              _Kind.all: t.searchAll,
-              _Kind.files: t.jobFiles,
-              _Kind.folders: t.searchFolders,
-              _Kind.text: t.searchText,
-              _Kind.documents: t.searchDocuments,
-              _Kind.images: t.searchImages,
-              _Kind.video: t.searchVideo,
-              _Kind.sound: t.searchSound,
-              _Kind.archives: t.searchArchives,
-            }, (kind) => setState(() => _kind = kind)),
-            _choice(t.panelModified, _period, {
-              Period.any: t.searchAnyTime,
-              Period.today: t.searchToday,
-              Period.week: t.searchWeek,
-              Period.month: t.searchMonth,
-              Period.year: t.searchYear,
-              Period.between: t.searchBetween,
-            }, (period) => setState(() => _period = period)),
-          ),
-          if (_period == Period.between)
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.enter): _submit,
+          const SingleActivator(LogicalKeyboardKey.numpadEnter): _submit,
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            _field(t.searchWhere, _folder),
             pair(
-              _field(t.searchFrom, _from, hint: '2026-12-29'),
-              _field(t.searchTo, _to, hint: '2026-12-31'),
+              CheckRow(
+                t.searchSubfolders,
+                _subfolders,
+                () => setState(() => _subfolders = !_subfolders),
+              ),
+              CheckRow(
+                t.cmdHidden,
+                _hidden,
+                () => setState(() => _hidden = !_hidden),
+              ),
             ),
-          pair(
-            _field(t.searchSizeFrom, _min, hint: '500 k'),
-            _field(t.searchSizeTo, _max, hint: '2 GiB'),
-          ),
-          if (_error != null) ErrorMessage(_error!),
-        ],
+            PatternField(_name, submit: _submit, error: _errors[_name]),
+            PatternField(
+              _text,
+              submit: _submit,
+              contents: true,
+              error: _errors[_text],
+            ),
+            pair(
+              _choice(t.searchKind, _kind, {
+                _Kind.all: t.searchAll,
+                _Kind.files: t.jobFiles,
+                _Kind.folders: t.searchFolders,
+                _Kind.text: t.searchText,
+                _Kind.documents: t.searchDocuments,
+                _Kind.images: t.searchImages,
+                _Kind.video: t.searchVideo,
+                _Kind.sound: t.searchSound,
+                _Kind.archives: t.searchArchives,
+              }, (kind) => setState(() => _kind = kind)),
+              _choice(t.panelModified, _period, {
+                Period.any: t.searchAnyTime,
+                Period.today: t.searchToday,
+                Period.week: t.searchWeek,
+                Period.month: t.searchMonth,
+                Period.year: t.searchYear,
+                Period.between: t.searchBetween,
+              }, (period) => setState(() => _period = period)),
+            ),
+            if (_period == Period.between)
+              pair(
+                _field(t.searchFrom, _from, hint: '2026-12-29'),
+                _field(t.searchTo, _to, hint: '2026-12-31'),
+              ),
+            pair(
+              _field(t.searchSizeFrom, _min, hint: '500 k'),
+              _field(t.searchSizeTo, _max, hint: '2 GiB'),
+            ),
+            if (_error != null) ErrorMessage(_error!),
+          ],
+        ),
       ),
     );
   }

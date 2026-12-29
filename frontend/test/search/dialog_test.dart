@@ -46,6 +46,18 @@ void main() {
     client = _Client();
   });
 
+  testWidgets('Enter submits from the name field with a physical keyboard', (
+    tester,
+  ) async {
+    final context = await mount(tester, Live(client));
+    final answer = askSearch(context, query);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.queries, hasLength(1));
+    expect((await answer)?.query.name.pattern, '*.txt');
+  });
+
   testWidgets('name starts selected and shortcuts change the focused field', (
     tester,
   ) async {
