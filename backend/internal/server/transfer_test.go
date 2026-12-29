@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 func connectPeer(t *testing.T, pc, other *Server, name string, reachable bool) string {
@@ -413,6 +415,69 @@ func TestMoveOntoSameFolderWithTicket(t *testing.T) {
 		entries, err := os.ReadDir(dir)
 		if err != nil || len(entries) != 1 || entries[0].Name() != "item" || job.ErrorCount != 1 || job.Errors[0].Code != files.Invalid {
 			t.Fatalf("pull=%t: %v %v %v", pull, entries, job.Errors, err)
+		}
+	}
+}
+
+func TestFinishedJobUsesLocalClockAndCanBeForgotten(t *testing.T) {
+	pc, target := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	ordinary := target.Mux
+	target.Mux = http.NewServeMux()
+	target.Mux.Handle("/", ordinary)
+	var short atomic.Bool
+	target.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, api.Job{ID: "test", Kind: api.Copy, State: api.Running, Started: 1})
+	})
+	target.Mux.HandleFunc("GET /v1/jobs/test", func(w http.ResponseWriter, r *http.Request) {
+		short.Store(r.URL.Query().Get("follow") == "1")
+		writeJSON(w, api.Job{ID: "test", Kind: api.Copy, State: api.Done, Started: 1, Finished: 2, ErrorCount: 1})
+	})
+	id := connectPeer(t, pc, target, "nas", true)
+	job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: id, Path: "/x"}}, Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitJob(t, pc, job.ID, api.Done)
+	if done.Started != job.Started || done.Finished < job.Started || done.ErrorCount != 1 || !short.Load() {
+		t.Fatal(done)
+	}
+	call(t, pc, "DELETE", "connections/"+id, "", 204)
+	if err := pc.Jobs.Action("", job.ID, "forget", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pc.Jobs.Get("", job.ID); files.CodeOf(err) != files.NotFound {
+		t.Fatal(err)
+	}
+}
+
+func TestFollowOmitsSources(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	f, err := pc.Resolve(t.Context(), api.Location{FS: id, Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := f.(*remote.Client)
+	spec := api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: nas.Dirs.Home + "/absent"}}}
+	var job api.Job
+	if err := client.JSON(t.Context(), "POST", "jobs", nil, spec, &job); err != nil {
+		t.Fatal(err)
+	}
+	for _, full := range []bool{false, true} {
+		var q url.Values
+		if !full {
+			q = url.Values{"follow": {"1"}}
+		}
+		var status api.Job
+		if err := client.JSON(t.Context(), "GET", "jobs/"+job.ID, q, nil, &status); err != nil {
+			t.Fatal(err)
+		}
+		if (len(status.Sources) == 1) != full {
+			t.Fatal("full", full, "sources", status.Sources)
 		}
 	}
 }

@@ -145,7 +145,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		return job, err
 	}
 	if d.ID != "" {
-		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, nil, nil, &job)
+		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, url.Values{"follow": {"1"}}, nil, &job)
 		return job, err
 	}
 	if _, err := runner.Info(ctx); err != nil {
@@ -162,7 +162,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		}
 		return job, err
 	}
-	err = runner.JSON(ctx, "POST", "jobs", url.Values{"request": {request}}, spec, &job)
+	err = runner.JSON(ctx, "POST", "jobs", url.Values{"request": {request}, "follow": {"1"}}, spec, &job)
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
 		if err := d.revoke(ctx, m); err != nil {
@@ -227,6 +227,10 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		default:
 			t.waiting = nil
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
+			job.Started = t.Job.Started
+			if job.Finished != 0 {
+				job.Finished = time.Now().UnixNano()
+			}
 			t.Job = job
 		}
 		if done {
@@ -319,6 +323,15 @@ func (m *Manager) beforeDispatch(t *task, action string) error {
 	return nil
 }
 
+func (m *Manager) forgetHere(t *task) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.jobs[t.Job.ID] != t {
+		return notFound
+	}
+	return m.apply(t, "forget", api.Answer{})
+}
+
 // No manager lock may be held while the other backend is answering.
 func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer,
 	input api.JobSpec) error {
@@ -328,10 +341,18 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 	if action == "retry" && !finished {
 		return invalid
 	}
-	if action == "forget" && !finished {
-		return invalid
+	if action == "forget" {
+		if err := m.forgetHere(t); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(m.ctx, time.Second)
+		defer cancel()
+		if client, err := m.client(ctx, d.Machine); err == nil {
+			client.JSON(ctx, "DELETE", "jobs/"+d.ID, nil, nil, nil)
+		}
+		return nil
 	}
-	if !slices.Contains([]string{"pause", "resume", "cancel", "answer", "retry", "forget"}, action) {
+	if !slices.Contains([]string{"pause", "resume", "cancel", "answer", "retry"}, action) {
 		return invalid
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
@@ -340,11 +361,7 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 	if err != nil {
 		return err
 	}
-	method, endpoint := "POST", "jobs/"+d.ID+"/"+action
 	var body any
-	if action == "forget" {
-		method, endpoint = "DELETE", "jobs/"+d.ID
-	}
 	if action == "answer" {
 		body = answer
 	}
@@ -355,26 +372,22 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		}
 		body = spec
 	}
-	if err = client.JSON(ctx, method, endpoint, nil, body, nil); err != nil {
+	if err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil); err != nil {
 		if action == "retry" {
 			d.revoke(ctx, m)
 		}
-		if action != "forget" || files.CodeOf(err) != files.NotFound {
-			return err
-		}
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.jobs[t.Job.ID] != t {
 		return notFound
 	}
-	if action == "forget" {
-		return m.forget(t)
-	}
 	if action == "retry" {
 		next := t.record
 		next.Remote = &d
 		next.Job.State, next.Job.Finished = api.Scanning, 0
+		next.Job.Started = time.Now().UnixNano()
 		if err := t.persist(next); err != nil {
 			return err
 		}

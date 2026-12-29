@@ -54,6 +54,13 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	job, err := s.Jobs.Submit(owner, spec, r.URL.Query().Get("request"), s.net.connections)
+	respondJob(w, r, job, err)
+}
+
+func respondJob(w http.ResponseWriter, r *http.Request, job api.Job, err error) {
+	if Machine(r.Context()) != "" && r.URL.Query().Get("follow") == "1" {
+		job.Sources = []api.Location{}
+	}
 	respond(w, job, err)
 }
 
@@ -63,7 +70,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	job, err := s.Jobs.Get(Machine(r.Context()), r.PathValue("id"))
-	respond(w, job, err)
+	respondJob(w, r, job, err)
 }
 
 func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
