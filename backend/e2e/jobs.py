@@ -16,15 +16,16 @@ def setup(c, test):
 
 
 def crash(c, *flags):
-    pc, disk = c.pc, Disk(c, 8 << 20, '-lose', *flags)
+    # Up to 16 MiB are in flight on a synchronous disk; each crash must come after some progress.
+    pc, disk = c.pc, Disk(c, 32 << 20, '-lose', *flags)
     assert bool(os.statvfs(disk.path).f_flag & os.ST_SYNCHRONOUS) == ('-sync' in flags)
     source = pc.home / 'work'
     source.mkdir()
     for i in range(3):
-        big_file(source / str(i), 32 << 20, i)
+        big_file(source / str(i), 48 << 20, i)
     before = snapshot(source)
     job = pc.start_job('copy', [source], disk.path)
-    for remaining in (16, 16, 0):
+    for remaining in (32, 32, 0):
         disk.checkpoint()
         disk.interrupt(pc, remaining << 20)
         assert leftovers(disk.data)
