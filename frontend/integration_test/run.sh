@@ -69,7 +69,6 @@ update-desktop-database "$home/.data/applications"
 env -i PATH="$PATH" HOME="$home" EASYFILE_TEST_ROOT="$root" EASYFILE_BACKEND="$root/launch" \
   XDG_CONFIG_HOME="$home/.config" XDG_STATE_HOME="$home/.state" XDG_RUNTIME_DIR="$home/.run" \
   XDG_DATA_HOME="$home/.data" XDG_CACHE_HOME="$home/.cache" TMPDIR="$home/.run" \
-  FLUTTER_LINUX_RENDERER=software FLUTTER_ENGINE_SWITCHES=1 FLUTTER_ENGINE_SWITCH_1=enable-impeller=false \
   LANG=C.UTF-8 GDK_BACKEND=x11 NO_AT_BRIDGE=1 GIO_USE_VFS=local GTK_USE_PORTAL=0 \
   xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- bash -ec '
     export EASYFILE_DISPLAY="$DISPLAY"
