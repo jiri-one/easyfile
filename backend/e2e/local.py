@@ -537,6 +537,22 @@ def test_rename_only_case_where_names_ignore_it(c):
     rename_only_case(c.pc, Disk(c, 0, '-fold').path)
 
 
+def test_rename_only_case_long_name(c):
+    pc, disk = c.pc, Disk(c, 0, '-fold', '-refuse').path
+    old, new = disk / ('a' * 255), disk / ('A' * 255)
+    old.write_bytes(b'old')
+    pc.post('/v1/rename', **{'from': str(old), 'to': str(new)})
+    assert list(disk.iterdir()) == [new] and new.read_bytes() == b'old'
+
+
+def test_rename_only_case_with_replace(c):
+    pc, disk = c.pc, Disk(c, 0, '-fold').path
+    old, new = disk / 'ALBUM', disk / 'album'
+    old.mkdir()
+    pc.post('/v1/rename', **{'from': str(old), 'to': str(new), 'replace': True})
+    assert list(disk.iterdir()) == [new] and new.is_dir()
+
+
 def test_two_names_become_one(c):
     pc, disk = c.pc, Disk(c, 0, '-fold').path
     for kind in ('copy', 'move'):

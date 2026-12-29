@@ -288,22 +288,15 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	}
 	src, dst := Decode(from), Decode(to)
 	err := rename(src, dst, files.Replacement(ctx, replace))
-	if err == unix.EEXIST && !replace && caseChange(src, dst) {
+	if (err == nil || err == unix.EEXIST && !replace) && caseChange(src, dst) {
 		err = renameCase(src, dst)
 	}
 	return files.Wrap(to, err)
 }
 
 func renameCase(src, dst string) error {
-	if err := unix.Rename(src, dst); err != nil {
-		return err
-	}
-	dir, name := filepath.Split(src)
-	if !singleName(dir, name, filepath.Base(dst)) {
-		return nil
-	}
-	// Shared storage on Android reports success but keeps the old name.
-	between := dst + "." + rand.Text()[:8]
+	// A case-insensitive disk can report success and keep the original spelling.
+	between := filepath.Join(filepath.Dir(src), ".easyfile-"+rand.Text())
 	if err := rename(src, between, ""); err != nil {
 		return err
 	}
