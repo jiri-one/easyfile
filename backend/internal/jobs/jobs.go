@@ -203,7 +203,7 @@ func (t *task) snapshot() api.Job {
 }
 
 func (t *task) emit() {
-	if t.manager.publish == nil {
+	if t.manager.publish == nil || t.manager.jobs[t.Job.ID] != t {
 		return
 	}
 	job := t.snapshot()
@@ -357,9 +357,6 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 		next.Job.ConflictCount = 0
 		next.Job.State = api.Running
 		next.Job.Conflicts = []api.Conflict{}
-		t.Job.ConflictCount = 0
-		t.Approved = nil
-		t.Original = nil
 	default:
 		return invalid
 	}

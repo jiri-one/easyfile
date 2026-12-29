@@ -545,3 +545,46 @@ func TestConsecutiveInterruptedRestarts(t *testing.T) {
 	_, err := os.Stat(out + "/in")
 	check(t, err)
 }
+
+func TestAnswerAfterStateDirectoryRecovers(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	m := manager(t, dir)
+	for _, folder := range []string{dir, out} {
+		check(t, os.WriteFile(folder+"/in", nil, 0600))
+	}
+	job, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/in"}}, Dest: &api.Location{Path: out}})
+	check(t, err)
+	wait(t, m, job.ID, api.Asking)
+	check(t, os.Rename(m.dir, m.dir+".saved"))
+	check(t, os.WriteFile(m.dir, nil, 0600))
+	answer := api.Answer{Conflicts: api.Skip}
+	if m.Action("", job.ID, "answer", answer) == nil {
+		t.Fatal("state was not saved")
+	}
+	current, err := m.Get("", job.ID)
+	check(t, err)
+	if current.State != api.Asking || current.ConflictCount != 1 || len(current.Conflicts) != 1 {
+		t.Fatal(current)
+	}
+	check(t, os.Remove(m.dir))
+	check(t, os.Rename(m.dir+".saved", m.dir))
+	check(t, m.Action("", job.ID, "answer", answer))
+	wait(t, m, job.ID, api.Done)
+}
+
+func TestRemovalIsTheLastJobEvent(t *testing.T) {
+	var last api.Event
+	m, err := New(t.TempDir(), nil, func(_ string, e api.Event) { last = e })
+	check(t, err)
+	defer m.Close()
+	ctx, cancel := context.WithCancel(m.ctx)
+	task := &task{manager: m, ctx: ctx, cancel: cancel, record: record{Owner: "device", Job: api.Job{ID: "sleeping"}}}
+	m.jobs[task.Job.ID] = task
+	result := make(chan error, 1)
+	go func() { result <- task.Wait(&files.Error{Code: files.Offline}, time.Minute) }()
+	wait(t, m, task.Job.ID, api.Waiting)
+	m.End("device")
+	if <-result != context.Canceled || last.Type != api.JobRemoved {
+		t.Fatal(last)
+	}
+}
