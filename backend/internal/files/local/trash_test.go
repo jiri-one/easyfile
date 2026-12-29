@@ -76,3 +76,50 @@ func TestSymlinkedTrashIsRefused(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestTrashOnMountedFilesystems(t *testing.T) {
+	for _, typ := range []string{"nfs4", "cifs", "fuse.sshfs", "fuse.foreign", "tmpfs", "zfs"} {
+		t.Run(typ, func(t *testing.T) {
+			dir, mount := t.TempDir(), t.TempDir()
+			disk := FS{Home: dir + "/absent", MountInfo: dir + "/mounts"}
+			table := "3 2 1:1 / " + mount + " rw - autofs systemd rw\n" +
+				"4 3 1:1 / " + mount + " rw - " + typ + " volume rw\n"
+			must(t, os.WriteFile(disk.MountInfo, []byte(table), 0600))
+			must(t, os.WriteFile(mount+"/file", []byte("hello"), 0600))
+			id, err := disk.Trash(t.Context(), mount+"/file")
+			must(t, err)
+			items, err := disk.ListTrash(t.Context())
+			must(t, err)
+			if len(items) != 1 || items[0].ID != id || items[0].Path != mount+"/file" {
+				t.Fatal(items)
+			}
+			for _, hidden := range []string{"autofs", "proc", "fuse.easyfile"} {
+				line := "3 2 1:1 / " + mount + " rw - " + hidden + " volume rw\n"
+				must(t, os.WriteFile(disk.MountInfo, []byte(line), 0600))
+				items, err = disk.ListTrash(t.Context())
+				must(t, err)
+				if len(items) != 0 {
+					t.Fatal(hidden, items)
+				}
+				if err := disk.DeleteTrash(t.Context(), []string{id}); files.CodeOf(err) != files.NotFound {
+					t.Fatal(hidden, err)
+				}
+			}
+			must(t, os.WriteFile(disk.MountInfo, []byte(table), 0600))
+			must(t, disk.Restore(t.Context(), []string{id}))
+			data, err := os.ReadFile(mount + "/file")
+			must(t, err)
+			if string(data) != "hello" {
+				t.Fatal(string(data))
+			}
+			id, err = disk.Trash(t.Context(), mount+"/file")
+			must(t, err)
+			must(t, disk.DeleteTrash(t.Context(), []string{id}))
+			items, err = disk.ListTrash(t.Context())
+			must(t, err)
+			if len(items) != 0 {
+				t.Fatal(items)
+			}
+		})
+	}
+}

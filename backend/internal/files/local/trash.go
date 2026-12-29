@@ -16,13 +16,14 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"golang.org/x/sys/unix"
 )
 
 const dateTime = "2006-01-02T15:04:05"
 
 type bin struct {
-	dir, root string
-	android   bool
+	dir, root       string
+	android, shared bool
 }
 
 func (f *FS) homeBin() bin {
@@ -35,15 +36,24 @@ func (f *FS) homeBin() bin {
 func diskBins(root string) []bin {
 	uid := strconv.Itoa(os.Getuid())
 	shared := filepath.Join(root, ".Trash")
-	bins := []bin{{dir: shared + "-" + uid, root: root}}
-	if info, err := os.Lstat(shared); err == nil && info.IsDir() && info.Mode()&os.ModeSticky != 0 {
-		bins = append([]bin{{dir: filepath.Join(shared, uid), root: root}}, bins...)
+	return []bin{
+		{dir: filepath.Join(shared, uid), root: root, shared: true},
+		{dir: shared + "-" + uid, root: root},
 	}
-	return bins
 }
 
 func storageBin(root string) bin {
 	return bin{dir: filepath.Join(root, ".Trash-easyfile"), root: root, android: true}
+}
+
+func (m mount) canTrash() bool {
+	switch m.typ {
+	case "", "autofs", "fuse.easyfile", "proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2",
+		"debugfs", "tracefs", "securityfs", "configfs", "fusectl", "mqueue", "hugetlbfs", "bpf",
+		"pstore", "efivarfs", "binfmt_misc", "nsfs", "rpc_pipefs", "selinuxfs":
+		return false
+	}
+	return !strings.HasPrefix(m.path, "/proc/") && !strings.HasPrefix(m.path, "/sys/")
 }
 
 func (f *FS) bins() []bin {
@@ -59,7 +69,7 @@ func (f *FS) bins() []bin {
 	}
 	seen := map[string]bool{}
 	for _, m := range f.mounts() {
-		if (m.kind == api.Disk || m.kind == api.Removable) && !seen[m.path] {
+		if m.canTrash() && !seen[m.path] {
 			seen[m.path] = true
 			bins = append(bins, diskBins(m.path)...)
 		}
@@ -70,6 +80,12 @@ func (f *FS) bins() []bin {
 func (b bin) ready(create bool) bool {
 	if b.dir == "" {
 		return false
+	}
+	if b.shared {
+		info, err := os.Lstat(filepath.Dir(b.dir))
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSticky == 0 {
+			return false
+		}
 	}
 	for _, p := range []string{b.dir, b.dir + "/files", b.dir + "/info"} {
 		if create {
@@ -114,8 +130,8 @@ func (f *FS) trashFor(p string) bin {
 		}
 		return f.homeBin()
 	}
-	m := f.mountFor(p)
-	if m.typ == "" || p == m.path {
+	m := f.mountFor(p, unix.AT_SYMLINK_NOFOLLOW)
+	if !m.canTrash() || p == m.path {
 		return bin{}
 	}
 	for _, b := range diskBins(m.path) {
@@ -245,9 +261,63 @@ func (b bin) item(name string) (api.Trashed, error) {
 	return item, nil
 }
 
+type trashProbe struct {
+	done     chan struct{}
+	deadline time.Time
+	items    []api.Trashed
+	err      error
+}
+
+// A syscall on a dead mount can outlive its request indefinitely.
+func (f *FS) probe(root string, bins []bin) *trashProbe {
+	p := &trashProbe{done: make(chan struct{}), deadline: time.Now().Add(2 * time.Second)}
+	if active, ok := f.trashProbes.LoadOrStore(root, p); ok {
+		return active.(*trashProbe)
+	}
+	go func() {
+		defer f.trashProbes.Delete(root)
+		defer close(p.done)
+		p.items, p.err = readTrash(bins, p.deadline)
+	}()
+	return p
+}
+
 func (f *FS) ListTrash(ctx context.Context) ([]api.Trashed, error) {
-	out := []api.Trashed{}
+	groups := map[string][]bin{}
 	for _, b := range f.bins() {
+		groups[b.root] = append(groups[b.root], b)
+	}
+	probes := make([]*trashProbe, 0, len(groups))
+	for root, bins := range groups {
+		probes = append(probes, f.probe(root, bins))
+	}
+	out := []api.Trashed{}
+	for _, p := range probes {
+		select {
+		case <-p.done:
+		default:
+			if time.Now().After(p.deadline) {
+				continue
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Until(p.deadline)):
+				continue
+			case <-p.done:
+			}
+		}
+		if p.err != nil {
+			return nil, p.err
+		}
+		out = append(out, p.items...)
+	}
+	return out, ctx.Err()
+}
+
+func readTrash(bins []bin, deadline time.Time) ([]api.Trashed, error) {
+	var out []api.Trashed
+	for _, b := range bins {
 		if !b.ready(false) {
 			continue
 		}
@@ -256,8 +326,8 @@ func (f *FS) ListTrash(ctx context.Context) ([]api.Trashed, error) {
 			return nil, files.Wrap(Encode(b.dir), err)
 		}
 		for _, info := range entries {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+			if time.Now().After(deadline) {
+				return out, nil
 			}
 			name, ok := strings.CutSuffix(info.Name(), ".trashinfo")
 			if !ok || name == "" || name == "." || name == ".." {
@@ -271,15 +341,23 @@ func (f *FS) ListTrash(ctx context.Context) ([]api.Trashed, error) {
 	return out, nil
 }
 
-func (f *FS) changeTrash(id string, restore bool) error {
-	data, err := base64.RawURLEncoding.DecodeString(id)
-	dir, name, ok := strings.Cut(string(data), "\x00")
-	if err != nil || !ok || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
-		return &files.Error{Code: files.Invalid}
-	}
+func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error {
+	byDir := make(map[string]bin)
 	for _, b := range f.bins() {
-		if b.dir != dir || !b.ready(false) {
-			continue
+		byDir[b.dir] = b
+	}
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		data, err := base64.RawURLEncoding.DecodeString(id)
+		dir, name, ok := strings.Cut(string(data), "\x00")
+		if err != nil || !ok || name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			return &files.Error{Code: files.Invalid}
+		}
+		b, ok := byDir[dir]
+		if !ok || !b.ready(false) {
+			return &files.Error{Code: files.NotFound}
 		}
 		item, err := b.item(name)
 		if err != nil {
@@ -298,24 +376,18 @@ func (f *FS) changeTrash(id string, restore bool) error {
 		if err != nil {
 			return files.Wrap(item.Path, err)
 		}
-		return files.Wrap(item.Path, os.Remove(b.dir+"/info/"+name+".trashinfo"))
+		if err := os.Remove(b.dir + "/info/" + name + ".trashinfo"); err != nil {
+			return files.Wrap(item.Path, err)
+		}
 	}
-	return &files.Error{Code: files.NotFound}
+	return nil
 }
 
 func (f *FS) Restore(ctx context.Context, ids []string) error {
 	if len(ids) == 0 {
 		return &files.Error{Code: files.Invalid}
 	}
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := f.changeTrash(id, true); err != nil {
-			return err
-		}
-	}
-	return nil
+	return f.changeTrash(ctx, ids, true)
 }
 
 func (f *FS) DeleteTrash(ctx context.Context, ids []string) error {
@@ -328,13 +400,5 @@ func (f *FS) DeleteTrash(ctx context.Context, ids []string) error {
 			ids = append(ids, i.ID)
 		}
 	}
-	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := f.changeTrash(id, false); err != nil {
-			return err
-		}
-	}
-	return nil
+	return f.changeTrash(ctx, ids, false)
 }

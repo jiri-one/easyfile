@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -16,10 +17,11 @@ import (
 )
 
 type FS struct {
-	Home      string
-	DataDir   string
-	MountInfo string
-	Storage   []string
+	Home        string
+	DataDir     string
+	MountInfo   string
+	Storage     []string
+	trashProbes sync.Map
 }
 
 var _ files.FS = (*FS)(nil)

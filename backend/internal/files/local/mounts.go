@@ -73,10 +73,10 @@ func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
 	return out, nil
 }
 
-func (f *FS) mountFor(p string) mount {
+func (f *FS) mountFor(p string, flags int) mount {
 	best := mount{path: "/"}
 	var stat unix.Statx_t
-	unix.Statx(unix.AT_FDCWD, p, 0, unix.STATX_MNT_ID, &stat)
+	unix.Statx(unix.AT_FDCWD, p, flags, unix.STATX_MNT_ID, &stat)
 	for _, m := range f.mounts() {
 		if stat.Mask&unix.STATX_MNT_ID != 0 && m.id == stat.Mnt_id {
 			return m
@@ -97,7 +97,7 @@ func (f *FS) Space(ctx context.Context, path string) (files.Space, error) {
 	if err := unix.Statfs(p, &stat); err != nil {
 		return files.Space{}, files.Wrap(path, err)
 	}
-	m := f.mountFor(p)
+	m := f.mountFor(p, 0)
 	return files.Space{
 		Mount: Encode(m.path), Type: m.typ,
 		Free: int64(stat.Bavail) * int64(stat.Bsize), Total: int64(stat.Blocks) * int64(stat.Bsize),
