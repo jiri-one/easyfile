@@ -26,6 +26,8 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # Ubuntu lets only named programs mount in a private namespace.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: go vet ./...
       - run: go test -race ./...
       - name: Build Linux servers
@@ -62,7 +64,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/python"
           "$RUNNER_TEMP/python/bin/pip" install -r e2e/requirements.txt
           echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
-      # Ubuntu lets only named programs mount in a private namespace.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: e2e/run.sh --strict
       - uses: actions/upload-artifact@v4
