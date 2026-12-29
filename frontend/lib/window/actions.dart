@@ -116,11 +116,15 @@ extension _Actions on _FileWindowState {
             panel != p ||
             p.folder != folder ||
             p.results != results ||
-            !enabled(choice)) {
+            (command == Command.fileMenu ? !p.ready : !enabled(choice))) {
           return;
         }
         if (command == Command.fileMenu && items != p.items && ids.isNotEmpty) {
           for (final item in p.items) {
+            if (item.id == row?.id &&
+                item.entry.isFolder != row?.entry.isFolder) {
+              return;
+            }
             ids.remove(item.id);
             if (ids.isEmpty) break;
           }

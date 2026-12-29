@@ -143,6 +143,10 @@ class TestHost extends Fake implements Host {
   @override
   FileType typeOf(Entry entry) => (mime: 'text/plain', description: 'Text');
   @override
+  Future<List<Program>> programsFor(String mime) async => [];
+  @override
+  Future<List<Program>> allPrograms() async => [(id: 'viewer', name: 'Viewer')];
+  @override
   Future<void> open(
     BackendClient client,
     List<Location> files, {

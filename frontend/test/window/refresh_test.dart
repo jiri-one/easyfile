@@ -102,6 +102,24 @@ void main() {
     expect(s.client.lastJob, isNull);
   });
 
+  testWidgets('Open with stays available when focus moves to a folder', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [dir('folder'), file('alpha.txt')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.f10, shift: true);
+    final panel = tester.widget<PanelView>(find.byType(PanelView).first).panel;
+    await panel.reload(focus: 'folder');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open with…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Viewer'));
+    await tester.pumpAndSettle();
+    expect(s.host.opened, [home.child('alpha.txt')]);
+  });
+
   testWidgets('the main menu and rename keep the original file', (
     tester,
   ) async {
