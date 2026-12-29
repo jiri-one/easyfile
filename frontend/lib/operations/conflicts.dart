@@ -1,0 +1,263 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../backend/models.dart';
+import '../l10n/app_localizations.dart';
+import '../services.dart';
+import '../ui/ui.dart';
+import 'common.dart';
+
+Future<void> resolveConflicts(BuildContext context, Job job) =>
+    showSheet<void>(context, (_) => _Conflicts(job));
+
+const _choices = [
+  Resolution.skip,
+  Resolution.rename,
+  Resolution.newer,
+  Resolution.overwrite,
+];
+
+String _label(AppLocalizations t, Resolution resolution) =>
+    switch (resolution) {
+      Resolution.skip => t.jobSkip,
+      Resolution.rename => t.jobKeep,
+      Resolution.newer => t.jobNewer,
+      Resolution.overwrite => t.jobOverwrite,
+      Resolution.ask => t.jobAll,
+    };
+
+class _Conflicts extends StatefulWidget {
+  const _Conflicts(this.job);
+  final Job job;
+  @override
+  State<_Conflicts> createState() => _ConflictsState();
+}
+
+class _ConflictsState extends State<_Conflicts> {
+  final _exceptions = <String, Resolution>{};
+  final _controller = ScrollController();
+  final _focus = FocusNode();
+  Resolution _all = Resolution.skip;
+  int _current = 0;
+  bool _sending = false;
+  double _extent = 0;
+
+  List<Conflict> get _items => widget.job.conflicts;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      await Services.of(context).backend.client
+          .answer(widget.job.id, _all, _exceptions);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _sending = false);
+      await showProblem(context, error);
+    }
+  }
+
+  void _select(int index) {
+    if (_items.isEmpty) return;
+    setState(() => _current = index.clamp(0, _items.length - 1));
+    if (!_controller.hasClients) return;
+    final scroll = _controller.position;
+    final top = _current * _extent;
+    final bottom = top + _extent - scroll.viewportDimension;
+    final offset = top < scroll.pixels ? top : max(scroll.pixels, bottom);
+    _controller.jumpTo(offset.clamp(0, scroll.maxScrollExtent));
+  }
+
+  void _set(Resolution value, {required bool all}) {
+    if (all) {
+      setState(() => _all = value);
+    } else if (_items.isNotEmpty) {
+      _exceptions[_items[_current].path] = value;
+      _select(_current + 1);
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _choose(int index) async {
+    _select(index);
+    final path = _items[index].path;
+    final t = AppLocalizations.of(context);
+    final choice = await showSheet<Resolution>(
+      context,
+      (context) => FileDialog(
+        title: t.jobAnswer,
+        child: Column(
+          children: [
+            Text(path),
+            for (final r in [Resolution.ask, ..._choices])
+              FileRow(
+                autofocus: r == Resolution.ask,
+                selected: (_exceptions[path] ?? Resolution.ask) == r,
+                onPressed: () => Navigator.pop(context, r),
+                child: Text(_label(t, r)),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && choice != null) {
+      if (choice == Resolution.ask) {
+        setState(() => _exceptions.remove(path));
+      } else {
+        _set(choice, all: false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    final fmt = Formats.of(context);
+    final compact = isPhone(context);
+    final height = MediaQuery.textScalerOf(context).scale(14) * 1.3;
+    _extent = height * (compact ? 6 : 3) + 18;
+    const keys = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit4,
+    ];
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            _select(_current + 1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            _select(_current - 1),
+        const SingleActivator(LogicalKeyboardKey.home): () => _select(0),
+        const SingleActivator(LogicalKeyboardKey.end): () =>
+            _select(_items.length - 1),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () => _select(
+          _current - max(1, _controller.position.viewportDimension ~/ _extent),
+        ),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () => _select(
+          _current + max(1, _controller.position.viewportDimension ~/ _extent),
+        ),
+        const SingleActivator(LogicalKeyboardKey.enter): _submit,
+        for (final (i, key) in keys.indexed) ...{
+          SingleActivator(key): () => _set(_choices[i], all: false),
+          SingleActivator(key, shift: true): () => _set(_choices[i], all: true),
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        focusNode: _focus,
+        child: FileDialog(
+          title: '${t.jobAnswer} (${fmt.number(_items.length)})',
+          width: 940,
+          scrollable: false,
+          actions: [
+            if (_exceptions.isNotEmpty)
+              ToolButton(
+                Icons.restart_alt,
+                t.jobReset,
+                () => setState(_exceptions.clear),
+              ),
+            FileButton(t.dialogCancel, () => Navigator.pop(context)),
+            FileButton(t.jobApply, _sending ? null : _submit, primary: true),
+          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [
+              Text(
+                '${t.jobAll} · ${t.jobException(fmt.number(_exceptions.length))}',
+              ),
+              Wrap(
+                spacing: 5,
+                runSpacing: 5,
+                children: [
+                  for (final (i, r) in _choices.indexed)
+                    Tooltip(
+                      message:
+                          '${_label(t, r)} (${i + 1}) · ${t.jobAll} (Shift+${i + 1})',
+                      child: FileButton(
+                        '${i + 1} ${_label(t, r)}',
+                        () => _set(r, all: true),
+                        primary: r == _all,
+                      ),
+                    ),
+                ],
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: _controller,
+                  itemExtent: _extent,
+                  itemCount: _items.length,
+                  itemBuilder: (context, index) {
+                    final c = _items[index];
+                    final choice = _exceptions[c.path] ?? _all;
+                    final name = Text(
+                      c.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    );
+                    final decision = Text(
+                      '${_exceptions.containsKey(c.path) ? '✓ ' : ''}${_label(t, choice)}',
+                    );
+                    return FileRow(
+                      selected: index == _current,
+                      onPressed: () => _choose(index),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (compact) ...[
+                            name,
+                            decision,
+                          ] else
+                            Row(
+                              children: [
+                                Expanded(child: name),
+                                decision,
+                              ],
+                            ),
+                          _details(t.jobSource, c.source, c.dest, fmt),
+                          _details(t.jobDest, c.dest, c.source, fmt),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _details(String label, Entry file, Entry other, Formats fmt) {
+    TextSpan mark(String text, bool larger) => TextSpan(
+      text: larger ? '▲ $text' : text,
+      style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
+    );
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '$label  '),
+          mark(fmt.size(file.size), file.size > other.size),
+          const TextSpan(text: '  '),
+          mark(fmt.date(file.modifiedTime), file.modified > other.modified),
+        ],
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}

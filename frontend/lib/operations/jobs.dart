@@ -1,0 +1,324 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../backend/models.dart';
+import '../commands/command.dart';
+import '../l10n/app_localizations.dart';
+import '../services.dart';
+import '../ui/ui.dart';
+import 'common.dart';
+import 'conflicts.dart';
+import 'transfer.dart';
+
+Future<void> showJobs(BuildContext context) =>
+    showSheet<void>(context, (_) => const _JobList());
+
+Future<void> _act(BuildContext context, Future<void> Function() action) async {
+  try {
+    await action();
+  } catch (error) {
+    if (context.mounted) await showProblem(context, error);
+  }
+}
+
+bool _unavailable(Job job) =>
+    job.kind == JobKind.trash &&
+    job.state.isFinished &&
+    job.errors.isNotEmpty &&
+    job.errors.every((e) => e.code == ErrorCode.noTrash) &&
+    job.files.done == 0;
+
+mixin _LiveJobs<T extends StatefulWidget> on State<T> {
+  late final backend = Services.of(context).backend;
+  Timer? _timer;
+  late List<Job> jobs;
+
+  @override
+  void initState() {
+    super.initState();
+    backend.addListener(_changed);
+    _read();
+  }
+
+  void _read() {
+    jobs = backend.jobs
+        .where(
+          (j) =>
+              !j.state.isFinished ||
+              j.state == JobState.failed ||
+              j.errorCount > 0 ||
+              j.errors.isNotEmpty,
+        )
+        .toList();
+  }
+
+  void _changed() {
+    _timer ??= Timer(const Duration(seconds: 1), () {
+      _timer = null;
+      setState(_read);
+    });
+  }
+
+  @override
+  void dispose() {
+    backend.removeListener(_changed);
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+class JobsIndicator extends StatefulWidget {
+  const JobsIndicator({super.key});
+  @override
+  State<JobsIndicator> createState() => _JobsIndicatorState();
+}
+
+class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
+  final _shown = <String>{};
+  bool _prompting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    backend.addListener(_prompt);
+    _prompt();
+  }
+
+  @override
+  void dispose() {
+    backend.removeListener(_prompt);
+    super.dispose();
+  }
+
+  void _prompt() {
+    if (_prompting) return;
+    final waiting = backend.jobs
+        .where((j) => j.state == JobState.asking || _unavailable(j))
+        .toList();
+    _shown.retainAll(waiting.map((j) => j.id));
+    final next = waiting.where((j) => !_shown.contains(j.id)).firstOrNull;
+    if (next == null) return;
+    _prompting = true;
+    scheduleMicrotask(() async {
+      if (!mounted) return;
+      if (backend.jobs.contains(next)) {
+        _shown.add(next.id);
+        if (next.state == JobState.asking) {
+          await resolveConflicts(context, next);
+        } else {
+          await offerPermanent(context, next.sources);
+        }
+      }
+      _prompting = false;
+      if (mounted) _prompt();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (jobs.isEmpty) return const SizedBox.shrink();
+    final t = AppLocalizations.of(context);
+    final active = jobs.where((j) => !j.state.isFinished).toList();
+    final total = active.fold(0, (n, j) => n + j.bytes.total);
+    final done = active.fold(0, (n, j) => n + j.bytes.done);
+    final single = active.length == 1 ? active.single : null;
+    final paused = single?.state == JobState.paused;
+    final needsHelp =
+        active.length < jobs.length ||
+        active.any(
+          (j) => j.state == JobState.asking || j.state == JobState.waiting,
+        );
+    final tooltip = Command.jobs.tooltip(
+      context,
+      Services.of(context).settings,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: tooltip,
+          child: TextButton(
+            onPressed: () => showJobs(context),
+            child: Text(
+              '${needsHelp ? '! ' : ''}${total > 0 ? '${done * 100 ~/ total}%' : jobs.length}',
+            ),
+          ),
+        ),
+        if (single != null && (paused || single.state == JobState.running))
+          ToolButton(
+            paused ? Icons.play_arrow_outlined : Icons.pause,
+            paused ? t.jobResume : t.jobPause,
+            () => _act(
+              context,
+              () => paused
+                  ? backend.client.resume(single.id)
+                  : backend.client.pause(single.id),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _JobList extends StatefulWidget {
+  const _JobList();
+  @override
+  State<_JobList> createState() => _JobListState();
+}
+
+class _JobListState extends State<_JobList> with _LiveJobs {
+  @override
+  Widget build(BuildContext context) {
+    final t = AppLocalizations.of(context);
+    return FileDialog(
+      title: t.cmdJobs,
+      width: 900,
+      scrollable: false,
+      child: jobs.isEmpty
+          ? Text(t.jobEmpty)
+          : ListView.separated(
+              itemCount: jobs.length,
+              separatorBuilder: (_, _) => const Divider(height: 24),
+              itemBuilder: (_, i) => _JobView(jobs[jobs.length - i - 1]),
+            ),
+    );
+  }
+}
+
+String _time(int seconds) {
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${seconds ~/ 3600}:${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}';
+}
+
+class _JobView extends StatelessWidget {
+  const _JobView(this.job);
+  final Job job;
+
+  @override
+  Widget build(BuildContext context) {
+    final backend = Services.of(context).backend;
+    final client = backend.client;
+    final t = AppLocalizations.of(context);
+    final fmt = Formats.of(context);
+    final id = job.id;
+    final state = job.state;
+    String machine(String fs) =>
+        fs == local ? t.opLocal : backend.connection(fs)?.name ?? fs;
+    final other = [
+      if (job.dest != null) job.dest!.fs,
+      for (final f in job.sources) f.fs,
+    ].where((fs) => fs != job.machine && fs != local).firstOrNull;
+    final status = switch (state) {
+      JobState.scanning => t.jobScanning,
+      JobState.running => t.jobRunning,
+      JobState.asking => t.jobAsking,
+      JobState.paused => t.jobPaused,
+      JobState.waiting => t.jobWaiting(machine(other ?? job.machine)),
+      JobState.done => t.jobDone,
+      JobState.failed => t.jobFailed,
+      JobState.cancelled => t.jobCancelled,
+    };
+    final bytes = job.bytes;
+    final rate = job.speed;
+    final files = job.files;
+    final first = job.sources.firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 5,
+      children: [
+        Text(
+          '${operation(t, job.kind)} · $status',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        if (first != null)
+          Text(
+            '${t.jobFrom}  ${displayPath(backend, first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
+          ),
+        if (job.dest case final dest?)
+          Text('${t.jobTo}  ${displayPath(backend, dest)}'),
+        Text('${t.jobMachine}  ${machine(job.machine)}'),
+        if (bytes.total > 0)
+          LinearProgressIndicator(
+            value: (bytes.done / bytes.total).clamp(0, 1),
+            minHeight: 6,
+            color: ink,
+            backgroundColor: rule,
+          ),
+        Wrap(
+          spacing: 16,
+          children: [
+            Text(
+              '${t.jobFiles}  ${fmt.number(files.done)} / ${fmt.number(files.total)}',
+            ),
+            Text('${fmt.size(bytes.done)} / ${fmt.size(bytes.total)}'),
+            if (state == JobState.running && rate > 0) ...[
+              Text('${fmt.size(rate)}/s'),
+              if (bytes.total > bytes.done)
+                Text(
+                  t.jobTime(_time(((bytes.total - bytes.done) / rate).ceil())),
+                ),
+            ],
+          ],
+        ),
+        if (job.current.isNotEmpty) Text(job.current),
+        if (state == JobState.waiting && job.errors.isNotEmpty)
+          ErrorMessage(job.errors.last),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (state == JobState.asking)
+              FileButton(t.jobAnswer, () => resolveConflicts(context, job)),
+            if (state == JobState.paused)
+              FileButton(
+                t.jobResume,
+                () => _act(context, () => client.resume(id)),
+              ),
+            if (state == JobState.running || state == JobState.scanning)
+              FileButton(
+                t.jobPause,
+                () => _act(context, () => client.pause(id)),
+              ),
+            if (!state.isFinished)
+              FileButton(
+                t.jobStop,
+                () => _act(context, () => client.cancel(id)),
+              ),
+            if (state.isFinished) ...[
+              if (job.errors.isNotEmpty)
+                FileButton(
+                  '${t.jobErrors} (${fmt.number(job.errorCount)})',
+                  () => showSheet<void>(
+                    context,
+                    (_) => FileDialog(
+                      title: t.jobErrors,
+                      scrollable: false,
+                      child: ListView.separated(
+                        itemCount: job.errors.length,
+                        separatorBuilder: (_, _) => const Divider(),
+                        itemBuilder: (_, i) => ErrorMessage(job.errors[i]),
+                      ),
+                    ),
+                  ),
+                ),
+              if (_unavailable(job))
+                FileButton(
+                  t.cmdPermanent,
+                  () => offerPermanent(context, job.sources),
+                ),
+              FileButton(
+                t.dialogRetry,
+                () => _act(context, () => client.retry(id)),
+              ),
+              FileButton(
+                t.jobForget,
+                () => _act(context, () => client.forget(id)),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}

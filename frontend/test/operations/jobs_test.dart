@@ -1,0 +1,219 @@
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/operations/operations.dart';
+import 'package:easyfile/settings/settings.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'harness.dart';
+
+class _Client extends FakeClient {
+  final specs = <JobSpec>[];
+  final actions = <String>[];
+  Resolution? all;
+  Map<String, Resolution>? exceptions;
+  bool noTrash = false;
+
+  @override
+  Future<Job> start(JobSpec spec) async {
+    specs.add(spec);
+    if (noTrash && spec.kind == JobKind.trash) {
+      throw const BackendError(ErrorCode.noTrash, '');
+    }
+    return job(JobState.scanning);
+  }
+
+  @override
+  Future<void> answer(
+    String job,
+    Resolution conflicts, [
+    Map<String, Resolution> files = const {},
+  ]) async {
+    all = conflicts;
+    exceptions = {...files};
+  }
+
+  @override
+  Future<void> pause(String job) async => actions.add('pause $job');
+  @override
+  Future<void> resume(String job) async => actions.add('resume $job');
+  @override
+  Future<void> cancel(String job) async => actions.add('cancel $job');
+  @override
+  Future<void> retry(String job) async => actions.add('retry $job');
+  @override
+  Future<void> forget(String job) async => actions.add('forget $job');
+}
+
+void main() {
+  late _Client client;
+  late Live backend;
+  setUp(() {
+    client = _Client();
+    backend = Live(client)
+      ..connections = [
+        const Connection(
+          id: 'nas',
+          name: 'Storage',
+          kind: ConnectionKind.easyfile,
+          address: 'nas',
+        ),
+      ];
+  });
+
+  testWidgets('copies remotely by name and allows renaming a single source', (
+    tester,
+  ) async {
+    final context = await mount(tester, backend);
+    transferFiles(
+      context,
+      [ref('/a.txt', fs: 'phone')],
+      const Location('/folder', fs: 'nas'),
+      move: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Storage:/folder'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(find.byType(TextField).first, 'NoSuch:/folder');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(client.specs, isEmpty);
+    await tester.enterText(find.byType(TextField).first, 'Storage:/other');
+    await tester.enterText(find.byType(TextField).last, 'renamed.txt');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    final spec = client.specs.single;
+    expect(spec.sources, [const Location('/a.txt', fs: 'phone')]);
+    expect(spec.kind, JobKind.copy);
+    expect(spec.name, 'renamed.txt');
+    expect(spec.dest, const Location('/other', fs: 'nas'));
+  });
+
+  testWidgets('moves a selection with no rename field', (tester) async {
+    final context = await mount(tester, backend);
+    transferFiles(
+      context,
+      [ref('/a'), ref('/b', kind: EntryKind.dir)],
+      const Location('/target'),
+      move: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(client.specs.single.kind, JobKind.move);
+    expect(client.specs.single.name, isNull);
+    expect(client.specs.single.sources, hasLength(2));
+  });
+
+  testWidgets(
+    'Enter cancels permanent deletion even with trash confirmation off',
+    (tester) async {
+      final context = await mount(
+        tester,
+        backend,
+        settings: Settings()..confirmTrash = false,
+      );
+      final selection = [ref('/a'), ref('/b', kind: EntryKind.dir)];
+      deleteFiles(context, selection, permanently: true);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Files: 1 · Folders: 1'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.specs, isEmpty);
+      expect(find.text('Cancel'), findsNothing);
+      client.noTrash = true;
+      deleteFiles(context, selection, permanently: false);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no trash'), findsOneWidget);
+      expect(client.specs.single.kind, JobKind.trash);
+      await tester.tap(find.text('Delete permanently').last);
+      await tester.pumpAndSettle();
+      expect(client.specs.last.kind, JobKind.delete);
+    },
+  );
+
+  testWidgets(
+    'an asking job from another client opens a lazy conflict list with keyboard choices',
+    (tester) async {
+      await mount(tester, backend, child: const JobsIndicator());
+      backend.jobs = [job(JobState.asking, count: 10000)];
+      backend.update();
+      await tester.pumpAndSettle();
+      expect(find.text('0/test.txt'), findsOneWidget);
+      expect(find.text('9999/test.txt'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(find.text('9999/test.txt'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.all, Resolution.newer);
+      expect(client.exceptions, {
+        '0/test.txt': Resolution.rename,
+        '9999/test.txt': Resolution.overwrite,
+      });
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Apply'), findsNothing);
+    },
+  );
+
+  testWidgets('progress is throttled and a successful job disappears', (
+    tester,
+  ) async {
+    backend.jobs = [job(JobState.running)];
+    final context = await mount(tester, backend, child: const JobsIndicator());
+    expect(find.text('50%'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.pause));
+    await tester.pump();
+    expect(client.actions, ['pause 1']);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.text('0:00:05 left'), findsOneWidget);
+    backend.jobs = [job(JobState.running, done: 90)];
+    backend.update();
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(find.text('50%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('90%'), findsOneWidget);
+    backend.jobs = [job(JobState.paused)];
+    backend.update();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Resume'));
+    await tester.tap(find.text('Cancel job'));
+    await tester.pump();
+    expect(client.actions, ['pause 1', 'resume 1', 'cancel 1']);
+    backend.jobs = [job(JobState.done)];
+    backend.update();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('No jobs'), findsOneWidget);
+  });
+
+  testWidgets(
+    'waiting names its peer and errors remain for details, retry and dismissal',
+    (tester) async {
+      backend.jobs = [job(JobState.waiting, error: 'offline')];
+      final context = await mount(tester, backend);
+      showJobs(context);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Waiting for Storage'), findsOneWidget);
+      backend.jobs = [job(JobState.failed, error: 'denied')];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Errors (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('permission'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Dismiss'));
+      await tester.pump();
+      expect(client.actions, ['retry 1', 'forget 1']);
+    },
+  );
+}

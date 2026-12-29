@@ -146,3 +146,39 @@ Future<BuildContext> mount(
   await tester.pumpAndSettle();
   return context;
 }
+
+Job job(
+  JobState state, {
+  String id = '1',
+  JobKind kind = JobKind.copy,
+  int done = 50,
+  int count = 0,
+  String? error,
+  String? name,
+}) => Job.fromJson({
+  'id': id,
+  'kind': kind.name,
+  'state': state.name,
+  'machine': local,
+  'speed': 10,
+  'current': name ?? 'test.txt',
+  'started': 1,
+  'finished': 0,
+  'errorCount': error == null ? 0 : 1,
+  'sources': [Location('/source/${name ?? 'test.txt'}', fs: 'nas').toJson()],
+  'dest': const Location('/target').toJson(),
+  'files': {'done': 0, 'total': 1},
+  'bytes': {'done': done, 'total': 100},
+  'conflicts': [
+    for (var i = 0; i < count; i++)
+      {
+        'path': '$i/${name ?? 'test.txt'}',
+        'source': entryJson('test.txt', size: 10240000),
+        'dest': entryJson('test.txt', modified: 1710000000000000000),
+      },
+  ],
+  if (error != null)
+    'errors': [
+      {'code': error, 'message': 'detail', 'path': '/source/test.txt'},
+    ],
+});
