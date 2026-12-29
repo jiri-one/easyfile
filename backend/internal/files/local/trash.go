@@ -306,9 +306,9 @@ func (f *FS) probe(root string, bins []bin) *trashProbe {
 		return active.(*trashProbe)
 	}
 	go func() {
-		defer f.trashProbes.Delete(root)
-		defer close(p.done)
 		p.items, p.err = readTrash(bins, p.deadline)
+		f.trashProbes.Delete(root)
+		close(p.done)
 	}()
 	return p
 }
