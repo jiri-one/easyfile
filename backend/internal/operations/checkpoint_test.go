@@ -1,0 +1,176 @@
+package operations
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"slices"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
+)
+
+type observedWrites struct {
+	*local.FS
+	mu    sync.Mutex
+	names []string
+}
+
+func (d *observedWrites) Put(ctx context.Context, name string, in io.Reader, opts files.PutOptions) error {
+	d.mu.Lock()
+	d.names = append(d.names, path.Base(name))
+	d.mu.Unlock()
+	return d.FS.Put(ctx, name, in, opts)
+}
+
+func TestOnlyTrustTheConfirmedPrefix(t *testing.T) {
+	for _, marker := range []string{"tree/c", "tree/gone"} {
+		t.Run(path.Base(marker), func(t *testing.T) {
+			from, to := t.TempDir()+"/tree", t.TempDir()
+			must(t, os.Mkdir(from, 0700))
+			must(t, os.Mkdir(to+"/tree", 0700))
+			stamp := time.Unix(1, 2)
+			for _, name := range []string{"e", "a", "c"} {
+				for _, dir := range []string{from, to + "/tree"} {
+					file := dir + "/" + name
+					data := []byte(name)
+					if dir != from && (name != "a" || marker == "tree/gone") {
+						data = []byte{0}
+					}
+					must(t, os.WriteFile(file, data, 0600))
+					must(t, os.Chtimes(file, stamp, stamp))
+				}
+			}
+			must(t, os.WriteFile(from+"/b", []byte("b"), 0600))
+			disk := &observedWrites{FS: &local.FS{}}
+			control := &testRun{disk: &local.FS{}, other: disk}
+			spec := job(api.Copy, to, from)
+			spec.Dest.FS = "other"
+			_, err := Run(t.Context(), control, spec, control, Options{Resume: true, Confirmed: Checkpoint{Next: marker}})
+			must(t, err)
+			slices.Sort(disk.names)
+			want := []string{"b", "c", "e"}
+			if marker == "tree/gone" {
+				want = []string{"a", "b", "c", "e"}
+			}
+			if len(control.errors) > 0 || !slices.Equal(disk.names, want) {
+				t.Fatal(disk.names, control.errors)
+			}
+			for _, name := range []string{"a", "b", "c", "e"} {
+				got, err := os.ReadFile(to + "/tree/" + name)
+				if err != nil || string(got) != name {
+					t.Fatal(name, got, err)
+				}
+			}
+		})
+	}
+}
+
+type noSpareSpace struct{ *local.FS }
+
+func (d noSpareSpace) Space(context.Context, string) (files.Space, error) {
+	return files.Space{Total: 4, Free: 0}, nil
+}
+
+func TestRepairAtCapacityOnlyReclaimsRecoverableData(t *testing.T) {
+	for _, data := range []string{"a\x00c\x00", "abcd", "mine"} {
+		from, to := t.TempDir()+"/x", t.TempDir()
+		must(t, os.WriteFile(from, []byte("abcd"), 0600))
+		must(t, os.WriteFile(to+"/x", []byte(data), 0600))
+		stamp := time.Unix(1, 123)
+		for _, name := range []string{from, to + "/x"} {
+			must(t, os.Chtimes(name, stamp, stamp))
+		}
+		control := &testRun{disk: &local.FS{}, other: noSpareSpace{&local.FS{}}}
+		spec := job(api.Move, to, from)
+		spec.Dest.FS = "other"
+		_, err := Run(t.Context(), control, spec, control, Options{Resume: true})
+		must(t, err)
+		got, err := os.ReadFile(to + "/x")
+		must(t, err)
+		_, err = os.Stat(from)
+		if data == "mine" {
+			if err != nil || len(control.errors) != 1 || string(got) != data {
+				t.Fatal(err, control.errors, got)
+			}
+		} else if !os.IsNotExist(err) || string(got) != "abcd" || len(control.errors) != 0 {
+			t.Fatal(err, control.errors, got)
+		}
+	}
+}
+
+type lostRemoval struct{ files.FS }
+
+func (d lostRemoval) Remove(ctx context.Context, name string) error {
+	if err := d.FS.Remove(ctx, name); err != nil {
+		return err
+	}
+	return &files.Error{Code: files.Offline}
+}
+
+func TestLostReplyAfterRemovingOriginal(t *testing.T) {
+	from, to := t.TempDir()+"/tree", t.TempDir()
+	must(t, os.Mkdir(from, 0700))
+	must(t, os.WriteFile(from+"/data", []byte("data"), 0600))
+	control := reconnect{&testRun{disk: &local.FS{}, other: lostRemoval{&local.FS{}}}}
+	spec := job(api.Move, to, from)
+	spec.Sources[0].FS = "other"
+	_, err := Run(t.Context(), control, spec, control, Options{})
+	must(t, err)
+	if _, err := os.Stat(from); !os.IsNotExist(err) || len(control.errors) != 0 {
+		t.Fatal(err, control.errors)
+	}
+}
+
+type sharedFailure struct {
+	*local.FS
+	generation int
+}
+type savedGeneration struct {
+	disk   *sharedFailure
+	opened int
+}
+
+func (d *sharedFailure) OpenDisk(context.Context, string) (files.Disk, error) {
+	return savedGeneration{d, d.generation}, nil
+}
+func (h savedGeneration) Close() error { return nil }
+func (h savedGeneration) Flush(context.Context) error {
+	if h.opened < h.disk.generation {
+		return syscall.EIO
+	}
+	return nil
+}
+func (d *sharedFailure) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	other, _ := d.OpenDisk(ctx, path.Dir(name))
+	defer other.Close()
+	if err := d.FS.Put(ctx, name, r, opts); err != nil {
+		return err
+	}
+	d.generation++
+	if !errors.Is(other.Flush(ctx), syscall.EIO) {
+		return os.ErrInvalid
+	}
+	return nil
+}
+
+func TestFlushSeesFailureAlreadyReportedToAnotherWriter(t *testing.T) {
+	from, to := t.TempDir()+"/file", t.TempDir()
+	must(t, os.WriteFile(from, []byte("data"), 0600))
+	control := &testRun{disk: &local.FS{}, other: &sharedFailure{FS: &local.FS{}}}
+	spec := job(api.Move, to, from)
+	spec.Dest.FS = "other"
+	_, err := Run(t.Context(), control, spec, control, Options{})
+	if !errors.Is(err, syscall.EIO) {
+		t.Fatal(err)
+	}
+	_, err = os.Stat(from)
+	must(t, err)
+}
