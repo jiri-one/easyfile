@@ -90,18 +90,22 @@ class FileRow extends StatelessWidget {
     required this.child,
     required this.onPressed,
     this.selected = false,
+    this.current = false,
     this.autofocus = false,
     this.focusNode,
   });
   final Widget child;
   final VoidCallback? onPressed;
   final bool selected;
+
+  /// The row that the keyboard acts on while the focus stays elsewhere.
+  final bool current;
   final bool autofocus;
   final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) => Semantics(
-    selected: selected,
+    selected: selected || current,
     child: TextButton(
       onPressed: onPressed,
       autofocus: autofocus,
@@ -110,7 +114,10 @@ class FileRow extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         minimumSize: Size(double.infinity, isPhone(context) ? 48 : 36),
         shape: const RoundedRectangleBorder(),
-        backgroundColor: selected ? wash : Colors.white,
+        backgroundColor: selected || current ? wash : Colors.white,
+        backgroundBuilder: current
+            ? (_, _, child) => FocusOutline(child: child!)
+            : null,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       ),
       child: child,

@@ -119,7 +119,7 @@ class _KeysState extends State<_Keys> {
                     overflow: TextOverflow.ellipsis,
                   );
                   return FileRow(
-                    selected: index == _current,
+                    current: index == _current,
                     onPressed: () => _edit(cmd),
                     child: wide
                         ? Row(

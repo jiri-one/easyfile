@@ -251,7 +251,7 @@ class _ConflictsState extends State<_Conflicts> {
                       '${_exceptions.containsKey(c.path) ? '✓ ' : ''}${_label(t, choice)}',
                     );
                     return FileRow(
-                      selected: index == _current,
+                      current: index == _current,
                       onPressed: () => _choose(index),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
