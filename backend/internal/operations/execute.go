@@ -230,14 +230,7 @@ func (p *plan) prepare(t *item, cancel context.CancelCauseFunc, result *remote.B
 	if p.ctx.Err() != nil {
 		return
 	}
-	if err := p.write(t, func(t *item) error {
-		if result != nil {
-			err := result.Err()
-			result = nil
-			return err
-		}
-		return p.directory(t)
-	}); err != nil {
+	if err := p.write(t, p.directory, result); err != nil {
 		if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 			cancel(err)
 			return
@@ -351,14 +344,7 @@ func (p *plan) rename(task *item) (bool, error) {
 }
 
 func (p *plan) file(task *item, result *remote.BatchResult) error {
-	if err := p.write(task, func(t *item) error {
-		if result != nil {
-			first := result
-			result = nil
-			return p.smallResult(t, first)
-		}
-		return p.apply(t)
-	}); err != nil {
+	if err := p.write(task, p.apply, result); err != nil {
 		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 && errors.Is(context.Cause(p.ctx), context.Canceled) {
 			p.dropPart(task)
 		}
@@ -482,10 +468,8 @@ func (p *plan) bottomUp(levels directories, remove bool) {
 
 func (p *plan) finishDirectory(t *item, result *remote.BatchResult) {
 	err := retry(p.control, func() error {
-		if result != nil {
-			err := result.Err()
-			result = nil
-			return metadataError(err)
+		if result != nil && !result.Interrupted() {
+			return metadataError(result.Err())
 		}
 		return p.finishDir(t)
 	})

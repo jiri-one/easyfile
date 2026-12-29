@@ -36,6 +36,10 @@ func BatchFailure(err error) *BatchResult {
 	return &BatchResult{Error: &api.Error{Code: files.CodeOf(err), Message: err.Error()}}
 }
 
+func (r BatchResult) Interrupted() bool {
+	return r.Error != nil && r.Error.Code == files.Offline
+}
+
 func (r BatchResult) Err() error {
 	if e := r.Error; e != nil {
 		return &files.Error{Code: e.Code, Path: e.Path, Err: errors.New(e.Message)}

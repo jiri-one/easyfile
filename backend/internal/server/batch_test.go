@@ -133,3 +133,51 @@ func TestChangedFileInPeerBatch(t *testing.T) {
 		})
 	}
 }
+
+func TestLostBatchReplies(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	ordinary := nas.Mux
+	nas.Mux = http.NewServeMux()
+	var lost atomic.Int32
+	nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/batch/") {
+			rec := httptest.NewRecorder()
+			ordinary.ServeHTTP(rec, r)
+			if rec.Code != 200 {
+				t.Error(rec.Code)
+			}
+			lost.Add(1)
+			writeError(w, &files.Error{Code: files.Offline})
+			return
+		}
+		ordinary.ServeHTTP(w, r)
+	})
+	dest := connectPeer(t, pc, nas, "nas", true)
+	src := pc.Dirs.Home + "/tree"
+	for i := range remote.BatchSize {
+		dir := fmt.Sprintf("%s/%d", src, i)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/data", []byte("new"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: src}}, Dest: &api.Location{FS: dest, Path: nas.Dirs.Home}}
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitJob(t, pc, job.ID, api.Done)
+	if lost.Load() != 3 || done.ErrorCount != 0 || done.Files.Done != done.Files.Total || done.Bytes.Done != 3*remote.BatchSize {
+		t.Fatal(lost.Load(), done)
+	}
+	for i := range remote.BatchSize {
+		data, err := os.ReadFile(fmt.Sprintf("%s/tree/%d/data", nas.Dirs.Home, i))
+		if err != nil || string(data) != "new" {
+			t.Fatal(string(data), err)
+		}
+	}
+}

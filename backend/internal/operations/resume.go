@@ -6,6 +6,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 // A mount may round or refuse timestamps even when the copy succeeded.
@@ -64,14 +65,22 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	return true, nil
 }
 
-func (p *plan) write(task *item, do func(*item) error) error {
-	again := false
+func (p *plan) write(task *item, do func(*item) error, result *remote.BatchResult) error {
+	// After a lost batch reply, reconcile each item without a separate backoff.
+	again := result != nil && result.Interrupted()
 	return retry(p.control, func() error {
 		if again && p.dest != nil {
 			done, err := p.stored(task)
 			if done || err != nil {
 				return err
 			}
+		}
+		if !again && result != nil {
+			again = true
+			if task.entry.Kind == files.Dir {
+				return result.Err()
+			}
+			return p.smallResult(task, result)
 		}
 		again = true
 		return do(task)
