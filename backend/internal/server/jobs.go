@@ -34,6 +34,9 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner := Machine(r.Context())
+	if owner == "" {
+		s.mapJob(r.Context(), &spec)
+	}
 	if owner != "" {
 		if err := jobs.CheckPeer(r.Context(), spec); err != nil {
 			writeError(w, err)
