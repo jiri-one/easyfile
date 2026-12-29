@@ -1,0 +1,97 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../backend/models.dart';
+import '../l10n/app_localizations.dart';
+import '../ui/ui.dart';
+
+String errorMessage(BuildContext context, Object error) {
+  final t = AppLocalizations.of(context);
+  if (error is! BackendError) return t.dialogError;
+  return switch (error.code) {
+    ErrorCode.invalid => t.dialogInvalid,
+    ErrorCode.unauthorized => t.dialogUnauthorized,
+    ErrorCode.denied => t.dialogDenied,
+    ErrorCode.notFound => t.dialogNotFound,
+    ErrorCode.exists => t.dialogExists,
+    ErrorCode.notEmpty => t.dialogNotEmpty,
+    ErrorCode.noTrash => t.dialogNoTrash,
+    ErrorCode.unsupported => t.dialogUnsupported,
+    ErrorCode.noSpace => t.dialogNoSpace,
+    ErrorCode.offline => t.dialogOffline,
+    ErrorCode.needsCode => t.dialogNeedsCode,
+    ErrorCode.wrongCode => t.dialogWrongCode,
+    ErrorCode.needsPassword => t.dialogPassword,
+    ErrorCode.unknownHost => t.dialogUnknownHost,
+    ErrorCode.hostKeyChanged => t.dialogChangedHost,
+    ErrorCode.updateNeeded => t.dialogUpdate,
+    ErrorCode.internal => t.dialogError,
+  };
+}
+
+class ErrorMessage extends StatelessWidget {
+  const ErrorMessage(this.error, {super.key});
+  final Object error;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        errorMessage(context, error),
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      if (error.toString().isNotEmpty)
+        Text(
+          '${AppLocalizations.of(context).dialogDetails}: $error',
+          style: const TextStyle(color: secondaryInk),
+        ),
+    ],
+  );
+}
+
+Future<void> showProblem(BuildContext context, Object error) =>
+    showSheet<void>(context, (context) {
+      final t = AppLocalizations.of(context);
+      return FileDialog(
+        title: t.dialogError,
+        actions: [
+          FileButton(
+            t.dialogClose,
+            () => Navigator.pop(context),
+            autofocus: true,
+          ),
+        ],
+        child: ErrorMessage(error),
+      );
+    });
+
+Future<bool> confirmAction(
+  BuildContext context,
+  String title,
+  String prompt,
+  String action,
+) async =>
+    await showSheet<bool>(
+      context,
+      (context) => FileDialog(
+        title: title,
+        actions: [
+          FileButton(
+            AppLocalizations.of(context).dialogCancel,
+            () => Navigator.pop(context, false),
+            autofocus: true,
+            primary: true,
+          ),
+          FileButton(action, () => Navigator.pop(context, true)),
+        ],
+        child: Text(prompt),
+      ),
+    ) ??
+    false;
+
+Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder) =>
+    showFileDialog<T>(
+      context,
+      (context) =>
+          FocusScope(autofocus: true, child: Builder(builder: builder)),
+    );

@@ -114,7 +114,8 @@ class FileReader {
         ? width * rows
         : min(4 * _block, (width * 4 + 2) * (rows + 1));
     final limit = before ? min(offset, size) : min(offset + span, size);
-    final start = before ? max(0, limit - span) : offset;
+    var start = before ? max(0, limit - span) : offset;
+    if (before && hex) start = (start + width - 1) ~/ width * width;
     final bytes = await _read(start, limit);
     final lines = <Line>[];
     var i = 0;
