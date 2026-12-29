@@ -41,17 +41,37 @@ func (f *FS) mounts() []mount {
 		switch m.typ {
 		case "autofs", "nfs", "nfs4", "smb3", "cifs", "fuse.sshfs", "9p", "ceph", "davfs", "fuse.rclone":
 			m.kind = api.Network
+		case "squashfs", "erofs":
 		default:
-			if strings.HasPrefix(m.path, "/run/media/") || strings.HasPrefix(m.path, "/media/") {
+			if within(m.path, "/run/media") || within(m.path, "/media") {
 				m.kind = api.Removable
-			} else if strings.HasPrefix(fs[1], "/dev/") && !strings.HasPrefix(m.path, "/proc/") &&
-				!strings.HasPrefix(m.path, "/sys/") && !strings.HasPrefix(m.path, "/dev/") {
+			} else if m.typ == "iso9660" && strings.HasPrefix(fs[1], "/dev/loop") {
+				break
+			} else if strings.HasPrefix(fs[1], "/dev/") || m.typ == "zfs" {
 				m.kind = api.Disk
 			}
 		}
 		out = append(out, m)
 	}
 	return out
+}
+
+func within(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
+}
+
+func systemPath(path string) bool {
+	if within(path, "/run/media") {
+		return false
+	}
+	for _, base := range []string{
+		"/boot", "/proc", "/sys", "/dev", "/run", "/var/lib", "/snap", "/tmp", "/etc", "/usr",
+	} {
+		if within(path, base) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
@@ -63,12 +83,27 @@ func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
 		return places, nil
 	}
 	out := []api.Place{{Path: Encode(f.Home), Kind: api.Home}, {Path: "/", Kind: api.Root}}
-	seen := map[string]bool{"/": true, f.Home: true}
-	for _, m := range f.mounts() {
-		if m.kind != "" && !seen[m.path] {
-			out = append(out, api.Place{Path: Encode(m.path), Kind: m.kind})
-			seen[m.path] = true
+	mounts := f.mounts()
+	active := make(map[string]bool)
+	var homeMount string
+	for _, m := range mounts {
+		if m.typ != "autofs" {
+			active[m.path] = true
 		}
+		if len(m.path) > len(homeMount) && within(f.Home, m.path) {
+			homeMount = m.path
+		}
+	}
+	seen := map[string]bool{"/": true, f.Home: true}
+	for _, m := range mounts {
+		if m.kind == "" || seen[m.path] || systemPath(m.path) {
+			continue
+		}
+		if m.typ == "autofs" && active[m.path] || m.path == "/home" && homeMount == m.path {
+			continue
+		}
+		out = append(out, api.Place{Path: Encode(m.path), Kind: m.kind})
+		seen[m.path] = true
 	}
 	return out, nil
 }
