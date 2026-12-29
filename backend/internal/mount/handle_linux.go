@@ -21,6 +21,7 @@ type handle struct {
 	node           *node
 	place          files.FS
 	name           string
+	tag            string
 	entry          files.Entry
 	stream         io.ReadCloser
 	cancel         context.CancelFunc
@@ -43,7 +44,7 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	if d.Entry.Kind != files.File {
 		return nil, 0, syscall.EINVAL
 	}
-	h := &handle{node: n, place: f, name: l.Path, entry: d.Entry}
+	h := &handle{node: n, place: f, name: l.Path, entry: d.Entry, tag: d.ETag}
 	if flags&syscall.O_ACCMODE != syscall.O_RDONLY {
 		if err := h.edit(ctx, flags&syscall.O_TRUNC != 0); err != nil {
 			return nil, 0, errno(err)
@@ -244,19 +245,29 @@ func (h *handle) Flush(ctx context.Context) syscall.Errno {
 			return errno(err)
 		}
 		e := d.Entry
-		if e.Kind != files.File || e.Modified != h.entry.Modified || e.Size != h.entry.Size {
+		if e.Kind != files.File || e.Modified != h.entry.Modified || e.Size != h.entry.Size || d.ETag != h.tag {
 			return syscall.ESTALE
 		}
 	}
-	o := files.PutOptions{Attributes: h.attrs, Size: size.Size(), Replace: !h.created, Sync: true}
+	var stored string
+	o := files.PutOptions{Attributes: h.attrs, Size: size.Size(), Replace: !h.created, Sync: true, StoredETag: &stored}
+	if !h.created && h.tag != "" {
+		ctx = files.WithReplacement(ctx, h.tag)
+	}
 	if err = h.place.Put(ctx, name, io.NewSectionReader(h.temp, 0, o.Size), o); err != nil {
+		if !h.created && files.CodeOf(err) == files.Exists {
+			return syscall.ESTALE
+		}
 		return errno(err)
 	}
 	d, err := h.place.Stat(ctx, name)
 	if err != nil {
 		return errno(err)
 	}
-	h.entry = d.Entry
+	if stored != "" && d.ETag != stored {
+		return syscall.ESTALE
+	}
+	h.entry, h.tag = d.Entry, d.ETag
 	h.dirty, h.created = false, false
 	return 0
 }

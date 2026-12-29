@@ -288,3 +288,28 @@ func TestMountedReadRanges(t *testing.T) {
 		}
 	}
 }
+
+type changedOnSave struct{ *mountedDisk }
+
+func (d changedOnSave) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {
+	if err := os.WriteFile(d.dir+p, []byte("another edit"), 0600); err != nil {
+		return err
+	}
+	return d.mountedDisk.Put(ctx, p, r, o)
+}
+
+func TestMountedSaveChecksVersionAtCommit(t *testing.T) {
+	disk := changedOnSave{&mountedDisk{FS: &local.FS{}, dir: t.TempDir()}}
+	_, name := mountPlace(t, disk)
+	file := disk.dir + "/test"
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("my edit"), 0600); !errors.Is(err, syscall.ESTALE) {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || string(b) != "another edit" {
+		t.Fatal(string(b), err)
+	}
+}
