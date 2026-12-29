@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../backend/models.dart' hide ConnectionState;
+import '../ui/file_types.dart';
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../ui/ui.dart';
@@ -12,61 +12,6 @@ import 'controller.dart';
 import 'edit.dart';
 import 'order.dart';
 import 'tabs.dart';
-
-IconData _icon(FileItem? row) {
-  if (row == null) return Icons.keyboard_arrow_up;
-  if (row.entry.kind == EntryKind.link) return Icons.link;
-  if (row.entry.isFolder) return Icons.folder_outlined;
-  return switch (row.extension.toLowerCase()) {
-    'txt' ||
-    'md' ||
-    'rtf' ||
-    'log' ||
-    'doc' ||
-    'docx' ||
-    'odt' => Icons.description_outlined,
-    'jpg' ||
-    'jpeg' ||
-    'png' ||
-    'gif' ||
-    'webp' ||
-    'bmp' ||
-    'svg' ||
-    'heic' => Icons.image_outlined,
-    'mp4' || 'mkv' || 'webm' || 'avi' || 'mov' => Icons.movie_outlined,
-    'mp3' ||
-    'm4a' ||
-    'flac' ||
-    'ogg' ||
-    'wav' ||
-    'opus' => Icons.audiotrack_outlined,
-    'zip' ||
-    'gz' ||
-    'xz' ||
-    'bz2' ||
-    'tar' ||
-    'zst' ||
-    '7z' ||
-    'rar' => Icons.folder_zip_outlined,
-    'pdf' => Icons.picture_as_pdf_outlined,
-    'dart' ||
-    'go' ||
-    'js' ||
-    'ts' ||
-    'py' ||
-    'html' ||
-    'css' ||
-    'sh' ||
-    'rs' ||
-    'json' ||
-    'xml' => Icons.code,
-    'exe' || 'desktop' || 'apk' || 'appimage' => Icons.terminal,
-    _ =>
-      row.entry.mode & 73 != 0
-          ? Icons.terminal
-          : Icons.insert_drive_file_outlined,
-  };
-}
 
 class FileTable extends StatefulWidget {
   const FileTable({
@@ -165,7 +110,11 @@ class _FileTableState extends State<FileTable> {
         SizedBox(
           width: font * 1.35,
           child: Icon(
-            selected ? Icons.check : _icon(row),
+            selected
+                ? Icons.check
+                : row == null
+                ? Icons.keyboard_arrow_up
+                : fileIcon(row.entry, row.extension),
             color: color,
             size: font.clamp(18, 30),
           ),
