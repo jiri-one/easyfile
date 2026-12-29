@@ -19,6 +19,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/jobs"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
@@ -95,14 +96,30 @@ func Machine(ctx context.Context) string {
 	return m.key
 }
 
+type requestBody struct {
+	io.ReadCloser
+	control *http.ResponseController
+	idle    time.Duration
+}
+
+func (b *requestBody) Read(p []byte) (int, error) {
+	b.control.SetReadDeadline(time.Now().Add(b.idle))
+	n, err := b.ReadCloser.Read(p)
+	if err == nil || err == io.EOF {
+		b.control.SetReadDeadline(time.Time{})
+	}
+	return n, err
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
-		control := http.NewResponseController(w)
+		idle := 10 * time.Second
 		if r.Method == "PUT" && r.URL.Path == "/v1/content" {
-			r.Body = &uploadBody{r.Body, control}
-		} else {
-			control.SetReadDeadline(time.Now().Add(10 * time.Second))
+			idle = remote.Timeout
 		}
+		control := http.NewResponseController(w)
+		control.SetReadDeadline(time.Now().Add(idle))
+		r.Body = &requestBody{r.Body, control, idle}
 	}
 	if r.TLS != nil && Machine(r.Context()) == "" {
 		writeError(w, &files.Error{Code: files.Unauthorized})

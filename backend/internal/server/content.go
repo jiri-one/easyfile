@@ -14,20 +14,6 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
-type uploadBody struct {
-	io.ReadCloser
-	control *http.ResponseController
-}
-
-func (b *uploadBody) Read(p []byte) (int, error) {
-	b.control.SetReadDeadline(time.Now().Add(remote.Timeout))
-	n, err := b.ReadCloser.Read(p)
-	if err == nil || err == io.EOF {
-		b.control.SetReadDeadline(time.Time{})
-	}
-	return n, err
-}
-
 func putOptions(r *http.Request) (files.PutOptions, error) {
 	q := r.URL.Query()
 	o := files.PutOptions{

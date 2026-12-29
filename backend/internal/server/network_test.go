@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -377,12 +378,14 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 type deadlineResponse struct {
 	*httptest.ResponseRecorder
 	deadline time.Time
-	started  bool
+	renewals int
 }
 
 func (w *deadlineResponse) SetReadDeadline(deadline time.Time) error {
+	if !deadline.IsZero() {
+		w.renewals++
+	}
 	w.deadline = deadline
-	w.started = w.started || !deadline.IsZero()
 	return nil
 }
 
@@ -584,7 +587,7 @@ func TestJSONBodyLimits(t *testing.T) {
 	}
 	for _, token := range []string{"", target.Token, ticket.Token} {
 		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
-		r := httptest.NewRequest("POST", "/v1/stats", strings.NewReader(`{"paths":[]}`))
+		r := httptest.NewRequest("POST", "/v1/stats", iotest.OneByteReader(strings.NewReader(`{"paths":[]}`)))
 		if token == "" {
 			s.ServeHTTP(w, r)
 		} else {
@@ -592,8 +595,8 @@ func TestJSONBodyLimits(t *testing.T) {
 			r.Header.Set("Authorization", "Bearer "+token)
 			s.authenticated(w, r)
 		}
-		if w.Code != 200 || !w.started || !w.deadline.IsZero() {
-			t.Error("wrong JSON deadline", w.Code, w.started, w.deadline)
+		if w.Code != 200 || w.renewals < 3 || !w.deadline.IsZero() {
+			t.Error("wrong JSON deadline", w.Code, w.renewals, w.deadline)
 		}
 	}
 }
@@ -703,7 +706,7 @@ func TestUploadRenewsReadDeadline(t *testing.T) {
 	w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
 	r := httptest.NewRequest("PUT", "/v1/content?path="+s.Dirs.Home+"/file", strings.NewReader("a"))
 	s.ServeHTTP(w, r)
-	if w.Code != 204 || !w.started || !w.deadline.IsZero() {
-		t.Fatal(w.Code, w.started, w.deadline)
+	if w.Code != 204 || w.renewals == 0 || !w.deadline.IsZero() {
+		t.Fatal(w.Code, w.renewals, w.deadline)
 	}
 }
