@@ -136,6 +136,17 @@ func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse boo
 			return err
 		}
 	}
+	if !parallel && !sparse && size-pos >= writeStep {
+		sent, report := pos, advance
+		w := writeback{sent: pos, waited: pos}
+		advance = func(n int64) error {
+			sent += n
+			if err := w.advance(out, sent); err != nil {
+				return err
+			}
+			return report(n)
+		}
+	}
 	for pos < size {
 		end := size
 		if sparse {

@@ -385,7 +385,8 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.Pu
 			defer buffers.Put(b)
 			buf = b[:]
 		}
-		var written = options.Offset
+		written := options.Offset
+		w := writeback{sent: written, waited: written}
 		for {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -408,6 +409,9 @@ func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.Pu
 			if n > 0 {
 				if _, e := out.Write(b[:n]); e != nil {
 					return e
+				}
+				if err := w.advance(out, written); err != nil {
+					return err
 				}
 			}
 			if err == io.EOF {
