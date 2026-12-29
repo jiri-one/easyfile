@@ -216,7 +216,7 @@ class FunctionBar extends StatelessWidget {
                   ),
                   onPressed: action(cmd),
                   child: phone
-                      ? Icon(cmd.icon)
+                      ? Icon(cmd.icon, size: 26)
                       : FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(

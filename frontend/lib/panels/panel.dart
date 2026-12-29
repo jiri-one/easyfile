@@ -162,40 +162,45 @@ class PanelView extends StatelessWidget {
             Expanded(
               child: ColoredBox(
                 color: wash,
-                child: SingleChildScrollView(
-                  reverse: true,
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final item in crumbs.reversed) ...[
-                        if (!item.isRoot)
-                          const Icon(
-                            Icons.chevron_right,
-                            size: 18,
-                            color: secondaryInk,
-                          ),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => item == folder
-                              ? run(Command.editPath)
-                              : panel.go(item),
-                          child: Container(
-                            alignment: Alignment.center,
-                            padding: const EdgeInsets.symmetric(horizontal: 7),
-                            constraints: BoxConstraints(minWidth: extent),
-                            child: Text(
-                              item.isRoot ? displayPath(item) : item.name,
-                              style: TextStyle(
-                                color: active ? ink : secondaryInk,
-                                fontWeight: item == folder
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final item in crumbs.reversed) ...[
+                          if (!item.isRoot)
+                            const Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: secondaryInk,
+                            ),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => item == folder
+                                ? run(Command.editPath)
+                                : panel.go(item),
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                              ),
+                              constraints: BoxConstraints(minWidth: extent),
+                              child: Text(
+                                item.isRoot ? displayPath(item) : item.name,
+                                style: TextStyle(
+                                  color: active ? ink : secondaryInk,
+                                  fontWeight: item == folder
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -279,7 +284,7 @@ class _TabBar extends StatefulWidget {
 
 class _TabBarState extends State<_TabBar> {
   final _scroll = ScrollController();
-  int? _shown;
+  (int, double)? _shown;
   @override
   void dispose() {
     _scroll.dispose();
@@ -295,12 +300,13 @@ class _TabBarState extends State<_TabBar> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final width = math.max(
-                math.min(160.0, constraints.maxWidth),
-                constraints.maxWidth / tabs.count,
+              final visible = (constraints.maxWidth / 180).floor().clamp(
+                1,
+                tabs.count,
               );
-              if (_shown != tabs.active) {
-                _shown = tabs.active;
+              final width = constraints.maxWidth / visible;
+              if (_shown != (tabs.active, width)) {
+                _shown = (tabs.active, width);
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (!mounted || !_scroll.hasClients) return;
                   final left = width * tabs.active;

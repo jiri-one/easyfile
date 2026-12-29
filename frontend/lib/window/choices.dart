@@ -43,18 +43,22 @@ Future<T?> choose<T>(
                         if (icon != null)
                           SizedBox(
                             width: 32,
-                            child: icon(item) == null ? null : Icon(icon(item)),
+                            child: icon(item) == null
+                                ? null
+                                : Icon(icon(item), size: 22),
                           ),
                         Expanded(
                           child: Text(
                             label(item),
-                            maxLines: 2,
+                            maxLines: 3,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         if (checked?.call(item) == true)
                           const Icon(Icons.check),
-                        if (trailing != null)
+                        if (trailing != null &&
+                            !isPhone(context) &&
+                            trailing(item).isNotEmpty)
                           Flexible(
                             child: Align(
                               alignment: Alignment.centerRight,

@@ -186,24 +186,22 @@ class _FileTableState extends State<FileTable> {
               label,
               Padding(
                 padding: EdgeInsets.only(left: font * 1.35, right: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        size,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Flexible(
-                      flex: 2,
-                      child: Text(
-                        date,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                child: DefaultTextStyle.merge(
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: dark
+                        ? Colors.white
+                        : cursor
+                        ? ink
+                        : secondaryInk,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(flex: 2, child: _fit(size)),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 3, child: _fit(date, right: true)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -213,7 +211,7 @@ class _FileTableState extends State<FileTable> {
               SizedBox(width: widths[0], child: label),
               _cell(row?.extension ?? '', widths[1]),
               _cell(size, widths[2], right: true),
-              _cell(date, widths[3]),
+              _cell(date, widths[3], fit: true),
             ],
           );
     return GestureDetector(
@@ -254,16 +252,23 @@ class _FileTableState extends State<FileTable> {
     );
   }
 
-  Widget _cell(String text, double width, {bool right = false}) => SizedBox(
+  Widget _fit(String text, {bool right = false}) => Align(
+    alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+    child: FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1)),
+  );
+
+  Widget _cell(
+    String text,
+    double width, {
+    bool right = false,
+    bool fit = false,
+  }) => SizedBox(
     width: width,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        text,
-        textAlign: right ? TextAlign.end : TextAlign.start,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: fit || right
+          ? _fit(text, right: right)
+          : Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
     ),
   );
 
@@ -363,7 +368,10 @@ class _FileTableState extends State<FileTable> {
     if (width < math.max(380, font * 18) || isPhone(context)) return [width];
     final other = widget.tabs.widths ?? [font * 2.9, font * 5.45, font * 7.7];
     final total = other.reduce((a, b) => a + b);
-    final factor = math.min(1.0, (width - math.max(96, width * .27)) / total);
+    final minimum = widget.tabs.widths == null
+        ? math.max(96.0, width * .27)
+        : 80.0;
+    final factor = math.min(1.0, (width - minimum) / total);
     return [width - total * factor, for (final w in other) w * factor];
   }
 
@@ -377,7 +385,7 @@ class _FileTableState extends State<FileTable> {
       builder: (context, constraints) {
         final widths = _widths ?? _layout(constraints.maxWidth, font);
         final height = widths.length == 1
-            ? math.max(48.0, font * 2.4 + 8)
+            ? math.max(48.0, font * 2.15 + 8)
             : header;
         final viewport = math.max(0.0, constraints.maxHeight - header);
         if (_cursor != panel.cursor ||
