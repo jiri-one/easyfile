@@ -100,8 +100,10 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	}
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
+	var remaining []*item
 	go func() {
-		err := contents.writeArchive(writer, target.target())
+		var err error
+		remaining, err = contents.writeArchive(writer, target.target())
 		writer.CloseWithError(err)
 		done <- err
 	}()
@@ -111,7 +113,7 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	reader.CloseWithError(err)
 	writeErr := <-done
 	if errors.Is(writeErr, repack) {
-		return repack
+		return contents.checkReads(remaining)
 	}
 	if err != nil {
 		return err
@@ -170,6 +172,9 @@ func (a *archiveWriter) Close() error {
 }
 
 func (a *archiveWriter) header(file *item) (io.Writer, error) {
+	if a == nil {
+		return io.Discard, nil
+	}
 	name := local.Decode(file.relative())
 	modified := time.Unix(0, file.entry.Modified)
 	mode := os.FileMode(file.entry.Mode)
@@ -225,10 +230,10 @@ func (a *archiveWriter) header(file *item) (io.Writer, error) {
 	return a.tar, a.tar.WriteHeader(&header)
 }
 
-func (p *plan) writeArchive(output io.Writer, name string) (err error) {
+func (p *plan) writeArchive(output io.Writer, name string) (remaining []*item, err error) {
 	archive, err := newWriter(output, name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	buffer := make([]byte, 128<<10)
 	var count, size int64
@@ -240,16 +245,16 @@ func (p *plan) writeArchive(output io.Writer, name string) (err error) {
 			p.control.Advance("", -count, -size)
 		}
 	}()
-	for _, task := range p.items {
+	for i, task := range p.items {
 		if err := p.control.Check(); err != nil {
-			return err
+			return nil, err
 		}
 		if !task.skip {
 			var sent int64
 			sent, err = p.packMember(archive, task, buffer)
 			size += sent
 			if err != nil {
-				return err
+				return p.items[i+1:], err
 			}
 		}
 		if task.skip {
@@ -259,7 +264,28 @@ func (p *plan) writeArchive(output io.Writer, name string) (err error) {
 		p.control.Advance(task.entry.Name, 1, 0)
 		count++
 	}
-	return nil
+	return nil, nil
+}
+
+// Find other unreadable files before streaming the archive again.
+func (p *plan) checkReads(remaining []*item) error {
+	buffer := make([]byte, 128<<10)
+	var size int64
+	defer func() { p.control.Advance("", 0, -size) }()
+	for _, task := range remaining {
+		if task.skip || task.entry.Kind != files.File {
+			continue
+		}
+		if err := p.control.Check(); err != nil {
+			return err
+		}
+		sent, err := p.packMember(nil, task, buffer)
+		size += sent
+		if err != nil && !errors.Is(err, repack) {
+			return err
+		}
+	}
+	return repack
 }
 
 func (p *plan) packMember(archive *archiveWriter, task *item, buffer []byte) (int64, error) {

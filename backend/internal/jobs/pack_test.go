@@ -20,11 +20,15 @@ type packDisk struct {
 	files.FS
 	broken    atomic.Bool
 	reconnect atomic.Bool
+	opened    atomic.Int32
 }
 
 func (d *packDisk) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
 
 func (d *packDisk) Open(ctx context.Context, name string, offset int64) (io.ReadCloser, error) {
+	if strings.HasSuffix(name, "/start") {
+		d.opened.Add(1)
+	}
 	if strings.HasSuffix(name, "/first") && d.reconnect.Swap(false) {
 		return nil, &files.Error{Code: files.Offline}
 	}
@@ -33,6 +37,9 @@ func (d *packDisk) Open(ctx context.Context, name string, offset int64) (io.Read
 	}
 	if strings.HasSuffix(name, "/middle") && d.broken.Load() {
 		return io.NopCloser(iotest.ErrReader(syscall.EIO)), nil
+	}
+	if strings.Contains(name, "/bad-") {
+		return io.NopCloser(io.MultiReader(strings.NewReader(strings.Repeat("x", 128<<10)), iotest.ErrReader(syscall.EIO))), nil
 	}
 	return d.FS.Open(ctx, name, offset)
 }
@@ -84,5 +91,33 @@ func TestRetryPackAfterReadError(t *testing.T) {
 			t.Fatal(done, z.File)
 		}
 		check(t, z.Close())
+	}
+}
+
+func TestPackReadsGoodFilesAtMostTwice(t *testing.T) {
+	dir := t.TempDir()
+	spec := api.JobSpec{Kind: api.Pack, Dest: &api.Location{Path: dir + "/archive.zip"}}
+	for _, name := range []string{"start", "bad-1", "bad-2", "bad-3", "end"} {
+		check(t, os.WriteFile(dir+"/"+name, make([]byte, 192<<10), 0600))
+		spec.Sources = append(spec.Sources, api.Location{Path: dir + "/" + name})
+	}
+	disk := &packDisk{FS: &local.FS{}}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	j, err := m.Start("", spec)
+	check(t, err)
+	done := wait(t, m, j.ID, api.Done)
+	if done.ErrorCount != 3 || done.Bytes.Done != done.Bytes.Total || done.Files.Done != done.Files.Total {
+		t.Fatal(done)
+	}
+	z, err := zip.OpenReader(spec.Dest.Path)
+	check(t, err)
+	defer z.Close()
+	if len(z.File) != 2 || z.File[0].Name != "start" || z.File[1].Name != "end" {
+		t.Fatal(z.File)
+	}
+	if disk.opened.Load() != 2 {
+		t.Fatalf("first file opened %d times", disk.opened.Load())
 	}
 }
