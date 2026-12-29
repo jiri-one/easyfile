@@ -6,25 +6,25 @@ import '../backend/models.dart' hide ConnectionState;
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
 import 'controller.dart';
+import 'order.dart';
 
 class InlineEdit extends StatefulWidget {
-  const InlineEdit(this.panel, {super.key});
+  const InlineEdit(this.panel, {this.row, super.key});
   final PanelController panel;
+  final FileItem? row;
   @override
   State<InlineEdit> createState() => _InlineEditState();
 }
 
 class _InlineEditState extends State<InlineEdit> {
-  late final _folder = widget.panel.folder;
-  late final _row = widget.panel.editing == null ? null : widget.panel.current;
+  late final Location _folder;
+  late final _row = widget.row;
   late final _old = _row?.entry.name;
   late final _value = _old ?? widget.panel.backend.address(_folder);
   late final _text = TextEditingController(text: _value)
     ..selection = TextSelection(
       baseOffset: 0,
-      extentOffset: _old == null
-          ? _value.length
-          : widget.panel.current!.stem.length,
+      extentOffset: _row?.stem.length ?? _value.length,
     );
   final _focus = FocusNode();
   bool _busy = false;
@@ -32,6 +32,7 @@ class _InlineEditState extends State<InlineEdit> {
   @override
   void initState() {
     super.initState();
+    _folder = widget.panel.folder;
     _focus.addListener(_focusChanged);
     _focus.requestFocus();
   }
@@ -71,7 +72,8 @@ class _InlineEditState extends State<InlineEdit> {
         if (!validName(value)) {
           throw BackendError(ErrorCode.invalid, value);
         }
-        final location = panel.file(_row!).location;
+        if (panel.folder != _folder || panel.editing != _row!.id) return;
+        final location = panel.file(_row).location;
         await panel.backend.client.rename(
           location,
           location.parent.child(value).path,

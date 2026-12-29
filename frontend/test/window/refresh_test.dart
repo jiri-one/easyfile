@@ -1,10 +1,83 @@
 import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/panels/panel.dart';
+import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../panels/fakes.dart';
 import 'screen.dart';
 
 void main() {
+  const home = Location('/home');
+
+  testWidgets('a file menu cannot trash the next file after a refresh', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.confirmTrash = false;
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.f10, shift: true);
+    final trash = find.descendant(
+      of: find.byType(FileDialog),
+      matching: find.text('Move to trash'),
+    );
+    await tester.ensureVisible(trash);
+    s.client.entries = [file('bravo.txt')];
+    s.backend.refresh(home);
+    await tester.pumpAndSettle();
+    await tester.tap(trash);
+    await tester.pumpAndSettle();
+    expect(s.client.lastJob, isNull);
+  });
+
+  testWidgets('the main menu and rename keep the original file', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    final panel = tester.widget<PanelView>(find.byType(PanelView).first).panel;
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.keyM, alt: true);
+    await panel.reload(focus: 'bravo.txt');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('File menu'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(FileDialog),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(find.text('File menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.editingState?['text'], 'alpha.txt');
+    tester.testTextInput.enterText('new.txt');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(s.client.renamed, home.child('alpha.txt'));
+  });
+
+  testWidgets('a shortcut confirms the files shown in its dialog', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.confirmTrash = true;
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.delete);
+    final panel = tester.widget<PanelView>(find.byType(PanelView).first).panel;
+    await panel.reload(focus: 'bravo.txt');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(s.client.lastJob?.sources, [home.child('alpha.txt')]);
+  });
+
   testWidgets('rename updates both panels when the server cannot watch', (
     tester,
   ) async {

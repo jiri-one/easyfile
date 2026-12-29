@@ -96,13 +96,47 @@ extension _Actions on _FileWindowState {
       p.go(settings.pinned[command.index - Command.pin1.index]);
       return;
     }
+    final onParent = p.onParent;
+    List<FileRef>? menuFiles;
+    if (command == Command.menu || command == Command.fileMenu) {
+      final results = p.results;
+      final available = Command.values.where(enabled).toSet();
+      final items = p.items;
+      final ids = {...p.selected, ?row?.id};
+      menuFiles = p.files;
+      do {
+        final choice = await commandMenu(
+          context,
+          command,
+          available.contains,
+          folder,
+        );
+        if (!mounted ||
+            choice == null ||
+            panel != p ||
+            p.folder != folder ||
+            p.results != results ||
+            !enabled(choice)) {
+          return;
+        }
+        if (command == Command.fileMenu && items != p.items && ids.isNotEmpty) {
+          for (final item in p.items) {
+            ids.remove(item.id);
+            if (ids.isEmpty) break;
+          }
+          if (ids.isNotEmpty) return;
+        }
+        command = choice;
+      } while (command == Command.fileMenu);
+    }
+    late final sources = menuFiles ?? p.files;
     switch (command) {
       case Command.other:
         activatePanel(1 - side);
       case Command.swap:
         swap();
       case Command.open:
-        if (p.onParent) {
+        if (onParent) {
           p.up();
         } else if (row!.entry.isFolder) {
           p.go(p.file(row).location);
@@ -123,7 +157,7 @@ extension _Actions on _FileWindowState {
         final destination = command == Command.reveal
             ? p
             : sides[command == Command.openLeft ? 0 : 1].panel;
-        if (p.onParent) {
+        if (onParent) {
           destination.go(p.results ? folder : folder.parent);
         } else {
           final location = p.file(row!).location;
@@ -174,8 +208,9 @@ extension _Actions on _FileWindowState {
           p.select(command == Command.addPattern, pattern: pattern);
         }
       case Command.rename:
-        p.edit();
+        p.edit(row: row);
       case Command.view:
+        final location = p.file(row!).location;
         final files = [
           for (final item in p.items)
             if (!item.entry.isFolder) p.file(item),
@@ -183,8 +218,8 @@ extension _Actions on _FileWindowState {
         await viewFile(
           context,
           files,
-          files.indexWhere((v) => v.entry == row!.entry),
-          offset: row?.match?.offset,
+          files.indexWhere((v) => v.location == location),
+          offset: row.match?.offset,
         );
       case Command.edit:
         await editFile(context, p.file(row!).location);
@@ -202,14 +237,14 @@ extension _Actions on _FileWindowState {
       case Command.copy || Command.move:
         await transferFiles(
           context,
-          p.files,
+          sources,
           target,
           move: command == Command.move,
         );
       case Command.delete || Command.trash || Command.permanent:
         await deleteFiles(
           context,
-          p.files,
+          sources,
           permanently:
               command == Command.permanent ||
               command == Command.delete && settings.deletePermanently,
@@ -221,7 +256,7 @@ extension _Actions on _FileWindowState {
         await host.closeWindow();
       case Command.clipboard || Command.cut:
         await host.copyFiles(client, (
-          files: [for (final f in p.files) f.location],
+          files: [for (final f in sources) f.location],
           cut: command == Command.cut,
         ));
       case Command.paste:
@@ -264,14 +299,14 @@ extension _Actions on _FileWindowState {
         lastQuery = result.query;
         tabs.addResults(result.query, result.results);
       case Command.properties:
-        await showProperties(context, p.files);
+        await showProperties(context, sources);
         if (mounted) p.changed();
       case Command.openWith:
-        await openWith(context, p.files);
+        await openWith(context, sources);
       case Command.pack:
-        await packFiles(context, p.files, target);
+        await packFiles(context, sources, target);
       case Command.unpack:
-        await unpackFiles(context, p.files, target);
+        await unpackFiles(context, sources, target);
       case Command.jobs:
         await showJobs(context);
       case Command.connections:
@@ -286,9 +321,6 @@ extension _Actions on _FileWindowState {
             side.panel.changed();
           }
         }
-      case Command.menu || Command.fileMenu:
-        final choice = await commandMenu(context, command, enabled, folder);
-        if (mounted && choice != null) await run(choice);
       case Command.commandLine:
         focusLine();
       case Command.insertName:

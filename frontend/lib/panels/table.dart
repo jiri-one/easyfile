@@ -228,7 +228,7 @@ class _FileTableState extends State<FileTable> {
             ? const Color(0xffbdbdbd)
             : Colors.white,
         child: panel.editing == id
-            ? InlineEdit(panel, key: ValueKey(id))
+            ? InlineEdit(panel, row: row, key: ValueKey(location))
             : DefaultTextStyle(
                 style: Theme.of(context).textTheme.bodyMedium!.copyWith(
                   color: color,

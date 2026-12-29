@@ -224,11 +224,17 @@ class PanelController extends ChangeNotifier {
 
   void _install(Rows rows, String? id) {
     _rows = rows;
-    if (id != null || selected.isNotEmpty || sizes.isNotEmpty) {
+    if (id != null ||
+        editing != null ||
+        selected.isNotEmpty ||
+        sizes.isNotEmpty) {
       final keep = <String>{};
+      final editor = editing;
+      editing = null;
       selectedBytes = 0;
       for (final (index, row) in items.indexed) {
         if (row.id == id) cursor = first + index;
+        if (row.id == editor) editing = editor;
         if (selected.contains(row.id)) {
           keep.add(row.id);
           selectedBytes += _size(row);
@@ -275,9 +281,9 @@ class PanelController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void edit({bool path = false}) {
+  void edit({bool path = false, FileItem? row}) {
     editingPath = path;
-    editing = path ? null : current?.id;
+    editing = path ? null : (row ?? current)?.id;
     search = '';
     notifyListeners();
   }
