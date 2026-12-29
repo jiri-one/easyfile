@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="256" height="256">
+  <title>EasyFile</title>
+  <rect id="background" width="108" height="108" rx="12" fill="white"/>
+  <g id="folder" fill="none" stroke="black" stroke-width="7" stroke-linejoin="round">
+    <path d="M17 76V31a7 7 0 0 1 7-7h20l10 10h30a7 7 0 0 1 7 7v35a7 7 0 0 1-7 7H24a7 7 0 0 1-7-7Z"/>
+    <path d="M17 46h74M54 46v37"/>
+    <path stroke-width="6" d="M27 59h17M27 70h12M64 59h16M64 70h10"/>
+  </g>
+</svg>
