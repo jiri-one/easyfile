@@ -49,6 +49,15 @@ func (d Details) Identity() string {
 	return fmt.Sprintf("%s-%x-%x-%x-%s", e.Kind, d.Inode, e.Size, e.Modified, e.Target)
 }
 
+func (d Details) MatchesIdentity(want string) bool {
+	if d.Identity() == want {
+		return true
+	}
+	// A hard link gains a change time in its tag when the other names disappear.
+	i := strings.LastIndexByte(d.ETag, '-')
+	return i >= 0 && d.ETag[:i+1] == want && strings.Count(want, "-") >= 4
+}
+
 type replacementKey struct{}
 
 func WithReplacement(ctx context.Context, tag string) context.Context {

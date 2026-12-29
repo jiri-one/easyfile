@@ -252,7 +252,11 @@ func rename(from, to, replace string) error {
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			if err != nil || tag(info, to) != replace {
+			var current files.Details
+			if err == nil {
+				Identify(&current, info, nil, to)
+			}
+			if err != nil || !current.MatchesIdentity(replace) {
 				return unix.EEXIST
 			}
 		}

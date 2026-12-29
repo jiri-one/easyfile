@@ -157,3 +157,26 @@ func TestLostMarkerReplyStillCleansUp(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestOverwriteLinkedTargets(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Copy, api.Move} {
+		from, to := t.TempDir(), t.TempDir()
+		for _, name := range []string{"/a", "/b"} {
+			must(t, os.WriteFile(from+name, []byte(name), 0600))
+		}
+		must(t, os.WriteFile(to+"/a", []byte("old"), 0600))
+		must(t, os.Link(to+"/a", to+"/b"))
+		spec := job(kind, to, from+"/a", from+"/b")
+		spec.Conflicts = api.Overwrite
+		run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		must(t, err)
+		for _, name := range []string{"/a", "/b"} {
+			got, err := os.ReadFile(to + name)
+			must(t, err)
+			if string(got) != name || len(run.errors) != 0 {
+				t.Errorf("%s to %s left %q, errors %v", kind, name, got, run.errors)
+			}
+		}
+	}
+}

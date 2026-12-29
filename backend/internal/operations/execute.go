@@ -623,7 +623,7 @@ func (p *plan) checkTarget(task *item) error {
 		if err != nil {
 			return err
 		}
-		if info.Identity() != task.existing.Identity() {
+		if !info.MatchesIdentity(task.existing.Identity()) {
 			return &files.Error{Code: files.Exists, Path: task.target()}
 		}
 	}

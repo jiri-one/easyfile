@@ -94,3 +94,20 @@ func TestBusyPartWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplaceLastLink(t *testing.T) {
+	disk, dir := &FS{}, t.TempDir()
+	target, source := dir+"/out", dir+"/new"
+	must(t, os.WriteFile(target, []byte("old"), 0600))
+	must(t, os.WriteFile(source, []byte("new"), 0600))
+	must(t, os.Link(target, dir+"/other"))
+	approved, err := disk.Stat(t.Context(), target)
+	must(t, err)
+	must(t, os.Remove(dir+"/other"))
+	ctx := files.WithReplacement(t.Context(), approved.ETag)
+	must(t, disk.Rename(ctx, source, target, true))
+	must(t, os.WriteFile(source, nil, 0600))
+	if err := disk.Rename(ctx, source, target, true); files.CodeOf(err) != files.Exists {
+		t.Errorf("stale approval accepted: %v", err)
+	}
+}
