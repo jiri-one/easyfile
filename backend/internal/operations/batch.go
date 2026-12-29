@@ -1,8 +1,10 @@
 package operations
 
 import (
+	"bytes"
 	"context"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -111,4 +113,78 @@ func (p *plan) folders(tasks []*item, action string, done func(*item, *remote.Ba
 			}
 		}
 	})
+}
+
+func (p *plan) smallPeer(t *item) *remote.Client {
+	if p.spec.Kind != api.Copy || t.parent == nil || t.entry.Kind != files.File || t.size() < 0 || t.size() > remote.SmallFile {
+		return nil
+	}
+	if _, localTarget := p.dest.(*local.FS); localTarget {
+		if peer := remote.BatchPeer(t.place()); peer != nil && len(t.source().Path) <= 1024 {
+			return peer
+		}
+	} else if peer := remote.BatchPeer(p.dest); peer != nil && len(t.target()) <= 1024 {
+		if _, ok := t.place().(*local.FS); ok {
+			if t.replace && (len(t.existing.ETag) > 256 || files.Replacement(p.writeContext(t), true) == "*") {
+				return nil
+			}
+			return peer
+		}
+	}
+	return nil
+}
+
+func (p *plan) copySmall(tasks []*item) []remote.BatchResult {
+	peer := p.smallPeer(tasks[0])
+	if peer == nil {
+		return nil
+	}
+	action := "get"
+	req := make([]remote.BatchItem, len(tasks))
+	for i, t := range tasks {
+		if err := p.control.Check(); err != nil {
+			return nil
+		}
+		q := remote.BatchItem{Path: t.source().Path, Size: t.size(), Modified: t.entry.Modified}
+		if peer == p.dest {
+			action = "put"
+			if err := p.unchanged(t); err != nil {
+				return nil
+			}
+			data, err := q.Read(p.ctx, t.place())
+			if err != nil {
+				return nil
+			}
+			q.Path, q.Data, q.Mode = t.target(), data, t.entry.Mode
+			q.Stage = p.stage(q.Path)
+			q.Replace = files.Replacement(p.writeContext(t), t.replace)
+		}
+		req[i] = q
+	}
+	reply, err := peer.Batch(p.ctx, action, req)
+	if err != nil {
+		reply = make([]remote.BatchResult, len(tasks))
+		for i := range reply {
+			reply[i] = *remote.BatchFailure(err)
+		}
+	}
+	return reply
+}
+
+func (p *plan) smallResult(t *item, r *remote.BatchResult) error {
+	if err := r.Err(); err != nil {
+		return err
+	}
+	if _, localTarget := p.dest.(*local.FS); localTarget {
+		if err := p.checkTarget(t); err != nil {
+			return err
+		}
+		if err := p.dest.Put(p.writeContext(t), t.target(), bytes.NewReader(r.Data), p.putOptions(t)); err != nil {
+			return err
+		}
+	} else if t.parent.existing != nil {
+		t.stamps().output = r.ETag
+	}
+	p.control.Advance(t.entry.Name, 0, t.size())
+	return nil
 }

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
@@ -58,5 +61,75 @@ func TestBatchKeepsIndividualFolderResults(t *testing.T) {
 		if err != nil || !set[i].OK || uint32(fi.Mode().Perm()) != item.Mode || fi.ModTime().UnixNano() != item.Modified {
 			t.Fatal(fi, err, set)
 		}
+	}
+}
+
+func TestChangedFileInPeerBatch(t *testing.T) {
+	for _, action := range []string{"get", "put"} {
+		t.Run(action, func(t *testing.T) {
+			pc, nas := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			var grouped atomic.Bool
+			mux := nas.Mux
+			nas.Mux = http.NewServeMux()
+			nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/batch/"+action {
+					grouped.Store(true)
+				}
+				mux.ServeHTTP(w, r)
+			})
+			peer := connectPeer(t, pc, nas, "nas", true)
+			from := api.Location{FS: api.Local, Path: pc.Dirs.Home}
+			to := api.Location{FS: peer, Path: nas.Dirs.Home}
+			if action == "get" {
+				from, to = to, from
+			}
+			from.Path += "/tree"
+			for dir, data := range map[string]string{from.Path: "new", to.Path + "/tree": "old"} {
+				if err := os.MkdirAll(dir+"/merged", 0700); err != nil {
+					t.Fatal(err)
+				}
+				for _, file := range []string{"changed", "sibling"} {
+					if err := os.WriteFile(dir+"/merged/"+file, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for _, child := range []string{"one", "two"} {
+				if err := os.Mkdir(from.Path+"/"+child, 0750); err != nil {
+					t.Fatal(err)
+				}
+			}
+			spec := api.JobSpec{Kind: api.Copy, Conflicts: api.Ask, Sources: []api.Location{from}, Dest: &to}
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitJob(t, pc, job.ID, api.Asking)
+			path := nas.Dirs.Home + "/tree/merged/changed"
+			if err := os.WriteFile(path, []byte("edited"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := pc.Jobs.Action("", job.ID, "answer", api.Answer{Conflicts: api.Overwrite}); err != nil {
+				t.Fatal(err)
+			}
+			done := waitJob(t, pc, job.ID, api.Done)
+			if !grouped.Load() || done.ErrorCount != 1 {
+				t.Fatal(grouped.Load(), done.Errors)
+			}
+			for name, want := range map[string]string{path: "edited", to.Path + "/tree/merged/sibling": "new"} {
+				got, err := os.ReadFile(name)
+				if err != nil || string(got) != want {
+					t.Fatal(name, string(got), err)
+				}
+			}
+			if action == "get" {
+				data, err := os.ReadFile(to.Path + "/tree/merged/changed")
+				if err != nil || string(data) != "old" {
+					t.Fatal(string(data), err)
+				}
+			}
+		})
 	}
 }

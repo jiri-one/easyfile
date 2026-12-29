@@ -99,7 +99,7 @@ func (p *plan) dropPart(task *item) {
 	p.dest.DropPartial(ctx, task.target(), p.partID(task))
 }
 
-func (p *plan) copyFile(task *item) error {
+func (p *plan) putOptions(task *item) files.PutOptions {
 	options := files.PutOptions{
 		Size: task.entry.Size, Replace: task.replace,
 		Sync:       perFileSync(p.dest, task.replace || p.spec.Kind == api.Move),
@@ -108,6 +108,14 @@ func (p *plan) copyFile(task *item) error {
 	if p.spec.Kind == api.Move || task.parent == nil || task.parent.existing != nil {
 		options.StoredETag = &task.stamps().output
 	}
+	if options.Size < 1<<20 {
+		options.Stage = p.stage(task.target())
+	}
+	return options
+}
+
+func (p *plan) copyFile(task *item) error {
+	options := p.putOptions(task)
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place().(*local.FS)
 	if options.Size >= 1<<20 {
@@ -120,8 +128,6 @@ func (p *plan) copyFile(task *item) error {
 		if p.options.TrackPart != nil {
 			p.options.TrackPart(task.target(), options.Part, offset)
 		}
-	} else {
-		options.Stage = p.stage(task.target())
 	}
 	sent := options.Offset
 	if sent != 0 {

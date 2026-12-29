@@ -20,7 +20,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	if err != nil {
 		return err
 	}
-	if err := p.work(cancel, p.file, func(pending chan<- *item) { p.schedule(pending, cancel) }); err != nil {
+	if err := p.work(cancel, false); err != nil {
 		return err
 	}
 	p.bottomUp(levels, false)
@@ -31,7 +31,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 		return err
 	}
 	if p.spec.Kind == api.Move {
-		if err := p.work(cancel, p.remove, p.originals); err != nil {
+		if err := p.work(cancel, true); err != nil {
 			return err
 		}
 	}
@@ -41,43 +41,59 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	return context.Cause(p.ctx)
 }
 
-func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue func(chan<- *item)) error {
-	pending := make(chan *item, p.workers)
+func (p *plan) work(cancel context.CancelCauseFunc, remove bool) error {
+	pending := make(chan []*item, p.workers)
 	large := make(chan struct{}, 8)
 	var workers sync.WaitGroup
 	for range p.workers {
 		workers.Go(func() {
-			for task := range pending {
+			for group := range pending {
 				if p.ctx.Err() != nil {
 					return
 				}
-				if task.size() >= 64<<10 {
-					select {
-					case large <- struct{}{}:
-					case <-p.ctx.Done():
+				var results []remote.BatchResult
+				if len(group) > 1 {
+					results = p.copySmall(group)
+				}
+				for i, t := range group {
+					if p.ctx.Err() != nil {
 						return
 					}
-				}
-				err := do(task)
-				if task.size() >= 64<<10 {
-					<-large
-				}
-				task.complete = err == nil
-				if err == nil {
-					p.control.Stored()
-				} else {
-					if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
+					var err error
+					switch {
+					case remove:
+						err = p.remove(t)
+					case results != nil:
+						err = p.file(t, &results[i])
+					case t.size() < 64<<10:
+						err = p.file(t, nil)
+					default:
+						select {
+						case large <- struct{}{}:
+						case <-p.ctx.Done():
+							return
+						}
+						err = p.file(t, nil)
+						<-large
+					}
+					t.complete = err == nil
+					if err == nil {
+						p.control.Stored()
+					} else if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 						cancel(err)
 						return
-					}
-					if p.ctx.Err() == nil {
-						p.problem(task, err, false)
+					} else if p.ctx.Err() == nil {
+						p.problem(t, err, false)
 					}
 				}
 			}
 		})
 	}
-	queue(pending)
+	if remove {
+		p.originals(pending)
+	} else {
+		p.schedule(pending, cancel)
+	}
 	close(pending)
 	workers.Wait()
 	return context.Cause(p.ctx)
@@ -240,8 +256,21 @@ func (p *plan) prepare(t *item, cancel context.CancelCauseFunc, result *remote.B
 	}
 }
 
-func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
-	for _, current := range p.items {
+func (p *plan) schedule(pending chan<- []*item, cancel context.CancelCauseFunc) {
+	send := func(group []*item) bool {
+		if len(group) == 0 {
+			return true
+		}
+		select {
+		case pending <- group:
+			return true
+		case <-p.ctx.Done():
+			return false
+		}
+	}
+	var small []*item
+	var peer *remote.Client
+	for i, current := range p.items {
 		if err := p.control.Check(); err != nil {
 			cancel(err)
 			return
@@ -256,14 +285,24 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 			p.control.Advance(current.entry.Name, 1, current.size())
 			continue
 		}
-		if current.entry.Kind != files.Dir || p.spec.Kind == api.Trash {
-			select {
-			case pending <- current:
-			case <-p.ctx.Done():
+		if current.entry.Kind == files.Dir && p.spec.Kind != api.Trash {
+			continue
+		}
+		next := p.smallPeer(current)
+		if next != peer || len(small) == remote.BatchSize {
+			if !send(small) {
 				return
 			}
+			small = nil
+			peer = next
+		}
+		if next != nil {
+			small = append(small, current)
+		} else if !send(p.items[i : i+1]) {
+			return
 		}
 	}
+	send(small)
 }
 
 func sameFolder(t *item, now files.Details) bool {
@@ -311,8 +350,15 @@ func (p *plan) rename(task *item) (bool, error) {
 	return task.renamed, err
 }
 
-func (p *plan) file(task *item) error {
-	if err := p.write(task, p.apply); err != nil {
+func (p *plan) file(task *item, result *remote.BatchResult) error {
+	if err := p.write(task, func(t *item) error {
+		if result != nil {
+			first := result
+			result = nil
+			return p.smallResult(t, first)
+		}
+		return p.apply(t)
+	}); err != nil {
 		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 && errors.Is(context.Cause(p.ctx), context.Canceled) {
 			p.dropPart(task)
 		}
@@ -455,8 +501,8 @@ func (p *plan) finishedDirectory(t *item, err error) {
 	p.control.Advance(t.entry.Name, 1, 0)
 }
 
-func (p *plan) originals(pending chan<- *item) {
-	for _, task := range p.items {
+func (p *plan) originals(pending chan<- []*item) {
+	for i, task := range p.items {
 		if task.renamed {
 			continue
 		}
@@ -475,7 +521,7 @@ func (p *plan) originals(pending chan<- *item) {
 			continue
 		}
 		select {
-		case pending <- task:
+		case pending <- p.items[i : i+1]:
 		case <-p.ctx.Done():
 			return
 		}

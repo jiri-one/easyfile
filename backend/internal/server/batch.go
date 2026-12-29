@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"net/http"
 	"path"
 
@@ -64,6 +65,19 @@ func (s *Server) batch(w http.ResponseWriter, r *http.Request) {
 				} else {
 					budget -= cost
 				}
+			case "get":
+				q.Path = name
+				result.Data, err = q.Read(ctx, place)
+			case "put":
+				if int64(len(q.Data)) != q.Size || q.Size > remote.SmallFile || q.Replace == "1" || q.Replace == "*" {
+					err = invalid
+					break
+				}
+				opts := files.PutOptions{
+					Attributes: files.Attributes{Mode: &q.Mode, Modified: &q.Modified},
+					Stage:      q.Stage, Size: q.Size, Replace: q.Replace != "", StoredETag: &result.ETag,
+				}
+				err = place.Put(files.WithReplacement(ctx, q.Replace), name, bytes.NewReader(q.Data), opts)
 			case "mkdir":
 				err = place.Mkdir(ctx, name, q.Mode)
 			case "attributes":
