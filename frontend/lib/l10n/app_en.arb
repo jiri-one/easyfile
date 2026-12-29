@@ -161,6 +161,7 @@
   "jobApply": "Apply",
   "jobAsking": "Waiting for your decision",
   "jobCancelled": "Cancelled",
+  "jobConflictLimit": "Showing {shown} of {total}. “For all” also applies to unlisted files.",
   "jobConflicts": "Conflicts",
   "jobDest": "Destination",
   "jobDone": "Finished",

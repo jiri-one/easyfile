@@ -194,11 +194,13 @@ class _ConflictsState extends State<_Conflicts> {
     final t = AppLocalizations.of(context);
     final fmt = Formats.of(context);
     final compact = isPhone(context) || MediaQuery.sizeOf(context).width < 700;
+    final title = compact ? t.jobConflicts : t.jobAnswer;
+    final total = widget.job.conflictCount;
+    final limited = total > _items.length;
     final height = MediaQuery.textScalerOf(context).scale(14) * 1.3;
     _extent = height * (compact ? 6 : 3) + 18;
     return FileDialog(
-      title:
-          '${compact ? t.jobConflicts : t.jobAnswer} (${fmt.number(_items.length)})',
+      title: limited ? title : '$title (${fmt.number(total)})',
       width: 940,
       scrollable: false,
       actions: [
@@ -215,6 +217,10 @@ class _ConflictsState extends State<_Conflicts> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 6,
         children: [
+          if (limited)
+            Text(
+              t.jobConflictLimit(fmt.number(_items.length), fmt.number(total)),
+            ),
           if (!compact) Text(t.jobInstructions),
           Text(
             _exceptions.isEmpty

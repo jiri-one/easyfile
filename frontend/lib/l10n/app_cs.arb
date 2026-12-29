@@ -161,6 +161,7 @@
   "jobApply": "Použít",
   "jobAsking": "Čeká na rozhodnutí",
   "jobCancelled": "Zrušeno",
+  "jobConflictLimit": "Zobrazeno {shown} z {total}. Volba „Pro všechny“ platí i pro soubory mimo seznam.",
   "jobConflicts": "Konflikty",
   "jobDest": "Cíl",
   "jobDone": "Hotovo",

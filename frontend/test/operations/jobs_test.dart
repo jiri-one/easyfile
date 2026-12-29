@@ -242,6 +242,33 @@ void main() {
     },
   );
 
+  test(
+    'legacy jobs use the listed conflicts when the total is absent or zero',
+    () {
+      for (final total in [null, 0]) {
+        expect(
+          job(JobState.asking, count: 2, conflictCount: total).conflictCount,
+          2,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'a partial conflict list names the total and applies the default to the rest',
+    (tester) async {
+      backend.jobs = [job(JobState.asking, count: 2, conflictCount: 175)];
+      await mount(tester, backend, child: const JobsIndicator());
+      expect(find.textContaining('2 of 175'), findsOneWidget);
+      expect(find.textContaining('unlisted files'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.all, Resolution.skip);
+      expect(client.exceptions, {'0/test.txt': Resolution.rename});
+    },
+  );
+
   testWidgets('Enter on Cancel never confirms Replace for all', (tester) async {
     backend.jobs = [job(JobState.asking, count: 2)];
     await mount(tester, backend, child: const JobsIndicator());

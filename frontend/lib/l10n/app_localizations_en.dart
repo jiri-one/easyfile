@@ -506,6 +506,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobCancelled => 'Cancelled';
 
   @override
+  String jobConflictLimit(Object shown, Object total) {
+    return 'Showing $shown of $total. “For all” also applies to unlisted files.';
+  }
+
+  @override
   String get jobConflicts => 'Conflicts';
 
   @override

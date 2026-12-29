@@ -158,6 +158,7 @@ Job job(
   int finished = 0,
   int done = 50,
   int count = 0,
+  int? conflictCount,
   String? error,
   String? name,
 }) => Job.fromJson({
@@ -174,6 +175,7 @@ Job job(
   'dest': const Location('/target').toJson(),
   'files': {'done': 0, 'total': 1},
   'bytes': {'done': done, 'total': 100},
+  'conflictCount': ?conflictCount,
   'conflicts': [
     for (var i = 0; i < count; i++)
       {

@@ -504,6 +504,11 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobCancelled => 'Zrušeno';
 
   @override
+  String jobConflictLimit(Object shown, Object total) {
+    return 'Zobrazeno $shown z $total. Volba „Pro všechny“ platí i pro soubory mimo seznam.';
+  }
+
+  @override
   String get jobConflicts => 'Konflikty';
 
   @override

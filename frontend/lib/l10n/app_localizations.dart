@@ -1061,6 +1061,12 @@ abstract class AppLocalizations {
   /// **'Cancelled'**
   String get jobCancelled;
 
+  /// No description provided for @jobConflictLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing {shown} of {total}. “For all” also applies to unlisted files.'**
+  String jobConflictLimit(Object shown, Object total);
+
   /// No description provided for @jobConflicts.
   ///
   /// In en, this message translates to:

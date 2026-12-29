@@ -313,6 +313,7 @@ class Job {
       started = json['started'] as int,
       finished = json['finished'] as int,
       conflicts = _list(json['conflicts'], Conflict.fromJson),
+      _conflictCount = json['conflictCount'] as int? ?? 0,
       errors = _list(json['errors'], BackendError.fromJson),
       errorCount = json['errorCount'] as int;
 
@@ -329,6 +330,9 @@ class Job {
   final int started;
   final int finished;
   final List<Conflict> conflicts;
+  final int _conflictCount;
+  int get conflictCount =>
+      _conflictCount > 0 ? _conflictCount : conflicts.length;
   final List<BackendError> errors;
   final int errorCount;
 }
