@@ -21,8 +21,11 @@ class FileService : Service() {
         private var starting = false
         private var latest: Progress? = null
 
+        private fun saved(context: Context) = context.getSharedPreferences("service", MODE_PRIVATE)
+
         fun update(context: Context, state: Progress) {
             if (latest == state && service != null) return
+            if (latest?.active != state.active) saved(context).edit().putBoolean("active", state.active).apply()
             latest = state
             service?.let { it.show(state); return }
             if (!state.active || starting) return
@@ -31,6 +34,13 @@ class FileService : Service() {
                 starting = true
             } catch (_: IllegalStateException) {
                 // Android may defer a new foreground service until the app resumes.
+            }
+        }
+
+        /** Goes on where a restarted phone or an updated app left off. */
+        fun restore(context: Context) {
+            if (saved(context).getBoolean("active", false)) {
+                context.startForegroundService(Intent(context, FileService::class.java))
             }
         }
 
