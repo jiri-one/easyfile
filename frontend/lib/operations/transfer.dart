@@ -151,7 +151,9 @@ class _TargetState extends State<_Target> {
   static const _formats = ['.zip', '.tar.gz', '.tar.zst'];
   late final _backend = Services.of(context).backend;
   late Location _base = widget.target;
-  late final _path = TextEditingController(text: _backend.address(_base));
+  late String _baseAddress = _backend.address(_base);
+  late Location? _destination = _base;
+  late final _path = TextEditingController(text: _baseAddress);
   late final _name = TextEditingController(
     text: widget.files.first.location.name + (_pack ? '.zip' : ''),
   );
@@ -171,7 +173,7 @@ class _TargetState extends State<_Target> {
 
   void _start() {
     final t = AppLocalizations.of(context);
-    final dest = _backend.locate(_path.text, _base);
+    final dest = _destination;
     if (dest == null || (_rename && !validName(_name.text))) {
       setState(
         () => _error = dest == null ? t.opInvalidTarget : t.opInvalidName,
@@ -231,7 +233,10 @@ class _TargetState extends State<_Target> {
     if (folder != null && mounted) {
       setState(() {
         _base = folder;
-        _path.text = _backend.address(folder);
+        _destination = folder;
+        _baseAddress = _backend.address(folder);
+        _path.text = _baseAddress;
+        _error = null;
       });
     }
   }
@@ -240,7 +245,7 @@ class _TargetState extends State<_Target> {
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context);
     final title = operation(t, widget.kind);
-    final dest = _backend.locate(_path.text, _base);
+    final dest = _destination;
     final machine = dest == null
         ? null
         : dest.isLocal
@@ -268,7 +273,12 @@ class _TargetState extends State<_Target> {
                 child: FileField(
                   t.opTarget,
                   controller: _path,
-                  onChanged: (_) => setState(() => _error = null),
+                  onChanged: (text) => setState(() {
+                    _destination = text == _baseAddress
+                        ? _base
+                        : _backend.locate(text, _base);
+                    _error = null;
+                  }),
                   autofocus: true,
                   onSubmitted: (_) => _start(),
                 ),

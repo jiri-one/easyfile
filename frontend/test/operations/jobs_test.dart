@@ -90,6 +90,50 @@ void main() {
     expect(spec.dest, const Location('/other', fs: 'nas'));
   });
 
+  for (final edited in [false, true]) {
+    testWidgets(
+      'Move keeps the ${edited ? 'edited' : 'initial'} destination when its name is reused',
+      (tester) async {
+        final context = await mount(tester, backend);
+        const target = Location('/incoming', fs: 'nas');
+        transferFiles(
+          context,
+          [ref('/a')],
+          edited ? const Location('/') : target,
+          move: true,
+        );
+        await tester.pumpAndSettle();
+        if (edited) {
+          await tester.enterText(
+            find.byType(TextField).first,
+            'Storage:/incoming',
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Storage:/incoming'), findsOneWidget);
+        backend.connections = [
+          const Connection(
+            id: 'nas',
+            name: 'Old disk',
+            kind: ConnectionKind.easyfile,
+            address: 'nas',
+          ),
+          const Connection(
+            id: 'other',
+            name: 'Storage',
+            kind: ConnectionKind.easyfile,
+            address: 'other',
+          ),
+        ];
+        backend.update();
+        await tester.pumpAndSettle();
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(client.specs.single.dest, target);
+      },
+    );
+  }
+
   testWidgets('moves a selection with no rename field', (tester) async {
     final context = await mount(tester, backend);
     transferFiles(
