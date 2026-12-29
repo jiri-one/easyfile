@@ -47,6 +47,7 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 		t.Job.Conflicts = conflicts
 		t.Job.State = api.Asking
 	} else {
+		t.rememberChoices(conflicts)
 		t.Job.State = api.Running
 	}
 	if err := t.save(); err != nil {
@@ -58,6 +59,19 @@ func (t *task) Plan(count, bytes int64, conflicts []api.Conflict) (api.Answer, e
 		return api.Answer{}, err
 	}
 	return t.Answer, nil
+}
+
+// A skipped destination must never count as a completed move after a restart.
+func (t *task) rememberChoices(conflicts []api.Conflict) {
+	if len(conflicts) == 0 || t.Spec.Kind != api.Copy && t.Spec.Kind != api.Move {
+		return
+	}
+	if t.Original == nil {
+		t.Original = make(map[string]api.Resolution, len(conflicts))
+	}
+	for _, conflict := range conflicts {
+		t.Original[conflict.Path] = operations.Choice(t.Answer, conflict)
+	}
 }
 
 func (t *task) Advance(name string, count, bytes int64) {

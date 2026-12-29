@@ -25,7 +25,7 @@ type item struct {
 	existing                         *files.Details
 	end                              int
 	skip, replace, renamed, complete bool
-	incomplete                       bool
+	incomplete, resumed              bool
 	trashID                          string
 }
 
@@ -161,7 +161,7 @@ func (p *plan) add(next *item) error {
 	}
 	if p.dest != nil {
 		next.target = path.Join(p.spec.Dest.Path, next.relative)
-		if next.parent == nil || next.parent.existing != nil {
+		if next.parent == nil || next.parent.existing != nil && next.parent.existing.Entry.Kind == files.Dir {
 			info, err := p.dest.Stat(p.ctx, next.target)
 			switch files.CodeOf(err) {
 			case files.Offline:
@@ -174,17 +174,19 @@ func (p *plan) add(next *item) error {
 				}
 				next.existing = &info
 				if next.entry.Kind != files.Dir || info.Entry.Kind != files.Dir {
-					if p.options.Resume {
+					original := p.options.Original[next.relative]
+					if p.options.Resume && original != api.Skip && original != api.Rename {
 						same, err := p.matches(next, info.Entry)
 						if err != nil {
 							return err
 						}
-						if same {
-							return nil
-						}
+						next.resumed = same
+						next.replace = same && original == api.Overwrite
 					}
-					conflict := api.Conflict{Path: next.relative, Source: next.entry, Dest: info.Entry}
-					p.conflicts = append(p.conflicts, conflict)
+					if !next.resumed {
+						conflict := api.Conflict{Path: next.relative, Source: next.entry, Dest: info.Entry}
+						p.conflicts = append(p.conflicts, conflict)
+					}
 				}
 			}
 		}
@@ -232,6 +234,20 @@ func sameEntry(a, b files.Entry) bool {
 	return a.Kind == b.Kind && a.Size == b.Size && a.Modified == b.Modified && a.Target == b.Target
 }
 
+func Choice(answer api.Answer, conflict api.Conflict) api.Resolution {
+	choice := answer.Conflicts
+	if perFile, ok := answer.Files[conflict.Path]; ok {
+		choice = perFile
+	}
+	if choice == api.Newer {
+		if conflict.Dest.Modified >= conflict.Source.Modified {
+			return api.Skip
+		}
+		return api.Overwrite
+	}
+	return choice
+}
+
 func (p *plan) decide(answer api.Answer) error {
 	var needed int64
 	for _, item := range p.items {
@@ -241,15 +257,15 @@ func (p *plan) decide(answer api.Answer) error {
 				item.skip = true
 			}
 		}
+		if item.resumed {
+			continue
+		}
 		if item.existing != nil && !item.skip {
 			old := item.existing.Entry
-			choice := answer.Conflicts
-			if perFile, ok := answer.Files[item.relative]; ok {
-				choice = perFile
-			}
+			choice := Choice(answer, api.Conflict{Path: item.relative, Source: item.entry, Dest: old})
 			switch {
 			case item.entry.Kind == files.Dir && old.Kind == files.Dir:
-			case choice == api.Skip || choice == api.Newer && old.Modified >= item.entry.Modified:
+			case choice == api.Skip:
 				item.skip = true
 			case choice == api.Rename:
 				target, err := p.freeName(item.target)
@@ -261,7 +277,7 @@ func (p *plan) decide(answer api.Answer) error {
 			case item.entry.Kind == files.Dir || old.Kind == files.Dir || old.Kind == files.Other:
 				p.control.Problem(item.source, invalid(item.target))
 				item.skip = true
-			case choice == api.Overwrite || choice == api.Newer:
+			case choice == api.Overwrite:
 				item.replace = true
 			default:
 				return &files.Error{Code: files.Exists, Path: item.target}

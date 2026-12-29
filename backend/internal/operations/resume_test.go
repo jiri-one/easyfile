@@ -105,3 +105,21 @@ func TestRestartWhenDestinationCannotSetTime(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestResumeMoveWithDifferentContentsAndSameTime(t *testing.T) {
+	src, dst := t.TempDir()+"/a", t.TempDir()
+	for file, body := range map[string]string{src: "new", dst + "/a": "old"} {
+		must(t, os.WriteFile(file, []byte(body), 0600))
+		must(t, os.Chtimes(file, time.Unix(1, 0), time.Unix(1, 0)))
+	}
+	run := &testRun{disk: &local.FS{}}
+	_, err := Run(t.Context(), run, job(api.Move, dst, src), run, Options{Resume: true})
+	if files.CodeOf(err) != files.Exists {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(src)
+	must(t, err)
+	if string(data) != "new" {
+		t.Fatal(string(data))
+	}
+}

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"io"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 // A mount may round or refuse timestamps even when the copy succeeded.
 func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	source := task.entry
-	if sameEntry(source, dest) {
+	if p.spec.Kind == api.Copy && sameEntry(source, dest) {
 		return true, nil
 	}
 	if source.Kind != dest.Kind || source.Size != dest.Size {

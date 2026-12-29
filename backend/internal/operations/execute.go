@@ -66,6 +66,11 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 			p.control.Advance(current.source.Path, 1, current.size())
 			continue
 		}
+		if current.resumed {
+			current.complete = true
+			p.control.Advance(current.source.Path, 1, current.size())
+			continue
+		}
 		if current.entry.Kind != files.Dir || p.spec.Kind == api.Trash {
 			select {
 			case pending <- current:
@@ -222,6 +227,11 @@ func (p *plan) finishDirectories() error {
 					return err
 				}
 			}
+			if task.resumed {
+				if err := p.checkTarget(task); err != nil {
+					return err
+				}
+			}
 			return task.place.Remove(p.ctx, task.source.Path)
 		})
 		if err != nil {
@@ -280,7 +290,7 @@ func (p *plan) undo() Undo {
 }
 
 func (p *plan) checkTarget(task *item) error {
-	if task.replace {
+	if task.replace || task.resumed {
 		info, err := p.dest.Stat(p.ctx, task.target)
 		if err != nil {
 			return err

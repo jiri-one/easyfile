@@ -29,15 +29,16 @@ type Manager struct {
 }
 
 type record struct {
-	Request string  `json:",omitempty"`
-	Remote  *mirror `json:",omitempty"`
-	Job     api.Job
-	Spec    api.JobSpec
-	Owner   string
-	Answer  api.Answer
-	Failed  []api.Location
-	Retry   []api.Location
-	Undo    *operations.Undo
+	Request  string  `json:",omitempty"`
+	Remote   *mirror `json:",omitempty"`
+	Job      api.Job
+	Spec     api.JobSpec
+	Owner    string
+	Answer   api.Answer
+	Original map[string]api.Resolution `json:",omitempty"`
+	Failed   []api.Location
+	Retry    []api.Location
+	Undo     *operations.Undo
 }
 
 type task struct {
@@ -138,7 +139,7 @@ func (t *task) run(resume bool) {
 	if t.Undo != nil {
 		err = operations.Reverse(t.ctx, m.resolver, *t.Undo, t)
 	} else {
-		options := operations.Options{Resume: resume, Retry: t.Retry}
+		options := operations.Options{Resume: resume, Retry: t.Retry, Original: t.Original}
 		undo, err = operations.Run(t.ctx, m.resolver, t.Spec, t, options)
 	}
 	m.mu.Lock()
@@ -266,6 +267,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			t.Job.Errors = []api.Error{}
 			t.Job.ErrorCount = 0
 			t.Retry, t.Failed = t.Failed, nil
+			t.Original = nil
 			if err := t.save(); err != nil {
 				return err
 			}
@@ -298,6 +300,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			}
 		}
 		t.Answer = answer
+		t.rememberChoices(t.Job.Conflicts)
 		t.Job.State = api.Running
 		t.Job.Conflicts = []api.Conflict{}
 	default:

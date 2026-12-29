@@ -139,3 +139,76 @@ func TestJobOwnershipAndCancel(t *testing.T) {
 		t.Fatal(m.List(""))
 	}
 }
+
+func TestRestartMidDirectory(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Move, api.Copy} {
+		t.Run(string(kind), func(t *testing.T) {
+			dir := t.TempDir()
+			src, dst := dir+"/tree", dir+"/out"
+			check(t, os.Mkdir(src, 0700))
+			check(t, os.MkdirAll(dst+"/tree", 0700))
+			for _, name := range []string{"first", "last"} {
+				check(t, os.WriteFile(src+"/"+name, []byte(name), 0600))
+			}
+			check(t, os.WriteFile(dst+"/tree/first", []byte("first"), 0600))
+			rec := record{
+				Job: api.Job{ID: "interrupted", Kind: kind, State: api.Running},
+				Spec: api.JobSpec{
+					Kind: kind, Sources: []api.Location{{Path: src}}, Dest: &api.Location{Path: dst},
+				},
+			}
+			check(t, config.Save(filepath.Join(dir, "jobs", "interrupted.json"), rec))
+			m := manager(t, dir)
+			m.Restart()
+			done := wait(t, m, "interrupted", api.Done)
+			if done.ErrorCount != 0 || done.Files != (api.Progress{Total: 3, Done: 3}) ||
+				done.Bytes != (api.Progress{Total: 9, Done: 9}) {
+				t.Fatal(done)
+			}
+			for _, name := range []string{"first", "last"} {
+				body, err := os.ReadFile(dst + "/tree/" + name)
+				check(t, err)
+				if string(body) != name {
+					t.Fatal(name, string(body))
+				}
+			}
+			_, err := os.Stat(src)
+			if kind == api.Move && !os.IsNotExist(err) || kind == api.Copy && err != nil {
+				t.Fatalf("source after %s: %v", kind, err)
+			}
+		})
+	}
+}
+
+func TestRestartKeepsSkippedSource(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Mkdir(dir+"/out", 0700))
+	for _, name := range []string{"/file", "/out/file"} {
+		check(t, os.WriteFile(dir+name, []byte("same"), 0600))
+	}
+	m := manager(t, dir)
+	rec := record{
+		Job: api.Job{ID: "skipped", Kind: api.Move, State: api.Scanning},
+		Spec: api.JobSpec{
+			Kind: api.Move, Sources: []api.Location{{Path: dir + "/file"}},
+			Dest: &api.Location{Path: dir + "/out"}, Conflicts: api.Skip,
+		},
+	}
+	interrupted := &task{manager: m, ctx: m.ctx, record: rec}
+	_, err := interrupted.Plan(1, 4, []api.Conflict{{Path: "file"}})
+	check(t, err)
+	m.Close()
+	m = manager(t, dir)
+	m.Restart()
+	done := wait(t, m, "skipped", api.Done)
+	if done.ErrorCount != 0 || done.Files.Done != 1 || m.Undoable() != nil {
+		t.Fatal(done)
+	}
+	for _, name := range []string{"/file", "/out/file"} {
+		body, err := os.ReadFile(dir + name)
+		check(t, err)
+		if string(body) != "same" {
+			t.Fatal(string(body))
+		}
+	}
+}

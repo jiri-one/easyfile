@@ -25,8 +25,9 @@ type Control interface {
 }
 
 type Options struct {
-	Resume bool
-	Retry  []api.Location
+	Original map[string]api.Resolution
+	Resume   bool
+	Retry    []api.Location
 }
 
 type Undo struct {
