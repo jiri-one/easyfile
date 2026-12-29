@@ -95,8 +95,8 @@ func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, e
 func (f *FS) NetworkMounts(folder string) map[string]bool {
 	network := map[string]bool{}
 	for _, mount := range f.mounts() {
-		if mount.kind == api.Network && filepath.Dir(mount.path) == folder {
-			network[filepath.Base(mount.path)] = true
+		if mount.Kind == api.Network && filepath.Dir(mount.Path) == folder {
+			network[filepath.Base(mount.Path)] = true
 		}
 	}
 	return network

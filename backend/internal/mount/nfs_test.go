@@ -142,3 +142,26 @@ func TestNFSProbeSharedUntilStatReturns(t *testing.T) {
 		t.Fatal("completed probe was cached")
 	}
 }
+
+func TestMapResolvesLinksOnTheClient(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(root+"/inside", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, dest := range map[string]string{"local": t.TempDir(), "alias": "inside"} {
+		if err := os.Symlink(dest, root+"/"+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table := root + "/mounts"
+	if err := os.WriteFile(table, []byte("1 0 0:7 / "+root+" rw - nfs nas:/data rw\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	disk := &local.FS{}
+	r := folders{FS: disk, remote: remoteFolder{stat: func(ctx context.Context, p string) (files.Details, error) { return disk.Stat(ctx, root) }}}
+	paths := []api.Location{{Path: root + "/local/draft"}, {Path: root + "/alias/draft"}}
+	Map(t.Context(), table, []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}, r, paths)
+	if paths[0].FS != "" || paths[1] != (api.Location{FS: "nas", Path: "/data/inside/draft"}) {
+		t.Fatal(paths)
+	}
+}

@@ -13,28 +13,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type mount struct {
-	path, typ string
-	id        uint64
-	kind      api.PlaceKind
+type Mount struct {
+	Path, Type, Source, Root, Options string
+	ID                                uint64
+	Kind                              api.PlaceKind
 }
 
-func (f *FS) mounts() []mount {
-	mounts, _ := f.readMounts()
+func (m Mount) Kernel() bool {
+	switch m.Type {
+	case "proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "debugfs", "tracefs",
+		"securityfs", "configfs", "bpf", "pstore", "mqueue", "hugetlbfs", "fusectl",
+		"binfmt_misc", "efivarfs", "selinuxfs", "rpc_pipefs", "nsfs":
+		return true
+	}
+	return false
+}
+
+func (f *FS) mounts() []Mount {
+	mounts, _ := Mounts(f.MountInfo)
 	return mounts
 }
 
-func (f *FS) readMounts() ([]mount, error) {
-	if f.MountInfo == "" {
+func Mounts(file string) ([]Mount, error) {
+	if file == "" {
 		return nil, nil
 	}
-	r, err := os.Open(f.MountInfo)
+	r, err := os.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	defer r.Close()
 	unescape := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\012", "\n", "\\134", "\\")
-	var out []mount
+	var out []Mount
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		left, right, ok := strings.Cut(scanner.Text(), " - ")
@@ -42,19 +52,22 @@ func (f *FS) readMounts() ([]mount, error) {
 		if !ok || len(fields) < 6 || len(fs) < 2 {
 			continue
 		}
-		m := mount{path: unescape.Replace(fields[4]), typ: fs[0]}
-		m.id, _ = strconv.ParseUint(fields[0], 10, 64)
-		switch m.typ {
+		m := Mount{Path: unescape.Replace(fields[4]), Type: fs[0], Source: unescape.Replace(fs[1]), Root: unescape.Replace(fields[3])}
+		if len(fs) > 2 {
+			m.Options = fs[2]
+		}
+		m.ID, _ = strconv.ParseUint(fields[0], 10, 64)
+		switch m.Type {
 		case "autofs", "nfs", "nfs4", "smb3", "cifs", "fuse.sshfs", "9p", "ceph", "davfs", "fuse.rclone":
-			m.kind = api.Network
+			m.Kind = api.Network
 		case "squashfs", "erofs":
 		default:
-			if within(m.path, "/run/media") || within(m.path, "/media") {
-				m.kind = api.Removable
-			} else if m.typ == "iso9660" && strings.HasPrefix(fs[1], "/dev/loop") {
+			if within(m.Path, "/run/media") || within(m.Path, "/media") {
+				m.Kind = api.Removable
+			} else if m.Type == "iso9660" && strings.HasPrefix(fs[1], "/dev/loop") {
 				break
-			} else if strings.HasPrefix(fs[1], "/dev/") || m.typ == "zfs" {
-				m.kind = api.Disk
+			} else if strings.HasPrefix(fs[1], "/dev/") || m.Type == "zfs" {
+				m.Kind = api.Disk
 			}
 		}
 		out = append(out, m)
@@ -63,7 +76,7 @@ func (f *FS) readMounts() ([]mount, error) {
 }
 
 func (f *FS) Mounted(path string) (string, error) {
-	mounts, err := f.readMounts()
+	mounts, err := Mounts(f.MountInfo)
 	if err != nil || len(mounts) == 0 {
 		return "", files.Wrap(path, err)
 	}
@@ -76,8 +89,8 @@ func (f *FS) Mounted(path string) (string, error) {
 		p = filepath.Join(parent, filepath.Base(p))
 	}
 	for _, m := range mounts {
-		if within(m.path, p) {
-			return Encode(m.path), nil
+		if within(m.Path, p) {
+			return Encode(m.Path), nil
 		}
 	}
 	return "", nil
@@ -124,36 +137,36 @@ func (f *FS) Places(ctx context.Context) ([]api.Place, error) {
 	active := make(map[string]bool)
 	var homeMount string
 	for _, m := range mounts {
-		if m.typ != "autofs" {
-			active[m.path] = true
+		if m.Type != "autofs" {
+			active[m.Path] = true
 		}
-		if len(m.path) > len(homeMount) && within(f.Home, m.path) {
-			homeMount = m.path
+		if len(m.Path) > len(homeMount) && within(f.Home, m.Path) {
+			homeMount = m.Path
 		}
 	}
 	seen := map[string]bool{"/": true, f.Home: true}
 	for _, m := range mounts {
-		if m.kind == "" || seen[m.path] || systemPath(m.path) {
+		if m.Kind == "" || seen[m.Path] || systemPath(m.Path) {
 			continue
 		}
-		if m.typ == "autofs" && active[m.path] || m.path == "/home" && homeMount == m.path {
+		if m.Type == "autofs" && active[m.Path] || m.Path == "/home" && homeMount == m.Path {
 			continue
 		}
-		out = append(out, api.Place{Path: Encode(m.path), Kind: m.kind})
-		seen[m.path] = true
+		out = append(out, api.Place{Path: Encode(m.Path), Kind: m.Kind})
+		seen[m.Path] = true
 	}
 	return out, nil
 }
 
-func (f *FS) mountFor(p string, flags int) mount {
-	best := mount{path: "/"}
+func (f *FS) mountFor(p string, flags int) Mount {
+	best := Mount{Path: "/"}
 	var stat unix.Statx_t
 	unix.Statx(unix.AT_FDCWD, p, flags, unix.STATX_MNT_ID, &stat)
 	for _, m := range f.mounts() {
-		if stat.Mask&unix.STATX_MNT_ID != 0 && m.id == stat.Mnt_id {
+		if stat.Mask&unix.STATX_MNT_ID != 0 && m.ID == stat.Mnt_id {
 			return m
 		}
-		if len(m.path) >= len(best.path) && (p == m.path || strings.HasPrefix(p, m.path+"/") || m.path == "/") {
+		if len(m.Path) >= len(best.Path) && (p == m.Path || strings.HasPrefix(p, m.Path+"/") || m.Path == "/") {
 			best = m
 		}
 	}
@@ -171,7 +184,7 @@ func (f *FS) Space(ctx context.Context, path string) (files.Space, error) {
 	}
 	m := f.mountFor(p, 0)
 	return files.Space{
-		Mount: Encode(m.path), Type: m.typ,
+		Mount: Encode(m.Path), Type: m.Type,
 		Free: int64(stat.Bavail) * int64(stat.Bsize), Total: int64(stat.Blocks) * int64(stat.Bsize),
 	}, nil
 }

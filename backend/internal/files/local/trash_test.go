@@ -160,3 +160,24 @@ func TestReusedTrashName(t *testing.T) {
 	}
 	must(t, disk.Restore(t.Context(), []string{current}))
 }
+
+func TestTrashFollowsMountOfDataDirectory(t *testing.T) {
+	home, store, bind := t.TempDir(), t.TempDir(), t.TempDir()
+	d := FS{Home: home, DataDir: store, MountInfo: home + "/mounts"}
+	table := "1 0 1:1 / " + home + " rw - ext4 /dev/a rw\n" +
+		"2 1 1:1 /sub " + bind + " rw - ext4 /dev/a rw\n" +
+		"3 0 1:2 / " + store + " rw - ext4 /dev/b rw\n"
+	must(t, os.WriteFile(d.MountInfo, []byte(table), 0600))
+	for _, dir := range []string{home, bind, store} {
+		must(t, os.WriteFile(dir+"/draft", nil, 0600))
+		id, err := d.Trash(t.Context(), dir+"/draft")
+		must(t, err)
+		want := d.homeBin()
+		if dir != store {
+			want = diskBins(dir)[1]
+		}
+		_, err = os.Stat(want.dir + "/files/draft")
+		must(t, err)
+		must(t, d.Restore(t.Context(), []string{id}))
+	}
+}

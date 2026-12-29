@@ -47,14 +47,9 @@ func storageBin(root string) bin {
 	return bin{dir: filepath.Join(root, ".Trash-easyfile"), root: root, android: true}
 }
 
-func (m mount) canTrash() bool {
-	switch m.typ {
-	case "", "autofs", "fuse.easyfile", "proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2",
-		"debugfs", "tracefs", "securityfs", "configfs", "fusectl", "mqueue", "hugetlbfs", "bpf",
-		"pstore", "efivarfs", "binfmt_misc", "nsfs", "rpc_pipefs", "selinuxfs":
-		return false
-	}
-	return !strings.HasPrefix(m.path, "/proc/") && !strings.HasPrefix(m.path, "/sys/")
+func (m Mount) canTrash() bool {
+	return m.Type != "" && m.Type != "autofs" && m.Type != "fuse.easyfile" && !m.Kernel() &&
+		!strings.HasPrefix(m.Path, "/proc/") && !strings.HasPrefix(m.Path, "/sys/")
 }
 
 func (f *FS) bins() []bin {
@@ -70,9 +65,9 @@ func (f *FS) bins() []bin {
 	}
 	seen := map[string]bool{}
 	for _, m := range f.mounts() {
-		if m.canTrash() && !seen[m.path] {
-			seen[m.path] = true
-			bins = append(bins, diskBins(m.path)...)
+		if m.canTrash() && !seen[m.Path] {
+			seen[m.Path] = true
+			bins = append(bins, diskBins(m.Path)...)
 		}
 	}
 	return bins
@@ -112,6 +107,10 @@ func (b bin) ready(create bool) bool {
 	return true
 }
 
+func sameMount(a, b Mount) bool {
+	return a.ID == b.ID && a.Path == b.Path
+}
+
 func (f *FS) trashFor(p string) bin {
 	if f.Storage != nil {
 		var root string
@@ -125,17 +124,23 @@ func (f *FS) trashFor(p string) bin {
 		}
 		return bin{}
 	}
-	if SameDevice(p, f.Home) {
-		if f.DataDir != "" {
-			os.MkdirAll(f.DataDir, 0700)
-		}
-		return f.homeBin()
-	}
 	m := f.mountFor(p, unix.AT_SYMLINK_NOFOLLOW)
-	if !m.canTrash() || p == m.path {
+	if f.DataDir != "" && os.MkdirAll(f.DataDir, 0700) == nil {
+		home := f.homeBin()
+		for _, trash := range []string{home.dir + "/files", home.dir, f.DataDir} {
+			if _, err := os.Stat(trash); err != nil {
+				continue
+			}
+			if sameMount(m, f.mountFor(trash, 0)) && SameDevice(Encode(p), Encode(trash)) {
+				return home
+			}
+			break
+		}
+	}
+	if !m.canTrash() || p == m.Path {
 		return bin{}
 	}
-	for _, b := range diskBins(m.path) {
+	for _, b := range diskBins(m.Path) {
 		if b.ready(true) {
 			return b
 		}
@@ -145,7 +150,11 @@ func (f *FS) trashFor(p string) bin {
 
 func (b bin) id(name, token string, info os.FileInfo) string {
 	st := info.Sys().(*syscall.Stat_t)
-	id := fmt.Sprintf("%s\x00%s\x00%x-%x-%s", b.dir, name, st.Ino, info.ModTime().UnixNano(), token)
+	ino := st.Ino
+	if !stable(uint64(st.Dev), nil, filepath.Join(b.dir, "info", name+".trashinfo")) {
+		ino = 0
+	}
+	id := fmt.Sprintf("%s\x00%s\x00%x-%x-%s", b.dir, name, ino, info.ModTime().UnixNano(), token)
 	return base64.RawURLEncoding.EncodeToString([]byte(id))
 }
 

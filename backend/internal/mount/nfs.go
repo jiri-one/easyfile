@@ -1,11 +1,11 @@
 package mount
 
 import (
-	"bufio"
 	"context"
 	"net"
-	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,31 +20,21 @@ type Resolver interface {
 }
 
 type export struct {
-	id, mount, host, ip, root string
+	id                    uint64
+	mount, host, ip, root string
 }
 
 func exports(file string) []export {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	unescape := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\012", "\n", "\\134", "\\")
-	scanner := bufio.NewScanner(f)
+	table, _ := local.Mounts(file)
 	var out []export
-	for scanner.Scan() {
-		left, right, ok := strings.Cut(scanner.Text(), " - ")
-		fields, fs := strings.Fields(left), strings.Fields(right)
-		if !ok || len(fields) < 6 || len(fs) < 3 {
-			continue
-		}
-		e := export{id: fields[0], mount: local.Encode(unescape.Replace(fields[4]))}
-		if fs[0] == "nfs" || fs[0] == "nfs4" {
-			name := unescape.Replace(fs[1])
+	for _, m := range table {
+		e := export{id: m.ID, mount: local.Encode(m.Path)}
+		if m.Type == "nfs" || m.Type == "nfs4" {
+			name := m.Source
 			if i := strings.Index(name, ":/"); i > 0 {
 				e.host = strings.Trim(name[:i], "[]")
-				e.root = local.Encode(path.Join(name[i+1:], unescape.Replace(fields[3])))
-				for opt := range strings.SplitSeq(fs[2], ",") {
+				e.root = local.Encode(path.Join(name[i+1:], m.Root))
+				for opt := range strings.SplitSeq(m.Options, ",") {
 					if ip, ok := strings.CutPrefix(opt, "addr="); ok {
 						e.ip = ip
 					}
@@ -129,29 +119,60 @@ func verify(ctx context.Context, r Resolver, e export, c api.Connection) bool {
 	}
 }
 
+var resolving = make(chan struct{}, 16)
+
+func containing(table []export, p string) export {
+	var e export
+	for _, candidate := range table {
+		if len(candidate.mount) < len(e.mount) {
+			continue
+		}
+		if p == candidate.mount || strings.HasPrefix(p, strings.TrimSuffix(candidate.mount, "/")+"/") {
+			e = candidate
+		}
+	}
+	return e
+}
+
 func Map(ctx context.Context, file string, connections []api.Connection,
 	r Resolver, locations []api.Location) {
 	if len(connections) == 0 || file == "" {
 		return
 	}
 	table := exports(file)
-	verified := make(map[export]string)
+	if !slices.ContainsFunc(table, func(e export) bool { return e.host != "" }) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
+	// Link resolution can block indefinitely on a disconnected mount.
+	select {
+	case resolving <- struct{}{}:
+	default:
+		return
+	}
+	mapped := slices.Clone(locations)
+	done := make(chan struct{})
+	go func() {
+		defer func() { <-resolving; close(done) }()
+		mapPaths(ctx, table, connections, r, mapped)
+	}()
+	select {
+	case <-ctx.Done():
+	case <-done:
+		copy(locations, mapped)
+	}
+}
+
+func mapPaths(ctx context.Context, table []export, connections []api.Connection, r Resolver, locations []api.Location) {
+	verified := make(map[export]string)
+	parents := make(map[string]string)
 	for i, l := range locations {
 		if l.FS != "" && l.FS != api.Local || !local.ValidPath(l.Path) {
 			continue
 		}
 		p := path.Clean(l.Path)
-		var e export
-		for _, candidate := range table {
-			if len(candidate.mount) < len(e.mount) {
-				continue
-			}
-			if p == candidate.mount || strings.HasPrefix(p, strings.TrimSuffix(candidate.mount, "/")+"/") {
-				e = candidate
-			}
-		}
+		e := containing(table, p)
 		if e.host == "" {
 			continue
 		}
@@ -169,6 +190,21 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 			verified[e] = id
 		}
 		if id != "" {
+			if p != e.mount && path.Dir(p) != e.mount {
+				dir := path.Dir(p)
+				actual, ok := parents[dir]
+				if !ok {
+					resolved, err := filepath.EvalSymlinks(local.Decode(dir))
+					if err == nil {
+						actual = local.Encode(resolved)
+					}
+					parents[dir] = actual
+				}
+				if actual == "" || containing(table, actual) != e {
+					continue
+				}
+				p = path.Join(actual, path.Base(p))
+			}
 			locations[i] = api.Location{FS: id, Path: path.Join(e.root, strings.TrimPrefix(p, e.mount))}
 		}
 	}
