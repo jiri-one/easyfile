@@ -27,6 +27,7 @@ var (
 	instant = flag.Bool("sync", false, "mount with the option sync")
 	fold    = flag.Bool("fold", false, "find names in any case, as shared storage on Android does")
 	lose    = flag.Bool("lose", false, "lose the writes that wait during a pause, as a power cut does")
+	cached  = flag.Bool("cache", false, "keep writes in the kernel until a flush, as shared storage on Android does")
 	pauses  atomic.Int64
 )
 
@@ -168,6 +169,9 @@ func main() {
 	options := fuse.MountOptions{FsName: "foreign", Name: "foreign"}
 	if *instant {
 		options.Options = []string{"sync"}
+	}
+	if *cached {
+		options.ExtraCapabilities = fuse.CAP_WRITEBACK_CACHE
 	}
 	server, err := fs.Mount(flag.Arg(1), root.RootNode, &fs.Options{
 		AttrTimeout: &short, EntryTimeout: &short, MountOptions: options,

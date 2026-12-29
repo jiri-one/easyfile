@@ -357,6 +357,25 @@ def test_long_pause(c):
     assert not leftovers(disk.data)
 
 
+def test_deleted_files_on_a_cached_disk(c):
+    # A deleted file can leave its last write error on the whole disk.
+    pc = c.pc
+    disk = Disk(c, 1 << 20, '-cache')
+    big_file(pc.home / 'film', 128 << 20)
+    for name, place in (('local', 'local'), ('remote', 'nas')):
+        (disk.data / name).mkdir()
+        job = pc.start_job('copy', [pc.home / 'film'], (place, disk.path / name))
+        disk.checkpoint()
+        pc.post(f"/v1/jobs/{job['id']}/pause")
+        disk.release(128 << 20)
+        pc.wait(job, {'paused'})
+        (disk.path / 'draft').write_bytes(b'draft')
+        (disk.path / 'draft').unlink()
+        pc.post(f"/v1/jobs/{job['id']}/resume")
+        success(pc.wait(job))
+        same(wire(pc.home / 'film'), wire(disk.path / name / 'film'))
+
+
 def test_crash_during_small_files(c):
     pc, nas, server = c.pc, c.nas, c.server
     disk = Disk(c, 4096)
