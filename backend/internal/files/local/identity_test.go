@@ -2,6 +2,7 @@ package local
 
 import (
 	"errors"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 	"golang.org/x/sys/unix"
 	"os"
 	"testing"
@@ -47,6 +48,18 @@ func TestRenameCasePreservesTwoNames(t *testing.T) {
 		t.Fatal("missed second link")
 	}
 	if err := (&FS{}).Rename(t.Context(), dir+"/draft", dir+"/Draft", false); !errors.Is(err, unix.EEXIST) {
+		t.Fatal(err)
+	}
+}
+
+func TestBusyPartWaits(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "part")
+	must(t, err)
+	defer f.Close()
+	unlock, err := lockPart(f)
+	must(t, err)
+	defer unlock()
+	if _, err := lockPart(f); files.CodeOf(err) != files.Offline || !errors.Is(err, unix.EBUSY) {
 		t.Fatal(err)
 	}
 }

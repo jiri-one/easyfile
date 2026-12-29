@@ -135,7 +135,7 @@ func (p *plan) copyFile(task *item) error {
 func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) error) error {
 	var in io.ReadCloser
 	var err error
-	reader := &checkedReader{remaining: options.Size - options.Offset, advance: advance}
+	reader := &checkedReader{name: task.source().Path, remaining: options.Size - options.Offset, advance: advance}
 	if src, ok := task.place().(*remote.Client); ok && options.Offset == 0 && options.Size <= remote.SnapshotLimit {
 		in, err = src.OpenSnapshot(p.ctx, task.source().Path, task.entry)
 	} else {
@@ -154,6 +154,7 @@ func (p *plan) stream(task *item, options files.PutOptions, advance func(int64) 
 }
 
 type checkedReader struct {
+	name      string
 	source    io.Reader
 	remaining int64
 	advance   func(int64) error
@@ -167,7 +168,7 @@ func (r *checkedReader) Read(buf []byte) (int, error) {
 	n, err := r.source.Read(buf)
 	r.remaining -= int64(n)
 	if r.remaining < 0 {
-		return 0, io.ErrUnexpectedEOF
+		return 0, files.Wrap(r.name, io.ErrUnexpectedEOF)
 	}
 	if r.remaining == 0 && r.verify != nil {
 		if e := r.verify(); e != nil {
@@ -178,6 +179,9 @@ func (r *checkedReader) Read(buf []byte) (int, error) {
 	}
 	if e := r.advance(int64(n)); e != nil {
 		return 0, e
+	}
+	if err != nil && err != io.EOF {
+		err = files.Wrap(r.name, err)
 	}
 	return n, err
 }

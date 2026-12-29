@@ -225,7 +225,8 @@ func (p *plan) decide(answer api.Answer) error {
 		}
 		n := item.size()
 		if n >= 1<<20 && (p.options.Resume || len(p.options.Retry) > 0) && p.spec.Kind != api.Unpack {
-			offset, err := p.partial(item, p.partID(item))
+			var offset int64
+			err := retry(p.control, func() error { var err error; offset, err = p.partial(item, p.partID(item)); return err })
 			if err != nil {
 				return err
 			}

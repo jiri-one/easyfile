@@ -25,8 +25,11 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	if source.Kind != files.File {
 		return false, nil
 	}
-	if source.Size == 0 {
+	if source.Size == 0 || source.Modified == dest.Modified {
 		return true, nil
+	}
+	if p.spec.Dest.FS == api.PeerFS {
+		return false, nil
 	}
 	left, err := task.place().Open(p.ctx, task.source().Path, 0)
 	if err != nil {
@@ -58,5 +61,62 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 		}
 		remaining -= n
 	}
+	return true, nil
+}
+
+func (p *plan) write(task *item, do func(*item) error) error {
+	again := false
+	return retry(p.control, func() error {
+		if again && p.dest != nil {
+			done, err := p.stored(task)
+			if done || err != nil {
+				return err
+			}
+		}
+		again = true
+		return do(task)
+	})
+}
+
+// A reply can be lost after the other side commits the write.
+func (p *plan) stored(task *item) (bool, error) {
+	d, err := p.dest.Stat(p.ctx, task.target())
+	if files.CodeOf(err) == files.NotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if task.existing != nil && (task.entry.Kind == files.Dir || d.Identity() == task.existing.Identity()) {
+		return false, nil
+	}
+	e := d.Entry
+	if e.Kind != task.entry.Kind {
+		return false, nil
+	}
+	if e.Kind == files.Dir {
+		if task.whole {
+			_, err := task.place().Stat(p.ctx, task.source().Path)
+			if files.CodeOf(err) != files.NotFound {
+				return false, err
+			}
+			task.renamed = true
+		}
+		return true, nil
+	}
+	if e.Kind == files.Link && e.Target != task.entry.Target || e.Kind == files.File && !sameEntry(e, task.entry) {
+		return false, nil
+	}
+	if p.spec.Kind == api.Move {
+		err := p.unchanged(task)
+		if files.CodeOf(err) == files.NotFound && task.location().direct {
+			task.renamed = true
+		} else if err != nil {
+			return false, err
+		}
+	}
+	task.existing = &d
+	task.resumed = true
+	p.control.Advance(task.entry.Name, 0, task.size())
 	return true, nil
 }

@@ -112,7 +112,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	approved, known := p.options.Approved[rel]
 	choice := p.previous(rel)
 	renamed := p.options.Names[rel] != ""
-	if choice == api.Rename && !renamed {
+	if !renamed && (choice == api.Rename || known && approved.Identity == info.Identity()) {
 		return false, nil
 	}
 	var same bool
@@ -156,7 +156,7 @@ func (p *plan) freeName(target string) (string, error) {
 		if p.reserved[candidate] {
 			continue
 		}
-		_, err := p.dest.Stat(p.ctx, candidate)
+		err := retry(p.control, func() error { _, err := p.dest.Stat(p.ctx, candidate); return err })
 		if files.CodeOf(err) == files.NotFound {
 			p.reserved[candidate] = true
 			return candidate, nil

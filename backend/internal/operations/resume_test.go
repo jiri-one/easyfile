@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
+	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -109,19 +112,23 @@ func TestRestartWhenDestinationCannotSetTime(t *testing.T) {
 	}
 }
 
-func TestResumeMoveWithDifferentContentsAndSameTime(t *testing.T) {
+func TestResumeMoveWithPendingOverwriteAndSameTime(t *testing.T) {
 	src, dst := t.TempDir()+"/a", t.TempDir()
 	for file, body := range map[string]string{src: "new", dst + "/a": "old"} {
 		must(t, os.WriteFile(file, []byte(body), 0600))
 		must(t, os.Chtimes(file, time.Unix(1, 0), time.Unix(1, 0)))
 	}
 	run := &testRun{disk: &local.FS{}}
-	_, err := Run(t.Context(), run, job(api.Move, dst, src), run, Options{Resume: true})
+	d, err := run.disk.Stat(t.Context(), dst+"/a")
 	must(t, err)
-	if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
+	run.answer = api.Answer{Conflicts: api.Overwrite}
+	opts := Options{Resume: true, Approved: map[string]Approval{"a": {Identity: d.Identity()}}, Answer: run.answer}
+	_, err = Run(t.Context(), run, job(api.Move, dst, src), run, opts)
+	must(t, err)
+	if len(run.errors) > 0 {
 		t.Fatal(run.errors)
 	}
-	data, err := os.ReadFile(src)
+	data, err := os.ReadFile(dst + "/a")
 	must(t, err)
 	if string(data) != "new" {
 		t.Fatal(string(data))
@@ -155,5 +162,89 @@ func TestResumeCountsOnlyRemainingSpace(t *testing.T) {
 	must(t, err)
 	if !bytes.Equal(got, body) {
 		t.Fatal("resumed contents differ")
+	}
+}
+
+type lostReply struct{ files.FS }
+
+func (d lostReply) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	if err := d.FS.Put(ctx, name, r, opts); err != nil {
+		return err
+	}
+	return &files.Error{Code: files.Offline}
+}
+func (d lostReply) Mkdir(ctx context.Context, name string, mode uint32) error {
+	if err := d.FS.Mkdir(ctx, name, mode); err != nil {
+		return err
+	}
+	return &files.Error{Code: files.Offline}
+}
+
+func (lostReply) Open(context.Context, string, int64) (io.ReadCloser, error) {
+	return nil, &files.Error{Code: files.Denied}
+}
+
+func TestResumeWithoutReadingTheDestination(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		src, dst := t.TempDir()+"/dir", t.TempDir()
+		must(t, os.Mkdir(src, 0700))
+		must(t, os.WriteFile(src+"/file", []byte("file"), 0600))
+		if restart {
+			must(t, os.Mkdir(dst+"/dir", 0700))
+			must(t, os.WriteFile(dst+"/dir/file", []byte("file"), 0600))
+			stamp := time.Unix(1, 0)
+			for _, file := range []string{src + "/file", dst + "/dir/file"} {
+				must(t, os.Chtimes(file, stamp, stamp))
+			}
+		}
+		run := reconnect{&testRun{disk: &local.FS{}, other: lostReply{&local.FS{}}}}
+		spec := job(api.Move, dst, src)
+		spec.Dest.FS = "other"
+		_, err := Run(t.Context(), run, spec, run, Options{Resume: restart})
+		must(t, err)
+		b, err := os.ReadFile(dst + "/dir/file")
+		if err != nil || string(b) != "file" || len(run.errors) != 0 {
+			t.Fatal(err, run.errors)
+		}
+		if _, err := os.Stat(src); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSourceReadErrorHasAFileCode(t *testing.T) {
+	r := checkedReader{name: "source", source: iotest.ErrReader(syscall.EIO), remaining: 1, advance: func(int64) error { return nil }}
+	_, err := r.Read(make([]byte, 1))
+	if e, ok := errors.AsType[*files.Error](err); !ok || e.Path != "source" || e.Code != files.Internal {
+		t.Fatal(err)
+	}
+}
+
+type missingReply struct {
+	files.FS
+	missed bool
+}
+
+func (d *missingReply) Stat(ctx context.Context, name string) (files.Details, error) {
+	if !d.missed && path.Base(name) == "a (2)" {
+		d.missed = true
+		return files.Details{}, &files.Error{Code: files.Offline}
+	}
+	return d.FS.Stat(ctx, name)
+}
+
+func TestKeepBothAfterReconnect(t *testing.T) {
+	src, dst := t.TempDir()+"/a", t.TempDir()
+	must(t, os.WriteFile(src, []byte("new"), 0600))
+	must(t, os.WriteFile(dst+"/a", nil, 0600))
+	d := &missingReply{FS: &local.FS{}}
+	run := reconnect{&testRun{disk: &local.FS{}, other: d, answer: api.Answer{Conflicts: api.Rename}}}
+	spec := job(api.Copy, dst, src)
+	spec.Dest.FS = "other"
+	_, err := Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	b, err := os.ReadFile(dst + "/a (2)")
+	if err != nil || !d.missed || string(b) != "new" {
+		t.Fatal(err, run.errors)
 	}
 }

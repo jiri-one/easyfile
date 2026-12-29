@@ -340,12 +340,15 @@ func lockPart(out *os.File) (func(), error) {
 	st := info.Sys().(*syscall.Stat_t)
 	key := [2]uint64{uint64(st.Dev), st.Ino}
 	if _, busy := activeParts.LoadOrStore(key, struct{}{}); busy {
-		return nil, unix.EBUSY
+		return nil, &files.Error{Code: files.Offline, Err: unix.EBUSY}
 	}
 	unlock := func() { activeParts.Delete(key) }
 	err = unix.Flock(int(out.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 	if err != nil && !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.ENOTSUP) {
 		unlock()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, &files.Error{Code: files.Offline, Err: err}
+		}
 		return nil, err
 	}
 	return unlock, nil

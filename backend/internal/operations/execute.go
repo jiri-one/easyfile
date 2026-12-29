@@ -41,7 +41,7 @@ func (p *plan) work(cancel context.CancelCauseFunc, do func(*item) error, queue 
 				if p.ctx.Err() != nil {
 					return
 				}
-				err := retry(p.control, func() error { return do(task) })
+				err := do(task)
 				task.complete = err == nil
 				if err == nil {
 					p.control.Stored()
@@ -124,7 +124,7 @@ func (p *plan) schedule(pending chan<- *item, cancel context.CancelCauseFunc) {
 		if p.dest == nil {
 			continue
 		}
-		err := retry(p.control, func() error { return p.directory(current) })
+		err := p.write(current, p.directory)
 		if err != nil {
 			if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 				cancel(err)
@@ -186,7 +186,7 @@ func (p *plan) rename(task *item) (bool, error) {
 }
 
 func (p *plan) file(task *item) error {
-	if err := p.apply(task); err != nil {
+	if err := p.write(task, p.apply); err != nil {
 		return err
 	}
 	if p.spec.Kind == api.Delete {
@@ -313,6 +313,10 @@ func (p *plan) originals(pending chan<- *item) {
 }
 
 func (p *plan) remove(task *item) error {
+	return retry(p.control, func() error { return p.removeOriginal(task) })
+}
+
+func (p *plan) removeOriginal(task *item) error {
 	if p.dest != nil {
 		info, err := p.dest.Stat(p.ctx, task.target())
 		if err != nil {
@@ -341,7 +345,7 @@ func (p *plan) removeDirectories() {
 			continue
 		}
 		if task.entry.Kind == files.Dir && task.complete && !task.incomplete {
-			err := retry(p.control, func() error { return p.remove(task) })
+			err := p.remove(task)
 			if err != nil {
 				p.problem(task, err, false)
 				task.complete = false
