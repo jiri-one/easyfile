@@ -36,7 +36,7 @@ func (a Approval) choice(answer api.Answer, name string) api.Resolution {
 }
 
 func newer(source, target files.Entry) bool {
-	return source.Modified > target.Modified && (source.Size != target.Size || !sameTime(source.Modified, target.Modified))
+	return source.Modified > target.Modified && !alike(source, target)
 }
 
 func (p *plan) restoreName(task *item) error {
@@ -184,7 +184,9 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		return true, nil
 	}
 	rule := p.spec.Conflicts
-	if !renamed && (known && ResolutionValid(rule) || rule == api.Overwrite || rule == api.Rename) {
+	// After a power cut a file of this job can hold old data of the disk, and only its date gives it away.
+	suspect := info.Entry.Kind == files.File && info.Entry.Size <= task.entry.Size && sameTime(task.entry.Modified, info.Entry.Modified)
+	if !renamed && (rule == api.Overwrite || !suspect && (known && ResolutionValid(rule) || rule == api.Rename)) {
 		return false, nil
 	}
 	// The other rules would leave a damaged file of this job there without a word.

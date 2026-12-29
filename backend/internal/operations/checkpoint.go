@@ -13,7 +13,7 @@ import (
 
 const maxExceptions = 1000
 
-// Checkpoint says that every item before Next is whole on the disk, except the listed ones.
+// Checkpoint says that every item before Next is whole on the disk, except the listed ones. Count is the number of the whole ones.
 type Checkpoint struct {
 	Next     string           `json:",omitempty"`
 	Count    int              `json:",omitempty"`
@@ -44,7 +44,7 @@ func (t *item) rewrite() {
 
 // lose remembers what this run leaves out. The next one must not trust what an earlier run wrote there.
 func (p *plan) lose(t *item) {
-	if !p.options.Resume {
+	if !p.options.Resume && !p.options.RetryFolders {
 		return
 	}
 	if p.lost == nil {
@@ -58,6 +58,10 @@ func (p *plan) restoreCheckpoint() error {
 		return nil
 	}
 	point := p.options.Confirmed
+	if p.options.Gone > 0 && len(p.items) > p.options.Items {
+		// The position has passed what was away, and its copy can still be damaged.
+		point = Checkpoint{Parts: point.Parts}
+	}
 	if len(point.Parts) > 0 {
 		parts, err := p.restoreParts(point.Parts)
 		if err != nil {
@@ -97,11 +101,16 @@ func (p *plan) restoreCheckpoint() error {
 		t.written = t.resumed
 	}
 	// A new item before the marker can only match by both size and timestamp.
-	for i, t := range p.items[:end] {
-		if (t.entry.Kind != files.Dir || t.whole) && !t.skip && !t.resumed && !t.failed {
-			point.Next, point.Complete, point.Count = t.relative(), false, i
+	whole := 0
+	for _, t := range p.items[:end] {
+		if t.failed {
+			continue
+		}
+		if (t.entry.Kind != files.Dir || t.whole) && !t.skip && !t.resumed {
+			point.Next, point.Complete, point.Count = t.relative(), false, whole
 			break
 		}
+		whole++
 	}
 	if point.Next != "" && end == 0 && (len(p.items) == 0 || p.items[0].relative() != point.Next) {
 		point = Checkpoint{}
@@ -250,7 +259,7 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	}
 	g := p.progress
 	g.mu.Lock()
-	point := Checkpoint{Count: len(p.items), Complete: true, Parts: make(map[string]int64), Except: maps.Clone(p.lost)}
+	point := Checkpoint{Complete: true, Parts: make(map[string]int64), Except: maps.Clone(p.lost)}
 	last := 0
 	if len(p.opened) > 0 {
 		for i, t := range p.items {
@@ -261,6 +270,7 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	}
 	for i, t := range p.items {
 		if t.entry.Kind == files.Dir || t.written && !t.failed {
+			point.Count++
 			continue
 		}
 		// The files that overtake a large one must not be written again because of it.
@@ -271,7 +281,7 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 			point.Except[t.relative()] = true
 			continue
 		}
-		point.Count, point.Next, point.Complete = i, t.relative(), false
+		point.Next, point.Complete = t.relative(), false
 		break
 	}
 	open := make(map[string]*transfer)
@@ -371,10 +381,16 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	return sync.OnceFunc(func() { stop(); <-done })
 }
 
+func (p *plan) flushing(active bool) {
+	if p.options.Flushing != nil {
+		p.options.Flushing(active)
+	}
+}
+
 func (p *plan) finishWrites(stop func()) error {
-	if len(p.opened) > 0 && p.options.Flushing != nil {
-		p.options.Flushing(true)
-		defer p.options.Flushing(false)
+	if len(p.opened) > 0 {
+		p.flushing(true)
+		defer p.flushing(false)
 	}
 	stop()
 	if err := context.Cause(p.ctx); err != nil {

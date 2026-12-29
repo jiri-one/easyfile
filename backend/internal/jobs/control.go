@@ -67,6 +67,10 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 		next.Job.State = api.Running
 		next.Planned = true
 	}
+	next.Items, next.Gone = int(count), 0
+	if t.Planned {
+		next.Gone = max(0, t.Items+t.Gone-next.Items)
+	}
 	if err := t.persist(next); err != nil {
 		return api.Answer{}, err
 	}
@@ -144,7 +148,7 @@ func (t *task) confirm(point operations.Checkpoint) error {
 		return nil
 	}
 	next := t.record
-	if point.Count-len(point.Except) > prev.Count-len(prev.Except) || point.Complete && !prev.Complete {
+	if point.Count > prev.Count || point.Complete && !prev.Complete {
 		next.Restarts = 0
 	}
 	for part, n := range point.Parts {

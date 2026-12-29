@@ -237,24 +237,28 @@ func TestKeepBothPreservesArchiveExtension(t *testing.T) {
 func TestUnpackRepairsOnlyItsOwnFiles(t *testing.T) {
 	const data = "the whole letter"
 	zeros := string(make([]byte, len(data)))
-	date := time.Unix(1_700_000_001, 0)
+	date, old := time.Unix(1_700_000_001, 0), time.Unix(0, 0)
 	run := &testRun{disk: &local.FS{}}
 	from := t.TempDir()
 	must(t, os.WriteFile(from+"/letter", []byte(data), 0600))
-	must(t, os.Chtimes(from+"/letter", date, date))
-	_, err := Run(t.Context(), run, job(api.Pack, from+"/letter.zip", from+"/letter"), run, Options{})
-	must(t, err)
+	for _, packed := range []time.Time{date, old} {
+		must(t, os.Chtimes(from+"/letter", packed, packed))
+		_, err := Run(t.Context(), run, job(api.Pack, from+"/"+packed.Format("2006")+".zip", from+"/letter"), run, Options{})
+		must(t, err)
+	}
 	for _, c := range []struct {
-		left string
-		date time.Time
-		own  bool
+		left         string
+		packed, date time.Time
+		own          bool
 	}{
-		{"", time.Now(), true},
-		{data[:5], date, true},
-		{zeros, date, true},
-		{zeros, date.Add(-time.Second), true}, // FAT
-		{zeros, date.Add(time.Second), false},
-		{"another " + data, date, false},
+		{"", date, time.Now(), true},
+		{data[:5], date, date, true},
+		{zeros, date, date, true},
+		{zeros, date, date.Add(-time.Second), true}, // FAT
+		{zeros, date, date.Add(time.Second), false},
+		{"another " + data, date, date, false},
+		{data, old, time.Date(1980, 1, 1, 0, 0, 0, 0, time.FixedZone("", 7200)), true}, // FAT has no older date.
+		{data, old, time.Date(1980, 1, 2, 0, 0, 0, 0, time.FixedZone("", 7200)), false},
 	} {
 		for _, rule := range []api.Resolution{api.Ask, api.Skip, api.Newer, api.Overwrite, api.Rename} {
 			for _, disk := range []files.FS{&local.FS{}, struct{ files.FS }{&local.FS{}}} {
@@ -266,7 +270,7 @@ func TestUnpackRepairsOnlyItsOwnFiles(t *testing.T) {
 				must(t, os.WriteFile(to+"/letter", []byte(c.left), 0600))
 				must(t, os.Chtimes(to+"/letter", c.date, c.date))
 				run.other, run.errors, run.answer = disk, nil, api.Answer{Conflicts: rule}
-				spec := job(api.Unpack, to, from+"/letter.zip")
+				spec := job(api.Unpack, to, from+"/"+c.packed.Format("2006")+".zip")
 				spec.Dest.FS, spec.Conflicts = "other", rule
 				_, err := Run(t.Context(), run, spec, run, Options{Resume: true, Answer: run.answer})
 				must(t, err)

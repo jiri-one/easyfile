@@ -302,7 +302,7 @@ func TestRestartKeepsFilesThatOvertookALargeOne(t *testing.T) {
 	paused := make(chan struct{}, 1)
 	paused <- struct{}{}
 	_, err := Run(ctx, run, spec, run, Options{Paused: paused, Save: func(c Checkpoint) error {
-		if saved = c; c.Count-len(c.Except) == 2 {
+		if saved = c; c.Count == 2 {
 			stop()
 		} else {
 			paused <- struct{}{}
@@ -365,14 +365,15 @@ func (r breakAfterPlan) Plan(files, bytes int64, c Conflicts) (api.Answer, error
 
 func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 	for _, c := range []struct {
-		broken         string
-		batched, later bool
+		broken                   string
+		batched, later, repeated bool
 	}{
 		{broken: "/to/tree/album/a"},
 		{broken: "/to/tree/album"},
 		{broken: "/to/tree/album", later: true},
 		{broken: "/from/tree/album/a", batched: true},
 		{broken: "/from/tree/album"},
+		{broken: "/from/tree/album", repeated: true},
 		{broken: "/from/tree"},
 	} {
 		for _, kind := range []api.JobKind{api.Copy, api.Move} {
@@ -399,16 +400,20 @@ func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 				}
 				spec := job(kind, to, from+"/tree", from+"/z")
 				spec.Sources[0].FS, spec.Sources[1].FS, spec.Dest.FS = "other", "other", "other"
-				saved := Checkpoint{Next: "tree/album/a", Count: 2}
-				save := func(c Checkpoint) error { saved = c; return nil }
-				_, err := Run(t.Context(), run, spec, control, Options{Resume: true, Confirmed: saved, Save: save})
+				opts := Options{Resume: true, Confirmed: Checkpoint{Next: "tree/album/a", Count: 2}, Items: 4}
+				if c.repeated {
+					run.answer.Conflicts, opts = api.Overwrite, Options{RetryFolders: true}
+				}
+				var saved Checkpoint
+				opts.Save = func(c Checkpoint) error { saved = c; return nil }
+				_, err := Run(t.Context(), run, spec, control, opts)
 				must(t, err)
 				if len(run.errors) != 1 || !errors.Is(run.errors[0], syscall.EIO) || !saved.Complete {
 					t.Fatal(run.errors, saved)
 				}
 
 				run.errors, disk.name = nil, ""
-				_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: saved, Save: save})
+				_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: saved, Save: opts.Save})
 				must(t, err)
 				got, err := os.ReadFile(to + "/tree/album/a")
 				if err != nil || string(got) != "a" || len(run.errors) > 0 {
@@ -431,5 +436,20 @@ func TestNewFolderMovesPositionBack(t *testing.T) {
 	must(t, p.restoreCheckpoint())
 	if got := p.options.Confirmed; got.Next != "tree/new" || got.Count != 1 {
 		t.Fatal(got)
+	}
+}
+
+func TestReturnedFileIsCopiedAgain(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	for name, data := range map[string]string{from + "/a": "a", from + "/b": "b", to + "/a": "\x00", to + "/b": "b"} {
+		must(t, os.WriteFile(name, []byte(data), 0600))
+		must(t, os.Chtimes(name, time.Unix(1, 0), time.Unix(1, 0)))
+	}
+	run := &testRun{disk: &local.FS{}}
+	// The last run did not see "a" and saved its position behind it.
+	_, err := Run(t.Context(), run, job(api.Copy, to, from+"/a", from+"/b"), run, Options{Resume: true, Confirmed: Checkpoint{Complete: true}, Items: 1, Gone: 1})
+	must(t, err)
+	if got, err := os.ReadFile(to + "/a"); err != nil || string(got) != "a" || len(run.errors) > 0 {
+		t.Fatal(string(got), err, run.errors)
 	}
 }

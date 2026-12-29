@@ -206,7 +206,7 @@ func TestPositionPassesOvertakenLargeFiles(t *testing.T) {
 	p.opened = []files.Disk{&flushDisk{}}
 	point, err = p.snapshot(t.Context())
 	must(t, err)
-	if point.Next != "waiting" || point.Count != 2 || len(point.Except) != 1 || !point.Except["film"] {
+	if point.Next != "waiting" || point.Count != 1 || len(point.Except) != 1 || !point.Except["film"] {
 		t.Fatal(point)
 	}
 }

@@ -38,6 +38,7 @@ type plan struct {
 	lowSpace  bool
 	compare   []byte
 	lost      map[string]bool
+	reported  atomic.Bool
 }
 
 func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,

@@ -11,7 +11,12 @@ import (
 )
 
 // Disks round times down: NTFS to 100 ns, UDF to 1 µs, exFAT to 10 ms, servers and old ext to 1 s and FAT to 2 s.
+// FAT and exFAT begin in 1980, FAT in local time.
 func sameTime(source, target int64) bool {
+	first := time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
+	if source < target && time.Unix(0, target).Sub(first).Abs() <= 14*time.Hour {
+		return true
+	}
 	stamp := time.Unix(0, source)
 	for _, unit := range []time.Duration{1, 100, time.Microsecond, 10 * time.Millisecond, time.Second, 2 * time.Second} {
 		if stamp.Truncate(unit).UnixNano() == target {
@@ -19,6 +24,10 @@ func sameTime(source, target int64) bool {
 		}
 	}
 	return false
+}
+
+func alike(source, target files.Entry) bool {
+	return source.Kind == target.Kind && source.Size == target.Size && sameTime(source.Modified, target.Modified)
 }
 
 func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
@@ -183,7 +192,7 @@ func (p *plan) stored(task *item) (bool, error) {
 		}
 		return true, nil
 	}
-	if e.Kind == files.Link && e.Target != task.entry.Target || e.Kind == files.File && (e.Size != task.size() || !sameTime(task.entry.Modified, e.Modified)) {
+	if e.Kind == files.Link && e.Target != task.entry.Target || e.Kind == files.File && !alike(task.entry, e) {
 		return false, nil
 	}
 	if p.spec.Kind == api.Move {

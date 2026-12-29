@@ -47,6 +47,8 @@ type record struct {
 	Names        map[string]string              `json:",omitempty"`
 	Approved     map[string]operations.Approval `json:",omitempty"`
 	Planned      bool                           `json:",omitempty"`
+	Items        int                            `json:",omitempty"`
+	Gone         int                            `json:",omitempty"`
 	Failed       []operations.Failure
 	Overflow     failureLog `json:",omitzero"`
 	RetryLog     failureLog `json:",omitzero"`
@@ -173,7 +175,7 @@ func (t *task) run(input record) {
 			retry, err = m.retrySet(input)
 			options := operations.Options{
 				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: input.ArchiveTag,
-				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing, Paused: t.paused,
+				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing, Paused: t.paused, Items: input.Items, Gone: input.Gone,
 			}
 			if input.Restarts > 0 && input.Spec.Kind == api.Move {
 				options.Removed = sync.OnceFunc(t.removed)

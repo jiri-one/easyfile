@@ -242,3 +242,39 @@ func TestRestartsOnlyCountConfirmedBytes(t *testing.T) {
 		m.cancel()
 	}
 }
+
+func TestResumedCopyReportsWhatLeftItsSource(t *testing.T) {
+	for _, skipped := range []bool{false, true} {
+		state, from, to := t.TempDir(), t.TempDir()+"/tree", t.TempDir()
+		check(t, os.MkdirAll(from+"/usb/photos", 0700))
+		check(t, os.WriteFile(from+"/file", make([]byte, 4096), 0600))
+		if skipped {
+			check(t, os.Mkdir(to+"/tree", 0700))
+			check(t, os.WriteFile(to+"/tree/usb", nil, 0600))
+		}
+		var id string
+		for range 3 {
+			d := interruptedTarget{FS: &local.FS{}, reading: make(chan struct{})}
+			m, err := New(state, d, nil)
+			check(t, err)
+			if id == "" {
+				job, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{Path: to}, Conflicts: api.Skip})
+				check(t, err)
+				id = job.ID
+			} else {
+				m.Restart()
+			}
+			<-d.reading
+			m.Close()
+			if !skipped {
+				check(t, os.RemoveAll(from+"/usb"))
+			}
+		}
+		m := manager(t, state)
+		m.Restart()
+		done := wait(t, m, id, api.Done)
+		if skipped && done.ErrorCount != 0 || !skipped && (done.ErrorCount != 1 || done.Errors[0].Code != files.NotFound || done.Errors[0].Path != to) {
+			t.Fatal(skipped, done)
+		}
+	}
+}

@@ -126,6 +126,9 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	go func() {
 		var err error
 		remaining, err = contents.writeArchive(writer, target.target())
+		if err == nil {
+			p.flushing(true)
+		}
 		writer.CloseWithError(err)
 		done <- err
 	}()
@@ -135,6 +138,7 @@ func (p *plan) sendArchive(contents *plan, target *item) error {
 	err := p.dest.Put(p.writeContext(target), target.target(), reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
+	p.flushing(false)
 	if errors.Is(writeErr, repack) {
 		return contents.checkReads(remaining)
 	}

@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ type Options struct {
 	Names        map[string]string
 	Resume       bool
 	Retry        RetrySet
+	Items        int // of the last plan
+	Gone         int // more items in an earlier plan
 }
 
 type Failure struct {
@@ -54,6 +57,7 @@ type Failure struct {
 }
 
 func (p *plan) problem(task *item, err error, tree bool) {
+	p.reported.Store(true)
 	failed := Failure{Location: task.source(), Tree: tree}
 	if p.spec.Kind == api.Unpack {
 		failed.Member = task.relative()
@@ -62,6 +66,21 @@ func (p *plan) problem(task *item, err error, tree bool) {
 		failed.Identity = task.versions.source
 	}
 	p.control.Problem(failed, err)
+}
+
+// Without a word the user would not learn that a file or a mounted disk has left the source of a resumed copy.
+func (p *plan) reportGone() {
+	gone := p.options.Items + p.options.Gone - len(p.items)
+	if !p.options.Resume || p.spec.Kind != api.Copy || gone <= 0 || p.reported.Load() {
+		return
+	}
+	for _, t := range p.items {
+		if t.skip && t.entry.Kind == files.Dir {
+			return
+		}
+	}
+	err := fmt.Errorf("items gone from the source: %d, their copies can be missing or incomplete", gone)
+	p.control.Problem(Failure{}, &files.Error{Code: files.NotFound, Path: p.spec.Dest.Path, Err: err})
 }
 
 type Undo struct {
@@ -195,6 +214,7 @@ func Run(ctx context.Context, resolver Resolver, spec api.JobSpec,
 	if err := plan.restoreCheckpoint(); err != nil {
 		return Undo{}, err
 	}
+	plan.reportGone()
 	answer, err := control.Plan(int64(len(plan.items)), plan.bytes, plan.conflicts)
 	if err != nil {
 		return Undo{}, err

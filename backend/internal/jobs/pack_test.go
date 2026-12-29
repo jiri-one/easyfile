@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -120,6 +122,41 @@ func TestPackReadsGoodFilesAtMostTwice(t *testing.T) {
 	}
 	if disk.opened.Load() != 2 {
 		t.Fatalf("first file opened %d times", disk.opened.Load())
+	}
+}
+
+type slowSync struct {
+	*testDisk
+	release chan struct{}
+}
+
+func (d slowSync) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+func (d slowSync) Put(ctx context.Context, name string, r io.Reader, opts files.PutOptions) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	<-d.release
+	return d.FS.Put(ctx, name, bytes.NewReader(data), opts)
+}
+
+func TestArchiveShowsThatItsDiskStillWrites(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.WriteFile(dir+"/letter", []byte("letter"), 0600))
+	disk := slowSync{&testDisk{FS: &local.FS{}, flush: func() error { return nil }}, make(chan struct{})}
+	m, err := New(t.TempDir(), disk, nil)
+	check(t, err)
+	defer m.Close()
+	j, err := m.Start("", api.JobSpec{Kind: api.Pack, Sources: []api.Location{{Path: dir + "/letter"}}, Dest: &api.Location{Path: dir + "/letter.zip"}})
+	check(t, err)
+	for until := time.Now().Add(5 * time.Second); !j.Flushing; j, err = m.Get("", j.ID) {
+		if err != nil || time.Now().After(until) {
+			t.Fatal(j, err)
+		}
+	}
+	close(disk.release)
+	if done := wait(t, m, j.ID, api.Done); done.Flushing || done.ErrorCount != 0 {
+		t.Fatal(done)
 	}
 }
 

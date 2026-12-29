@@ -264,16 +264,26 @@ func TestRecogniseCopiesOnDisksThatRoundTimes(t *testing.T) {
 }
 
 func TestMoveDoesNotTrustRoundedTime(t *testing.T) {
-	src, dst := t.TempDir()+"/file", t.TempDir()
-	must(t, os.WriteFile(src, []byte("new"), 0600))
-	must(t, os.WriteFile(dst+"/file", []byte("old"), 0600))
-	must(t, os.Chtimes(src, time.Unix(3, 0), time.Unix(3, 0)))
-	must(t, os.Chtimes(dst+"/file", time.Unix(2, 0), time.Unix(2, 0)))
-	run := &testRun{disk: &local.FS{}}
-	_, err := Run(t.Context(), run, job(api.Move, dst, src), run, Options{Resume: true, Confirmed: Checkpoint{Complete: true}})
-	must(t, err)
-	if got, err := os.ReadFile(src); string(got) != "new" || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
-		t.Fatal(string(got), err, run.errors)
+	for i, rule := range []api.Resolution{api.Ask, api.Skip, api.Rename, api.Newer, api.Rename, api.Newer} {
+		src, dst := t.TempDir()+"/file", t.TempDir()
+		must(t, os.WriteFile(src, []byte("new"), 0600))
+		must(t, os.WriteFile(dst+"/file", []byte("old")[i/4:], 0600))
+		must(t, os.Chtimes(src, time.Unix(3, 0), time.Unix(3, 0)))
+		must(t, os.Chtimes(dst+"/file", time.Unix(2, 0), time.Unix(2, 0)))
+		run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: rule}}
+		spec := job(api.Move, dst, src)
+		spec.Conflicts = rule
+		opts := Options{Resume: true, Answer: run.answer, Confirmed: Checkpoint{Complete: true}}
+		if rule == api.Newer {
+			opts.Approved = map[string]Approval{"file": {Identity: "replaced by this job", Newer: true}}
+		}
+		_, err := Run(t.Context(), run, spec, run, opts)
+		must(t, err)
+		got, err := os.ReadFile(src)
+		left, _ := os.ReadDir(dst)
+		if string(got) != "new" || len(left) != 1 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
+			t.Error(rule, string(got), err, left, run.errors)
+		}
 	}
 }
 

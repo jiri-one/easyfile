@@ -371,12 +371,9 @@ class Disk:
         record = machine.root / 'state/easyfile/jobs' / (job['id'] + '.json')
         previous = getattr(self, 'saved', {})
 
-        def whole(point):
-            return point.get('Count', 0) - len(point.get('Except', {}))
-
         def progressed():
             point = json.loads(record.read_text()).get('Confirmed', {})
-            if whole(point) > whole(previous) or any(
+            if point.get('Count', 0) > previous.get('Count', 0) or any(
                     n > previous.get('Parts', {}).get(part, -1) for part, n in point.get('Parts', {}).items()):
                 return point
 
