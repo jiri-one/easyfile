@@ -130,3 +130,45 @@ func TestDirectJobs(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelBeforeDispatch(t *testing.T) {
+	pc, other := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	defer other.Jobs.Close()
+	addr := startPeer(t, other)
+	c, err := pc.net.connections.Store("", api.Connection{Name: "phone", Kind: api.EasyFile, Address: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := other.Identity.Begin(nil).Code
+	if _, _, err = pc.net.connections.Connect(t.Context(), c.ID, api.Connect{Code: code}); err != nil {
+		t.Fatal(err)
+	}
+	if err = pc.net.connections.Disconnect(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = other.setListen(false); err != nil {
+		t.Fatal(err)
+	}
+	spec := api.JobSpec{
+		Kind:    api.Copy,
+		Sources: []api.Location{{FS: c.ID, Path: other.Dirs.Home + "/file"}},
+		Dest:    &api.Location{FS: c.ID, Path: other.Dirs.Home + "/dest"},
+	}
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, pc, job.ID, api.Waiting)
+	if err = pc.Jobs.Action("", job.ID, "cancel", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, pc, job.ID, api.Cancelled)
+	if err = pc.Jobs.Action("", job.ID, "forget", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if pc.Jobs.Busy() || len(pc.Jobs.List("")) != 0 {
+		t.Fatal("cancelled job still pending")
+	}
+}

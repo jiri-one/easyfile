@@ -19,6 +19,7 @@ type mirror struct {
 	Issuer      string
 	Ticket      api.Ticket
 	Push        bool
+	Sent        bool
 }
 
 type Peers interface {
@@ -125,6 +126,9 @@ func (t *task) rememberRemote(d mirror) error {
 	m := t.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
 	t.Remote = &d
 	t.Job.Machine = d.Machine
 	return t.save()
@@ -145,7 +149,11 @@ func (t *task) poll(ctx context.Context, d *mirror, request string) (api.Job, er
 	if err != nil {
 		return job, err
 	}
+	d.Sent = true
 	if err = t.rememberRemote(*d); err != nil {
+		if m.ctx.Err() == nil {
+			d.revoke(m.ctx, m)
+		}
 		return job, err
 	}
 	err = runner.JSON(ctx, "POST", "jobs", url.Values{"request": {request}}, spec, &job)
@@ -244,10 +252,41 @@ func (t *task) follow(ctx context.Context, d mirror, request string) {
 	}
 }
 
+func (m *Manager) beforeDispatch(t *task, action string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.jobs[t.Job.ID] != t {
+		return notFound
+	}
+	if t.Remote.ID != "" {
+		return invalid
+	}
+	if t.Job.Finished != 0 {
+		if action == "retry" && t.Remote.Push {
+			t.Remote = &mirror{Machine: t.Spec.Dest.FS, Issuer: t.Spec.Sources[0].FS}
+		}
+		return m.apply(t, action, api.Answer{})
+	}
+	// After a POST the job can already be running even if the reply was lost.
+	if action != "cancel" || t.Remote.Sent {
+		return invalid
+	}
+	t.cancel()
+	t.waiting = nil
+	t.Job.State = api.Cancelled
+	t.Job.Finished = time.Now().UnixNano()
+	if err := t.save(); err != nil {
+		return err
+	}
+	t.emit()
+	m.prune()
+	return nil
+}
+
 // No manager lock may be held while the other backend is answering.
 func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer) error {
 	if d.ID == "" {
-		return invalid
+		return m.beforeDispatch(t, action)
 	}
 	if action == "retry" && !finished {
 		return invalid
