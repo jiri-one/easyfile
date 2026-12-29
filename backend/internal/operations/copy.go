@@ -3,12 +3,10 @@ package operations
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
-	"path"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -23,19 +21,32 @@ func (p *plan) copyLink(task *item) error {
 	if err := p.unchanged(task); err != nil {
 		return err
 	}
-	return p.writeLink(task)
+	return p.writeLink(task, task.target())
 }
 
-func WriteLink(ctx context.Context, dest files.FS, target, name string, replace bool) error {
+func WriteLink(ctx context.Context, dest files.FS, target, name string, replace bool, stage string) error {
 	if !replace {
 		return dest.Symlink(ctx, target, name)
 	}
 	if client, ok := dest.(*remote.Client); ok {
-		return client.ReplaceSymlink(ctx, target, name)
+		body := map[string]string{"path": name, "target": target, "replace": files.Replacement(ctx, true), "stage": stage}
+		return client.JSON(ctx, "POST", "symlink", nil, body, nil)
 	}
-	tmp := path.Join(path.Dir(name), "."+rand.Text()+".part")
-	if err := dest.Symlink(ctx, target, tmp); err != nil {
+	tmp, err := remote.UploadName(name, files.PutOptions{Stage: stage})
+	if err != nil {
 		return err
+	}
+	if err := dest.Symlink(ctx, target, tmp); err != nil {
+		if stage == "" || files.CodeOf(err) != files.Exists {
+			return err
+		}
+		previous, err := dest.Stat(ctx, tmp)
+		if err != nil {
+			return err
+		}
+		if previous.Entry.Kind != files.Link || previous.Entry.Target != target {
+			return &files.Error{Code: files.Exists, Path: name}
+		}
 	}
 	if err := dest.Rename(ctx, tmp, name, true); err != nil {
 		dest.Remove(context.WithoutCancel(ctx), tmp)
@@ -44,13 +55,17 @@ func WriteLink(ctx context.Context, dest files.FS, target, name string, replace 
 	return nil
 }
 
-func (p *plan) writeLink(task *item) error {
-	if err := WriteLink(p.writeContext(task), p.dest, task.entry.Target, task.target(), task.replace); err != nil {
+func (p *plan) writeLink(task *item, name string) error {
+	var stage string
+	if task.replace {
+		stage = p.stage(task.target())
+	}
+	if err := WriteLink(p.writeContext(task), p.dest, task.entry.Target, name, task.replace, stage); err != nil {
 		return err
 	}
 	if _, ok := p.dest.(*local.FS); ok {
 		attrs := files.Attributes{Modified: &task.entry.Modified}
-		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, task.target(), attrs)); err != nil {
+		if err := local.MetadataError(p.dest.SetAttributes(p.ctx, name, attrs)); err != nil {
 			return err
 		}
 	}
@@ -78,11 +93,15 @@ func (p *plan) partID(task *item) string {
 }
 
 func (p *plan) stage(target string) string {
-	if p.options.JobID == "" {
+	return Stage(p.options.JobID, target)
+}
+
+func Stage(id, target string) string {
+	if id == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(p.options.JobID + "\x00" + target))
-	return jobMark(p.options.JobID) + hex.EncodeToString(sum[:8])
+	sum := sha256.Sum256([]byte(id + "\x00" + target))
+	return jobMark(id) + hex.EncodeToString(sum[:8])
 }
 
 func perFileSync(dest files.FS, required bool) bool {

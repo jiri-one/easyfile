@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
@@ -58,6 +60,7 @@ type fileRequest struct {
 	api.Location
 	files.Attributes
 	From, To, Target string
+	Stage            string
 	Replace          replacement
 	place            files.FS
 	request          *http.Request
@@ -285,8 +288,26 @@ func dropPartial(ctx context.Context, req *fileRequest) (any, error) {
 		if !ok || len(grant.access.Names) == 0 || len(mark) != 16 || strings.Trim(mark, "0123456789abcdef") != "" {
 			return nil, invalid
 		}
+		stage := q.Get("stage")
+		if stage != "" && (!strings.HasPrefix(stage, mark) || !(files.PutOptions{Stage: stage}).ValidStage()) {
+			return nil, invalid
+		}
 		return nil, grant.write(req.Path, true, func(at string) error {
-			return local.DropMarked(ctx, at, mark)
+			if err := local.DropMarked(ctx, at, mark); err != nil || stage == "" {
+				return err
+			}
+			tmp, err := remote.PartialName(at, stage)
+			if err != nil {
+				return err
+			}
+			info, err := os.Lstat(local.Decode(tmp))
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil || info.Mode()&os.ModeSymlink == 0 {
+				return files.Wrap(at, err)
+			}
+			return grant.disk.Remove(ctx, tmp)
 		})
 	}
 	if q.Has("keep") {
@@ -325,11 +346,11 @@ func (s *Server) mkdir(ctx context.Context, req *fileRequest) (any, error) {
 func symlink(ctx context.Context, req *fileRequest) (any, error) {
 	// A write ticket cannot rename or delete even a temporary link.
 	if grant, ok := req.place.(*ticketFS); ok && req.Replace != "" {
-		return nil, grant.write(req.Path, false, func(at string) error {
-			return operations.WriteLink(ctx, grant.disk, req.Target, at, true)
+		return nil, grant.write(req.Path, req.Stage != "", func(at string) error {
+			return operations.WriteLink(ctx, grant.disk, req.Target, at, true, req.Stage)
 		})
 	}
-	return nil, operations.WriteLink(ctx, req.place, req.Target, req.Path, req.Replace != "")
+	return nil, operations.WriteLink(ctx, req.place, req.Target, req.Path, req.Replace != "", req.Stage)
 }
 
 func (s *Server) rename(ctx context.Context, req *fileRequest) (any, error) {

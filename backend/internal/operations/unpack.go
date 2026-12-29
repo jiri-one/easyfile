@@ -261,7 +261,7 @@ func (x *extraction) extract(name string, entry files.Entry, in io.Reader) error
 			return err
 		}
 		if file.entry.Kind == files.Link {
-			return x.writeLink(file)
+			return x.writeLink(task, file.target())
 		}
 		mode := entry.Mode & 0777
 		options := files.PutOptions{

@@ -338,3 +338,35 @@ func TestRestartReclaimsOnlyItsOwnSmallReplacement(t *testing.T) {
 		t.Fatal(string(b), entries, run.errors)
 	}
 }
+
+func TestRestartReclaimsOnlyItsOwnLink(t *testing.T) {
+	from, to := t.TempDir()+"/link", t.TempDir()
+	must(t, os.Symlink("new", from))
+	target := to + "/link"
+	must(t, os.Symlink("old", target))
+	run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
+	spec := job(api.Copy, to, from)
+	opts := Options{JobID: "one"}
+	p, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	tmp := to + "/.link." + p.stage(target) + ".part"
+	must(t, os.Symlink("new", tmp))
+	opts.Resume, opts.Approved, opts.Answer = true, p.conflicts.Targets, run.answer
+	_, err = Run(t.Context(), run, spec, run, opts)
+	must(t, err)
+	if got, err := os.Readlink(target); err != nil || got != "new" || len(run.errors) != 0 {
+		t.Fatal(got, err, run.errors)
+	}
+	if _, err := os.Lstat(tmp); !os.IsNotExist(err) {
+		t.Fatal("stale link after restart", err)
+	}
+	must(t, os.Symlink("new", tmp))
+	CleanParts(t.Context(), run.disk, spec, "another", nil)
+	if _, err := os.Lstat(tmp); err != nil {
+		t.Fatal(err)
+	}
+	CleanParts(t.Context(), run.disk, spec, opts.JobID, nil)
+	if _, err := os.Lstat(tmp); !os.IsNotExist(err) {
+		t.Fatal("stale link after cleanup", err)
+	}
+}

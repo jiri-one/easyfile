@@ -108,10 +108,10 @@ An **entry**:
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |
 | `GET /v1/partial?fs=&path=&part=` | `{"size"}` of an unfinished file, 0 when there is none. |
 | `PUT /v1/partial?path=&part=easyfile-probe-…` | With a write ticket restricted to named targets, creates or reclaims an empty unfinished file for a folder check. Returns its base name as `{"name"}`. |
-| `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. Add `keep=N` to truncate it to a positive length under the writer lock. A shorter part is an error. With a named write ticket use `mark` in place of `part` to remove parts of one job beside the selected file. |
+| `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. Add `keep=N` to truncate it to a positive length under the writer lock. A shorter part is an error. With a named write ticket use `mark` in place of `part` to remove parts of one job beside the selected file. Add `stage` to remove its temporary link as well. The stage must start with the job’s mark. |
 | `POST /v1/mkdir` | `{"fs", "path", "mode"?}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
-| `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. |
+| `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. A replacement can use the optional `stage` from the upload protocol so a restarted job can reclaim its temporary link. |
 | `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. Use the target’s `etag` from stat for `replace` to replace that exact version (otherwise `exists`), `"*"` or `true` for any, and `false` or omit it to keep existing files. |
 | `POST /v1/attributes` | `{"fs", "path", "mode", "modified"}`. Missing fields stay as they are. |
 | `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |
