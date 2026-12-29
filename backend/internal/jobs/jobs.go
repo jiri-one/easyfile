@@ -180,6 +180,11 @@ func (t *task) run(input record) {
 			m.remember(undo)
 		}
 	}
+	t.finish()
+}
+
+func (t *task) finish() {
+	m := t.manager
 	t.Restarts = 0
 	t.Job.Finished = time.Now().UnixNano()
 	t.Job.Speed = 0
@@ -345,7 +350,9 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 		}
 		next.Job.State = pause
 	case "cancel":
+		ctx := t.ctx
 		t.cancel()
+		time.AfterFunc(2*time.Second, func() { m.detach(t, ctx) })
 		return nil
 	case "answer":
 		if next.Job.State != api.Asking || !operations.ResolutionValid(answer.Conflicts) {
@@ -372,6 +379,20 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 	t.wake = make(chan struct{})
 	t.emit()
 	return nil
+}
+
+func (m *Manager) detach(t *task, ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := t.Job.ID
+	if m.ctx.Err() != nil || t.ctx != ctx || m.jobs[id] != t || t.Job.Finished != 0 {
+		return
+	}
+	// An uninterruptible mount call can outlive a retry or the entire job history.
+	ended := &task{record: t.record, manager: m}
+	ended.Job.State = api.Cancelled
+	m.jobs[id] = ended
+	ended.finish()
 }
 
 func (m *Manager) forget(t *task) error {

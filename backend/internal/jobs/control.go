@@ -114,7 +114,9 @@ func (t *task) Advance(name string, count, bytes int64) {
 func (t *task) Stored() {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
-	t.clearRestarts()
+	if t.ctx.Err() == nil {
+		t.clearRestarts()
+	}
 }
 
 func problem(loc api.Location, err error) api.Error {

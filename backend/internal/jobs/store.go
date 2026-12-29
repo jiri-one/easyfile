@@ -48,7 +48,8 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 		slog.Warn("Ignoring unreadable undo history")
 		m.undo = nil
 	}
-	m.ctx, m.cancel = context.WithCancel(context.Background())
+	ctx, stop := context.WithCancelCause(context.Background())
+	m.ctx, m.cancel = ctx, func() { stop(operations.ErrStopping) }
 	return m, nil
 }
 

@@ -18,12 +18,16 @@ type blockedDisk struct {
 	files.FS
 	first            atomic.Bool
 	started, release chan struct{}
+	done             chan struct{}
 }
 
 func (d *blockedDisk) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
 
 func (d *blockedDisk) Put(ctx context.Context, path string, r io.Reader, opts files.PutOptions) error {
 	if d.first.CompareAndSwap(false, true) {
+		if d.done != nil {
+			defer close(d.done)
+		}
 		r = &slowReader{Reader: r, disk: d}
 	}
 	return d.FS.Put(ctx, path, r, opts)
@@ -80,5 +84,32 @@ func TestConcurrentJobsKeepSeparatePartialFiles(t *testing.T) {
 	check(t, err)
 	if string(body) != "complete" {
 		t.Fatal(string(body))
+	}
+}
+
+func TestCancelStuckWorkerAndForget(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.WriteFile(dir+"/data", []byte("file"), 0600))
+	d := &blockedDisk{FS: &local.FS{}, done: make(chan struct{}), started: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(d.release) })
+	defer release()
+	state := t.TempDir()
+	m, err := New(state, d, nil)
+	check(t, err)
+	defer m.Close()
+	j, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/data"}}, Dest: &api.Location{Path: t.TempDir()}})
+	check(t, err)
+	select {
+	case <-d.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not start")
+	}
+	check(t, m.Action("", j.ID, "cancel", api.Answer{}))
+	wait(t, m, j.ID, api.Cancelled)
+	check(t, m.Action("", j.ID, "forget", api.Answer{}))
+	release()
+	<-d.done
+	if _, err := m.Get("", j.ID); files.CodeOf(err) != files.NotFound {
+		t.Fatal(err)
 	}
 }

@@ -4,15 +4,19 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"path"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
+
+var ErrStopping = errors.New("backend stopping")
 
 func (p *plan) copyLink(task *item) error {
 	if err := p.unchanged(task); err != nil {
@@ -80,6 +84,12 @@ func (p *plan) partial(task *item, part string) (int64, error) {
 	return offset, nil
 }
 
+func (p *plan) dropPart(task *item) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(p.ctx), 2*time.Second)
+	defer cancel()
+	p.dest.DropPartial(ctx, task.target(), p.partID(task))
+}
+
 func (p *plan) copyFile(task *item) error {
 	options := files.PutOptions{
 		Size: task.entry.Size, Replace: task.replace,
@@ -91,13 +101,19 @@ func (p *plan) copyFile(task *item) error {
 	}
 	disk, localDest := p.dest.(*local.FS)
 	_, localSource := task.place().(*local.FS)
-	if options.Size >= 1<<20 {
+	if task.replace || options.Size >= 1<<20 {
 		options.Part = p.partID(task)
+	}
+	if options.Size >= 1<<20 {
 		offset, err := p.partial(task, options.Part)
 		if err != nil {
 			return err
 		}
 		options.Offset = offset
+	} else if task.replace && (p.options.Resume || len(p.options.Retry) > 0) {
+		if err := p.dest.DropPartial(p.ctx, task.target(), options.Part); err != nil {
+			return err
+		}
 	}
 	sent := options.Offset
 	if sent != 0 {
@@ -125,8 +141,8 @@ func (p *plan) copyFile(task *item) error {
 	}
 	if err != nil {
 		p.control.Advance(task.entry.Name, 0, -sent)
-		if options.Part != "" && files.CodeOf(err) != files.Offline {
-			p.dest.DropPartial(context.WithoutCancel(p.ctx), task.target(), options.Part)
+		if options.Part != "" && p.ctx.Err() == nil && files.CodeOf(err) != files.Offline {
+			p.dropPart(task)
 		}
 	}
 	return err

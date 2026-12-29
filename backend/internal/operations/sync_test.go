@@ -28,7 +28,7 @@ func (d *flushDisk) Partial(context.Context, string, string) (int64, error) {
 }
 
 func (d *flushDisk) Put(ctx context.Context, p string, r io.Reader, opts files.PutOptions) error {
-	if opts.Part != "" || opts.Sync {
+	if (opts.Part != "") != opts.Replace || opts.Sync {
 		return os.ErrInvalid
 	}
 	return d.FS.Put(ctx, p, r, opts)

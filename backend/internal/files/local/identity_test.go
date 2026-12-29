@@ -2,10 +2,11 @@ package local
 
 import (
 	"errors"
-	"github.com/jiri-one/easyfile/backend/internal/files"
-	"golang.org/x/sys/unix"
 	"os"
 	"testing"
+
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"golang.org/x/sys/unix"
 )
 
 func TestVolatileFileNumbers(t *testing.T) {

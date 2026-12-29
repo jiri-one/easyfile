@@ -248,3 +248,62 @@ func TestKeepBothAfterReconnect(t *testing.T) {
 		t.Fatal(err, run.errors)
 	}
 }
+
+type stopAtWait struct {
+	*testRun
+	cancel context.CancelCauseFunc
+	reason error
+}
+
+func (r stopAtWait) Wait(error, time.Duration) error {
+	r.cancel(r.reason)
+	return context.Canceled
+}
+
+func TestCancelDropsPartButStopKeepsIt(t *testing.T) {
+	for _, reason := range []error{context.Canceled, ErrStopping} {
+		src, dst := t.TempDir()+"/data", t.TempDir()
+		must(t, os.WriteFile(src, make([]byte, 1<<20), 0600))
+		ctx, cancel := context.WithCancelCause(t.Context())
+		run := stopAtWait{&testRun{disk: &local.FS{}, other: &interrupted{FS: &local.FS{}}}, cancel, reason}
+		spec := job(api.Copy, dst, src)
+		spec.Sources[0].FS = "other"
+		_, err := Run(ctx, run, spec, run, Options{})
+		if !errors.Is(err, reason) {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(dst)
+		must(t, err)
+		if (len(entries) == 1) != (reason == ErrStopping) {
+			t.Fatal(reason, entries)
+		}
+	}
+}
+
+func TestRestartReclaimsOnlyItsOwnSmallReplacement(t *testing.T) {
+	src, dst := t.TempDir()+"/data", t.TempDir()
+	must(t, os.WriteFile(src, []byte("new"), 0600))
+	must(t, os.WriteFile(dst+"/data", []byte("old"), 0600))
+	run := &testRun{disk: &local.FS{}, answer: api.Answer{Conflicts: api.Overwrite}}
+	spec := job(api.Copy, dst, src)
+	spec.Conflicts = api.Overwrite
+	opts := Options{JobID: "one"}
+	p, err := scan(t.Context(), run, spec, run, opts)
+	must(t, err)
+	for _, part := range []string{p.partID(p.items[0]), "another"} {
+		err := run.disk.Put(t.Context(), dst+"/data", bytes.NewBufferString("n"), files.PutOptions{Part: part, Size: 3, Replace: true})
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(err)
+		}
+	}
+	opts.Resume, opts.Approved, opts.Answer = true, p.conflicts.Targets, run.answer
+	_, err = Run(t.Context(), run, spec, run, opts)
+	must(t, err)
+	b, err := os.ReadFile(dst + "/data")
+	must(t, err)
+	entries, err := os.ReadDir(dst)
+	must(t, err)
+	if string(b) != "new" || len(entries) != 2 || entries[0].Name() != ".data.another.part" {
+		t.Fatal(string(b), entries, run.errors)
+	}
+}
