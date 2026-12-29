@@ -47,4 +47,17 @@ func TestConnections(t *testing.T) {
 	if i, err := os.Stat(m.path); err != nil || i.Mode().Perm() != 0600 {
 		t.Fatal(i, err)
 	}
+	ftp, err := m.Store("", api.Connection{Name: "phone", Kind: api.FTP, Address: "ftp://phone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.entries[ftp.ID].Key = "first key"
+	ftp.User = "another"
+	if _, err := m.Store(ftp.ID, ftp); err != nil || m.entries[ftp.ID].Key != "first key" {
+		t.Fatal("changing the user lost the server key", err)
+	}
+	ftp.Address = "ftps://other"
+	if _, err := m.Store(ftp.ID, ftp); err != nil || m.entries[ftp.ID].Key != "" {
+		t.Fatal("another FTP server inherited the old key", err)
+	}
 }

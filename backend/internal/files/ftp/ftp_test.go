@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/textproto"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -269,6 +271,17 @@ func TestAmbiguous550(t *testing.T) {
 }
 
 func TestExplicitTLS(t *testing.T) {
+	if addr := os.Getenv("EASYFILE_TEST_RENEWAL"); addr != "" {
+		f, key, err := Dial(t.Context(), api.Connection{Address: addr}, api.Connect{}, "previous")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if key == "" || key == "previous" {
+			t.Fatal("renewed certificate was not saved")
+		}
+		return
+	}
 	server := httptest.NewTLSServer(nil)
 	defer server.Close()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -314,5 +327,18 @@ func TestExplicitTLS(t *testing.T) {
 	_, _, err = Dial(ctx, conn, api.Connect{HostKey: pin}, "previous")
 	if files.CodeOf(err) != files.HostKeyChanged {
 		t.Fatal(err)
+	}
+
+	// The system root pool is initialized once per process.
+	dir := t.TempDir()
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(dir+"/root.pem", cert, 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestExplicitTLS$")
+	child.Env = append(os.Environ(), "EASYFILE_TEST_RENEWAL="+conn.Address,
+		"SSL_CERT_FILE="+dir+"/root.pem", "SSL_CERT_DIR="+dir)
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
 	}
 }

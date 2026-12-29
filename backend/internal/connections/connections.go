@@ -171,7 +171,9 @@ func (m *Manager) Store(id string, c api.Connection) (api.Connection, error) {
 	c.ID, c.State, c.Error = id, api.Offline, nil
 	e := &entry{saved: saved{Connection: c}}
 	if old != nil && old.Kind == c.Kind {
-		e.Key, e.Token = old.Key, old.Token
+		if c.Kind != api.FTP || old.Address == c.Address {
+			e.Key, e.Token = old.Key, old.Token
+		}
 		if old.Address == c.Address && old.User == c.User {
 			e.Password, e.password = old.Password, old.password
 		}

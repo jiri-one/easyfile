@@ -38,7 +38,7 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 		address = net.JoinHostPort(host, "21")
 	}
 	f := &FS{
-		address: address, user: conn.User, password: answer.Password, key: key,
+		address: address, user: conn.User, password: answer.Password,
 		slots: make(chan *ftp.ServerConn, 2), download: make(chan struct{}, 1), idle: make(chan *download, 1),
 	}
 	f.tls = &tls.Config{
@@ -55,15 +55,18 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 				}
 				return nil
 			}
-			if answer.HostKey != "" && pin != answer.HostKey {
+			if key == "" && answer.HostKey != "" && pin != answer.HostKey {
 				return &files.Error{Code: files.UnknownHost, Err: errors.New(pin)}
 			}
-			if answer.HostKey == "" {
+			if pin != key && (key != "" || answer.HostKey == "") {
 				chain := x509.NewCertPool()
 				for _, cert := range s.PeerCertificates[1:] {
 					chain.AddCert(cert)
 				}
 				if _, err := leaf.Verify(x509.VerifyOptions{DNSName: host, Intermediates: chain}); err != nil {
+					if key != "" {
+						return &files.Error{Code: files.HostKeyChanged}
+					}
 					return &files.Error{Code: files.UnknownHost, Err: errors.New(pin)}
 				}
 			}
