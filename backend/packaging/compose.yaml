@@ -1,0 +1,17 @@
+services:
+  easyfile:
+    build:
+      context: ..
+      dockerfile: packaging/Dockerfile
+    user: "${EASYFILE_UID:-1000}:${EASYFILE_GID:-1000}"
+    volumes:
+      - "${EASYFILE_DATA:-/srv/data}:/srv/data"
+      - "${EASYFILE_STATE:-/srv/easyfile}:/state"
+    ports:
+      - "13279:13279/tcp"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    cpu_shares: 256
+    restart: unless-stopped

@@ -1,0 +1,22 @@
+[Unit]
+Description=EasyFile file server
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/easyfile-backend serve --listen
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+Environment=GOMEMLIMIT=64MiB
+MemoryHigh=96M
+MemoryMax=192M
+CPUWeight=25
+IOWeight=25
+
+[Install]
+WantedBy=default.target
