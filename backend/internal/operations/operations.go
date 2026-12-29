@@ -29,13 +29,14 @@ type Control interface {
 }
 
 type Options struct {
-	Folders  map[string]Folder
-	JobID    string
-	Answer   api.Answer
-	Approved map[string]Approval
-	Names    map[string]string
-	Resume   bool
-	Retry    RetrySet
+	ArchiveTag *string
+	Folders    map[string]Folder
+	JobID      string
+	Answer     api.Answer
+	Approved   map[string]Approval
+	Names      map[string]string
+	Resume     bool
+	Retry      RetrySet
 }
 
 type Failure struct {

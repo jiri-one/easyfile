@@ -43,7 +43,7 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 	next.Folders = conflicts.Folders
 	next.Job.Files = api.Progress{Total: count}
 	next.Job.Bytes = api.Progress{Total: bytes}
-	if next.Answer.Conflicts == "" {
+	if next.Answer.Conflicts == "" && next.ArchiveTag == "" {
 		next.Answer.Conflicts = next.Spec.Conflicts
 	}
 	if len(conflicts.Targets) > 0 {

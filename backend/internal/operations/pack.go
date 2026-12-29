@@ -26,17 +26,14 @@ func canPack(name string) bool {
 
 func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Control, options Options) error {
 	archive := *spec.Dest
-	dest, err := resolver.Resolve(ctx, archive)
-	if err != nil {
-		return err
-	}
 	spec.Dest = nil
-	contents, err := scan(ctx, resolver, spec, control, Options{})
-	if err != nil {
+	var contents *plan
+	if err := retry(control, func() error {
+		var err error
+		contents, err = scan(ctx, resolver, spec, control, Options{Folders: options.Folders})
 		return err
-	}
-	if len(contents.items) == 0 {
-		return invalid(archive.Path)
+	}); err != nil {
+		return err
 	}
 	for _, file := range contents.items {
 		if file.parent == nil && sameFS(file.source(), archive) {
@@ -50,37 +47,94 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 	folder := archive
 	folder.Path = path.Dir(archive.Path)
 	spec.Dest = &folder
-	output := plan{ctx: ctx, control: control, dest: dest, items: []*item{target}, spec: spec, options: options}
-	if err := output.inspectTarget(target, nil); err != nil {
+	output := plan{ctx: ctx, control: control, items: []*item{target}, spec: spec, options: options}
+	output.conflicts.Folders = contents.conflicts.Folders
+	output.options.Resume = false
+	err := retry(control, func() error {
+		dest, err := resolver.Resolve(ctx, archive)
+		if err != nil {
+			return err
+		}
+		output.dest = dest
+		dir, err := dest.Stat(ctx, folder.Path)
+		if err := output.destination(folder.Path, dir, err); err != nil {
+			return err
+		}
+		return output.inspectTarget(target, nil)
+	})
+	if err != nil {
 		return err
+	}
+	own := target.existing != nil && options.ArchiveTag != nil && *options.ArchiveTag == target.existing.Identity()
+	if own {
+		output.conflicts.Sample = nil
 	}
 	answer, err := control.Plan(int64(len(contents.items)), contents.bytes, output.conflicts)
 	if err != nil {
 		return err
 	}
+	if own {
+		answer = api.Answer{Conflicts: api.Overwrite}
+	}
 	if err := output.decide(answer); err != nil || target.skip {
 		return err
 	}
-	if target.replace {
-		if err := output.checkTarget(target); err != nil {
-			return err
+	return retry(control, func() error {
+		for {
+			if err := control.Check(); err != nil {
+				return err
+			}
+			err := output.sendArchive(contents, target)
+			if !errors.Is(err, repack) {
+				return err
+			}
 		}
+	})
+}
+
+var repack = errors.New("omit incomplete member")
+
+func (p *plan) sendArchive(contents *plan, target *item) error {
+	if err := p.checkTarget(target); err != nil {
+		return err
 	}
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := contents.writeArchive(writer, archive.Path)
+		err := contents.writeArchive(writer, target.target())
 		writer.CloseWithError(err)
 		done <- err
 	}()
-	opts := files.PutOptions{Size: -1, Replace: target.replace, Sync: perFileSync(dest, target.replace)}
-	err = dest.Put(output.writeContext(target), target.target(), reader, opts)
+	var tag string
+	opts := files.PutOptions{Size: -1, Replace: target.replace, Sync: perFileSync(p.dest, target.replace), StoredETag: &tag}
+	err := p.dest.Put(p.writeContext(target), target.target(), reader, opts)
 	reader.CloseWithError(err)
 	writeErr := <-done
+	if errors.Is(writeErr, repack) {
+		return repack
+	}
 	if err != nil {
 		return err
 	}
-	return errors.Join(writeErr, output.flush())
+	if writeErr != nil {
+		return writeErr
+	}
+	p.control.Stored()
+	if p.options.ArchiveTag != nil {
+		if tag == "" {
+			if err := retry(p.control, func() error {
+				info, err := p.dest.Stat(p.ctx, target.target())
+				if err == nil {
+					tag = info.Identity()
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+		*p.options.ArchiveTag = tag
+	}
+	return p.flush()
 }
 
 type archiveWriter struct {
@@ -171,43 +225,90 @@ func (a *archiveWriter) header(file *item) (io.Writer, error) {
 	return a.tar, a.tar.WriteHeader(&header)
 }
 
-func (p *plan) writeArchive(output io.Writer, name string) error {
+func (p *plan) writeArchive(output io.Writer, name string) (err error) {
 	archive, err := newWriter(output, name)
 	if err != nil {
 		return err
 	}
 	buffer := make([]byte, 128<<10)
+	var count, size int64
+	defer func() {
+		if closeErr := archive.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			p.control.Advance("", -count, -size)
+		}
+	}()
 	for _, task := range p.items {
 		if err := p.control.Check(); err != nil {
 			return err
 		}
-		writer, err := archive.header(task)
-		if err != nil {
-			return err
+		if !task.skip {
+			var sent int64
+			sent, err = p.packMember(archive, task, buffer)
+			size += sent
+			if err != nil {
+				return err
+			}
 		}
-		if task.entry.Kind == files.File {
-			in, err := task.place().Open(p.ctx, task.source().Path, 0)
-			if err != nil {
-				return err
-			}
-			reader := &checkedReader{
-				source: in, remaining: task.size(),
-				advance: func(n int64) error {
-					if err := p.control.Check(); err != nil {
-						return err
-					}
-					p.control.Advance(task.entry.Name, 0, n)
-					return nil
-				},
-				verify: func() error { return p.unchanged(task) },
-			}
-			_, err = io.CopyBuffer(writer, reader, buffer)
-			in.Close()
-			if err != nil {
-				return err
-			}
+		if task.skip {
+			size += task.size()
+			p.control.Advance(task.entry.Name, 0, task.size())
 		}
 		p.control.Advance(task.entry.Name, 1, 0)
+		count++
 	}
-	return archive.Close()
+	return nil
+}
+
+func (p *plan) packMember(archive *archiveWriter, task *item, buffer []byte) (int64, error) {
+	var in io.ReadCloser
+	if task.entry.Kind == files.File {
+		var err error
+		in, err = task.place().Open(p.ctx, task.source().Path, 0)
+		if err != nil {
+			if files.CodeOf(err) == files.Offline || p.ctx.Err() != nil {
+				return 0, err
+			}
+			p.problem(task, err, false)
+			task.skip = true
+			return 0, nil
+		}
+		defer in.Close()
+	}
+	writer, err := archive.header(task)
+	if e, ok := errors.AsType[*files.Error](err); ok && e.Path == task.source().Path && e.Code != files.Offline {
+		task.skip = true
+		p.problem(task, err, false)
+		return 0, nil
+	}
+	if err != nil || in == nil {
+		return 0, err
+	}
+	var sent int64
+	for sent < task.size() {
+		if err := p.control.Check(); err != nil {
+			return sent, err
+		}
+		block := buffer[:min(int64(len(buffer)), task.size()-sent)]
+		if _, err = io.ReadFull(in, block); err != nil {
+			break
+		}
+		if _, err := writer.Write(block); err != nil {
+			return sent, err
+		}
+		sent += int64(len(block))
+		p.control.Advance(task.entry.Name, 0, int64(len(block)))
+	}
+	if err == nil {
+		err = p.unchanged(task)
+	}
+	if err == nil || p.ctx.Err() != nil || files.CodeOf(err) == files.Offline {
+		return sent, err
+	}
+	// A streamed header cannot be taken back, so rebuild without this member.
+	task.skip = true
+	p.problem(task, files.Wrap(task.source().Path, err), false)
+	return sent, repack
 }

@@ -30,22 +30,23 @@ type Manager struct {
 }
 
 type record struct {
-	Folders  map[string]operations.Folder `json:",omitempty"`
-	Restarts int                          `json:",omitempty"`
-	Request  string                       `json:",omitempty"`
-	Remote   *mirror                      `json:",omitempty"`
-	Job      api.Job
-	Spec     api.JobSpec
-	Owner    string
-	Answer   api.Answer
-	Names    map[string]string              `json:",omitempty"`
-	Approved map[string]operations.Approval `json:",omitempty"`
-	Planned  bool                           `json:",omitempty"`
-	Failed   []operations.Failure
-	Overflow failureLog `json:",omitzero"`
-	RetryLog failureLog `json:",omitzero"`
-	Retry    []operations.Failure
-	Undo     *operations.Undo
+	ArchiveTag string                       `json:",omitempty"`
+	Folders    map[string]operations.Folder `json:",omitempty"`
+	Restarts   int                          `json:",omitempty"`
+	Request    string                       `json:",omitempty"`
+	Remote     *mirror                      `json:",omitempty"`
+	Job        api.Job
+	Spec       api.JobSpec
+	Owner      string
+	Answer     api.Answer
+	Names      map[string]string              `json:",omitempty"`
+	Approved   map[string]operations.Approval `json:",omitempty"`
+	Planned    bool                           `json:",omitempty"`
+	Failed     []operations.Failure
+	Overflow   failureLog `json:",omitzero"`
+	RetryLog   failureLog `json:",omitzero"`
+	Retry      []operations.Failure
+	Undo       *operations.Undo
 }
 
 type task struct {
@@ -154,7 +155,7 @@ func (t *task) run(input record) {
 		var retry operations.RetrySet
 		retry, err = m.retrySet(input)
 		options := operations.Options{
-			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders,
+			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
 			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
 		}
 		if err == nil {
@@ -167,6 +168,7 @@ func (t *task) run(input record) {
 	if m.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
 		return
 	}
+	t.ArchiveTag = input.ArchiveTag
 	switch {
 	case t.ctx.Err() != nil:
 		t.Job.State = api.Cancelled
