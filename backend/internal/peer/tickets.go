@@ -131,3 +131,13 @@ func (a *Access) Root(path string) (*os.Root, string, error) {
 	}
 	return nil, "", errUnauthorized
 }
+
+func (a *Access) Tree(p string) bool {
+	for _, r := range a.Roots {
+		base := string(r.Path)
+		if r.Dir && (p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")) {
+			return true
+		}
+	}
+	return false
+}

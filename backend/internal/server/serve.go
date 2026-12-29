@@ -48,6 +48,12 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 		return err
 	}
 	defer ln.Close()
+	defer s.closeNetwork()
+	if s.Settings().Listen {
+		if err := s.setListen(true); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var active atomic.Int64

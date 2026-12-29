@@ -26,6 +26,7 @@ type Resolver interface {
 }
 
 type Server struct {
+	net           network
 	Dirs          config.Dirs
 	Mux           *http.ServeMux
 	Local         *local.FS
@@ -64,6 +65,9 @@ func New(d config.Dirs) (*Server, error) {
 	s.Mux.HandleFunc("PUT /v1/settings", s.settingsHandler)
 	s.Mux.HandleFunc("GET /v1/events", s.subscribe)
 	s.registerFiles()
+	if err := s.registerNetwork(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 

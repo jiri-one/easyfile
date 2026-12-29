@@ -1,0 +1,49 @@
+package remote
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/jiri-one/easyfile/backend/internal/api"
+)
+
+func (c *Client) Watch(ctx context.Context, p string, changed func()) error {
+	if c.target.Ticket != "" {
+		return nil
+	}
+	for {
+		c.watch(ctx, p, changed)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+			changed()
+		}
+	}
+}
+
+func (c *Client) watch(ctx context.Context, p string, changed func()) {
+	client := &http.Client{Transport: c.transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	ws, _, err := websocket.Dial(ctx, "wss://"+c.target.Address+"/v1/events", &websocket.DialOptions{HTTPClient: client})
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	if wsjson.Write(ctx, ws, api.Watch{Watch: []api.Location{{Path: p}}}) != nil {
+		return
+	}
+	for {
+		var event api.Event
+		if wsjson.Read(ctx, ws, &event) != nil {
+			return
+		}
+		if event.Type == api.Changed && event.Location != nil && event.Location.Path == p {
+			changed()
+		}
+	}
+}
