@@ -21,12 +21,6 @@ type folderPair struct {
 func (p *plan) distinct(t *item) error {
 	src, target := t.source(), t.target()
 	_, localSource := t.place().(*local.FS)
-	if sameFS(src, *p.spec.Dest) && localSource {
-		if t.parent != nil && t.entry.Kind == files.Dir && t.existing.Mounted != "" {
-			return safeDestination(t.place(), src.Path, target, files.Dir)
-		}
-		return nil
-	}
 	pair := folderPair{source: src, target: target}
 	if t.entry.Kind != files.Dir {
 		pair.source.Path = path.Dir(src.Path)
@@ -37,6 +31,18 @@ func (p *plan) distinct(t *item) error {
 	}
 	if p.checked == nil {
 		p.checked = make(map[folderPair]error)
+	}
+	if sameFS(src, *p.spec.Dest) && localSource {
+		if t.parent != nil && t.entry.Kind == files.Dir && t.existing.Mounted != "" {
+			if err := safeDestination(t.place(), src.Path, target, files.Dir); err != nil {
+				return err
+			}
+		}
+		// Two local mounts can reach the same server under different device numbers.
+		if t.existing.Inode != 0 && local.SameDevice(src.Path, pair.target) {
+			p.checked[pair] = nil
+			return nil
+		}
 	}
 	// Keep the marker local so a disconnect cannot strand it on another machine.
 	writer, reader := p.dest, t.place()
@@ -54,16 +60,20 @@ func (p *plan) distinct(t *item) error {
 func checkFolders(ctx context.Context, writer, reader files.FS, create, look string, anchor api.Location) (err error) {
 	name := "easyfile-probe-" + rand.Text()
 	marker := join(create, name)
-	if err := writer.Mkdir(ctx, marker, 0700); err != nil {
+	err = writer.Mkdir(ctx, marker, 0700)
+	if err != nil && files.CodeOf(err) != files.Offline {
 		return err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		if e := writer.Remove(cleanup, marker); e != nil {
+		if e := writer.Remove(cleanup, marker); e != nil && files.CodeOf(e) != files.NotFound {
 			err = e
 		}
 	}()
+	if err != nil {
+		return err
+	}
 	if anchor.FS == api.PeerFS {
 		client, ok := reader.(*remote.Client)
 		if !ok {

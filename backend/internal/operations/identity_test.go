@@ -117,3 +117,43 @@ func TestCopyMountWithNoModeInListing(t *testing.T) {
 		t.Fatal(info)
 	}
 }
+
+func TestLocalMoveWithUnstableFileNumbersChecksTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.Mkdir(dir+"/source", 0700))
+	must(t, os.Symlink("source", dir+"/alias"))
+	disk := &local.FS{}
+	spec := job(api.Move, dir+"/alias", dir+"/source/a")
+	p := &plan{ctx: t.Context(), spec: spec, dest: disk}
+	task := &item{entry: files.Entry{Kind: files.File}, paths: &paths{place: disk, source: spec.Sources[0], target: dir + "/alias/a"}, existing: &files.Details{}}
+	if err := p.distinct(task); files.CodeOf(err) != files.Invalid {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir + "/source")
+	must(t, err)
+	if len(entries) != 0 {
+		t.Fatal(entries)
+	}
+}
+
+type lostProbe struct{ files.FS }
+
+func (d lostProbe) Mkdir(ctx context.Context, p string, mode uint32) error {
+	if err := d.FS.Mkdir(ctx, p, mode); err != nil {
+		return err
+	}
+	return &files.Error{Code: files.Offline}
+}
+
+func TestLostMarkerReplyStillCleansUp(t *testing.T) {
+	dir := t.TempDir()
+	err := checkFolders(t.Context(), lostProbe{&local.FS{}}, &local.FS{}, dir, dir, api.Location{})
+	if files.CodeOf(err) != files.Offline {
+		t.Fatal(err)
+	}
+	list, err := os.ReadDir(dir)
+	must(t, err)
+	if len(list) != 0 {
+		t.Fatal(list)
+	}
+}
