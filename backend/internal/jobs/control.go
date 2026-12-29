@@ -148,7 +148,7 @@ func (t *task) confirm(point operations.Checkpoint) error {
 		return nil
 	}
 	next := t.record
-	if point.Count > prev.Count || point.Complete && !prev.Complete {
+	if point.Next != prev.Next || point.Count > prev.Count || point.Complete && !prev.Complete {
 		next.Restarts = 0
 	}
 	for part, n := range point.Parts {

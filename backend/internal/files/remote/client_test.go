@@ -231,6 +231,19 @@ func TestChunkedReplyLimit(t *testing.T) {
 	}
 }
 
+func TestPackedReplyLimit(t *testing.T) {
+	const hollow = "\x28\xb5\x2f\xfd\x00\x38\x01\x00\x00"
+	body := strings.Repeat(hollow, 10) + string(Pack([]byte("{}")))
+	for _, missing := range []int{0, 1} {
+		packed := io.NopCloser(strings.NewReader(body))
+		resp := &http.Response{Body: Unpack(packed, int64(len(body)-missing)), ContentLength: -1}
+		// A reply that looks cut off would be requested for ever.
+		if err := decodeReply(resp, &api.Listing{}, 1<<20); missing == 0 && err != nil || missing > 0 && files.CodeOf(err) != files.Invalid {
+			t.Fatal(missing, err)
+		}
+	}
+}
+
 func TestReplyItemLimits(t *testing.T) {
 	for _, test := range []struct {
 		name, prefix, suffix string

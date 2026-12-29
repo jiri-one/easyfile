@@ -247,7 +247,7 @@ func TestRecogniseCopiesOnDisksThatRoundTimes(t *testing.T) {
 		run := reconnect{&testRun{disk: &local.FS{}, other: disk, answer: api.Answer{Conflicts: api.Newer}}}
 		spec := job(api.Copy, dst, src)
 		spec.Dest.FS = "other"
-		for _, opts := range []Options{{}, {Resume: true, Confirmed: Checkpoint{Complete: true}}, {}} {
+		for _, opts := range []Options{{}, {Resume: true, Confirmed: Checkpoint{Complete: true, Count: 1}}, {}} {
 			_, err := Run(t.Context(), run, spec, run, opts)
 			if err != nil || len(run.errors) > 0 || disk.reads != 0 || disk.writes != 1 {
 				t.Fatal(unit, opts.Resume, err, run.errors, disk.reads, disk.writes)

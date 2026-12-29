@@ -99,11 +99,16 @@ func Machine(ctx context.Context) string {
 
 type requestBody struct {
 	io.ReadCloser
+	ctx     context.Context
 	control *http.ResponseController
 }
 
 func (b *requestBody) Read(p []byte) (int, error) {
 	b.control.SetReadDeadline(time.Now().Add(remote.Timeout))
+	// The end of a ticket stops a read with its own deadline, which must not move again.
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
 	n, err := b.ReadCloser.Read(p)
 	if err == nil || err == io.EOF {
 		b.control.SetReadDeadline(time.Time{})
@@ -118,10 +123,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
 		control := http.NewResponseController(w)
 		control.SetReadDeadline(time.Now().Add(remote.Timeout))
-		r.Body = &requestBody{r.Body, control}
+		r.Body = &requestBody{r.Body, r.Context(), control}
 	}
 	if r.Header.Get("Content-Encoding") == remote.Packed {
-		r.Body = remote.Unpack(r.Body)
+		r.Body = remote.Unpack(r.Body, bodyLimit(r))
 	}
 	if r.Header.Get("Accept-Encoding") == remote.Packed {
 		w = packedWriter{w}
@@ -213,12 +218,15 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 
 var invalid = &files.Error{Code: files.Invalid}
 
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	limit := int64(16 << 20)
+func bodyLimit(r *http.Request) int64 {
 	if m, _ := r.Context().Value(machineKey{}).(machine); m.fs != nil {
-		limit = 256 << 10
+		return 256 << 10
 	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	return 16 << 20
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, bodyLimit(r)))
 	controller := http.NewResponseController(w)
 	err := d.Decode(v)
 	if err == nil {

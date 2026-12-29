@@ -378,7 +378,9 @@ func (t *task) persist(next record) error {
 
 func (t *task) retry(next record) error {
 	done := next.Job.State == api.Done
-	failedItems := done && (len(next.Failed) != 0 || next.Overflow.Pages != 0)
+	named := int64(len(next.Failed) + next.Overflow.Pages*pageSize)
+	// The items that left the source have no names here, so only the whole job can bring them back.
+	failedItems := done && named == next.Job.ErrorCount
 	// A fresh scan could delete files created after cancellation.
 	if next.Spec.Kind == api.Delete && !failedItems {
 		return invalid

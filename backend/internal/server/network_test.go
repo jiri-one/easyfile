@@ -336,7 +336,7 @@ func TestVerifiedSmallDownload(t *testing.T) {
 }
 
 func TestRevocationInterruptsUpload(t *testing.T) {
-	for _, byTicket := range []bool{false, true} {
+	for _, c := range []struct{ byTicket, betweenReads bool }{{false, false}, {true, false}, {true, true}} {
 		s := testServer(t)
 		defer s.Jobs.Close()
 		started, stopped := make(chan struct{}), make(chan error, 1)
@@ -345,6 +345,10 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 		s.Mux.Handle("/", mux)
 		s.Mux.HandleFunc("PUT /v1/content", func(w http.ResponseWriter, r *http.Request) {
 			close(started)
+			if c.betweenReads {
+				<-r.Context().Done()
+				time.Sleep(20 * time.Millisecond)
+			}
 			io.Copy(io.Discard, r.Body)
 			stopped <- r.Context().Err()
 		})
@@ -359,7 +363,7 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 		defer client.Close()
 		uploader := client
 		var ticket api.Ticket
-		if byTicket {
+		if c.byTicket {
 			req := api.TicketRequest{Paths: []string{s.Dirs.Home}, Rights: api.Write}
 			if err = client.JSON(ctx, "POST", "tickets", nil, req, &ticket); err != nil {
 				t.Fatal(err)
@@ -382,7 +386,7 @@ func TestRevocationInterruptsUpload(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("upload did not start")
 		}
-		if byTicket {
+		if c.byTicket {
 			if err := client.JSON(ctx, "DELETE", "tickets/"+ticket.ID, nil, nil, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -624,23 +628,35 @@ func TestJSONBodyLimits(t *testing.T) {
 		t.Error("ticket body limit", err)
 	}
 	const empty = `{"paths":[]}`
+	send := func(token, body string, in io.Reader) *deadlineResponse {
+		w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
+		r := httptest.NewRequest("POST", "/v1/stats", in)
+		if body != empty {
+			r.Header.Set("Content-Encoding", remote.Packed)
+		}
+		if token == "" {
+			s.ServeHTTP(w, r)
+		} else {
+			r.TLS = &tls.ConnectionState{}
+			r.Header.Set("Authorization", "Bearer "+token)
+			s.authenticated(w, r)
+		}
+		return w
+	}
+	packed := string(remote.Pack([]byte(empty)))
 	for _, token := range []string{"", target.Token, ticket.Token} {
-		for _, body := range []string{empty, string(remote.Pack([]byte(empty)))} {
-			w := &deadlineResponse{ResponseRecorder: httptest.NewRecorder()}
-			r := httptest.NewRequest("POST", "/v1/stats", iotest.OneByteReader(strings.NewReader(body)))
-			if body != empty {
-				r.Header.Set("Content-Encoding", remote.Packed)
-			}
-			if token == "" {
-				s.ServeHTTP(w, r)
-			} else {
-				r.TLS = &tls.ConnectionState{}
-				r.Header.Set("Authorization", "Bearer "+token)
-				s.authenticated(w, r)
-			}
+		for _, body := range []string{empty, packed} {
+			w := send(token, body, iotest.OneByteReader(strings.NewReader(body)))
 			if w.Code != 200 || w.renewals < len(body) || !w.deadline.IsZero() {
 				t.Error("wrong JSON deadline", w.Code, w.renewals, w.deadline)
 			}
+		}
+	}
+	const frame = "\x28\xb5\x2f\xfd\x00\x38\x01\x00\x00" // It holds nothing.
+	hollow := strings.Repeat(frame, 256<<10/len(frame)) + packed
+	for token, want := range map[string]int{target.Token: 200, ticket.Token: 400} {
+		if w := send(token, hollow, strings.NewReader(hollow)); w.Code != want {
+			t.Error("packed body limit", w.Code, want)
 		}
 	}
 }
@@ -759,7 +775,7 @@ func TestLongRepliesArePacked(t *testing.T) {
 		t.Fatal(packed.Header(), packed.Body.Len(), plain.Body.Len())
 	}
 	var got api.Listing
-	if err := json.NewDecoder(remote.Unpack(io.NopCloser(packed.Body))).Decode(&got); err != nil || len(got.Entries) != 100 {
+	if err := json.NewDecoder(remote.Unpack(io.NopCloser(packed.Body), 1<<20)).Decode(&got); err != nil || len(got.Entries) != 100 {
 		t.Fatal(err, len(got.Entries))
 	}
 }

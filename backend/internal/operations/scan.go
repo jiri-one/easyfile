@@ -38,7 +38,6 @@ type plan struct {
 	lowSpace  bool
 	compare   []byte
 	lost      map[string]bool
-	reported  atomic.Bool
 }
 
 func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
@@ -275,7 +274,8 @@ func (p *walk) inspectChildren(group []folderScan) error {
 			if parent.whole || files.CodeOf(err) == files.Offline || errors.Is(err, syscall.ENAMETOOLONG) || p.ctx.Err() != nil {
 				return err
 			}
-			if parent.existing != nil {
+			// Earlier runs could not open a closed folder without a copy either, so it explains no missing items.
+			if parent.existing != nil || files.CodeOf(err) != files.Denied {
 				p.lose(parent)
 			}
 			p.problem(parent, err, true)

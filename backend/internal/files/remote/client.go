@@ -98,7 +98,7 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		return nil, err
 	}
 	if resp.Header.Get("Content-Encoding") == Packed {
-		resp.Body = Unpack(resp.Body)
+		resp.Body = Unpack(resp.Body, 128<<20)
 	}
 	if c.observe != nil {
 		if resp.StatusCode == http.StatusUnauthorized {
@@ -215,7 +215,7 @@ func decodeReply(resp *http.Response, out any, limit int64) error {
 			err = &files.Error{Code: files.Invalid, Err: errors.New("data after JSON reply")}
 		}
 	}
-	if body.N == 0 {
+	if _, endless := errors.AsType[*http.MaxBytesError](err); endless || body.N == 0 {
 		return large
 	}
 	return err

@@ -2,6 +2,7 @@ package operations
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -33,45 +35,89 @@ func (d *observedWrites) Put(ctx context.Context, name string, in io.Reader, opt
 }
 
 func TestOnlyTrustTheConfirmedPrefix(t *testing.T) {
-	for _, marker := range []string{"tree/c", "tree/gone"} {
-		t.Run(path.Base(marker), func(t *testing.T) {
+	for _, c := range []struct {
+		point     Checkpoint
+		want, cut string
+	}{
+		{Checkpoint{Next: "tree/c", Count: 1}, "bce", ""},
+		{Checkpoint{Next: "tree/d", Count: 2}, "be", ""}, // "d" has left the source.
+		{Checkpoint{Next: "tree/f", Count: 3}, "b", ""},
+		{Checkpoint{Next: "gone/d", Count: 2}, "0abce", ""},
+		{Checkpoint{Complete: true, Count: 3}, "b", ""},
+		{Checkpoint{Next: "tree/f", Count: 2}, "b", "c"}, // Every run reports the file that someone has cut short.
+		// A file has come back.
+		{Checkpoint{Next: "tree/d", Count: 1}, "0abce", ""},
+		{Checkpoint{Complete: true, Count: 2}, "0abce", ""},
+	} {
+		t.Run(fmt.Sprint(c.point), func(t *testing.T) {
 			from, to := t.TempDir()+"/tree", t.TempDir()
 			must(t, os.Mkdir(from, 0700))
 			must(t, os.Mkdir(to+"/tree", 0700))
 			stamp := time.Unix(1, 2)
-			for _, name := range []string{"e", "a", "c"} {
-				for _, dir := range []string{from, to + "/tree"} {
-					file := dir + "/" + name
-					data := []byte(name)
-					if dir != from && (name != "a" || marker == "tree/gone") {
-						data = []byte{0}
-					}
-					must(t, os.WriteFile(file, data, 0600))
-					must(t, os.Chtimes(file, stamp, stamp))
+			for name, data := range map[string]string{"0": "", "a": "a", "c": "c", "e": "e"} {
+				must(t, os.WriteFile(from+"/"+name, []byte(data), 0600))
+				if strings.Contains(c.want, name) {
+					data = strings.Repeat("\x00", len(data))
+				} else if name == c.cut {
+					data = ""
 				}
+				must(t, os.WriteFile(to+"/tree/"+name, []byte(data), 0600))
+				must(t, os.Chtimes(from+"/"+name, stamp, stamp))
+				must(t, os.Chtimes(to+"/tree/"+name, stamp, stamp))
 			}
 			must(t, os.WriteFile(from+"/b", []byte("b"), 0600))
 			disk := &observedWrites{FS: &local.FS{}}
 			control := &testRun{disk: &local.FS{}, other: disk}
 			spec := job(api.Copy, to, from)
 			spec.Dest.FS = "other"
-			_, err := Run(t.Context(), control, spec, control, Options{Resume: true, Confirmed: Checkpoint{Next: marker}})
+			_, err := Run(t.Context(), control, spec, control, Options{Resume: true, Confirmed: c.point})
 			must(t, err)
 			slices.Sort(disk.names)
-			want := []string{"b", "c", "e"}
-			if marker == "tree/gone" {
-				want = []string{"a", "b", "c", "e"}
-			}
-			if len(control.errors) > 0 || !slices.Equal(disk.names, want) {
-				t.Fatal(disk.names, control.errors)
+			if got := strings.Join(disk.names, ""); len(control.errors) != len(c.cut) || got != c.want {
+				t.Fatal(got, control.errors)
 			}
 			for _, name := range []string{"a", "b", "c", "e"} {
 				got, err := os.ReadFile(to + "/tree/" + name)
-				if err != nil || string(got) != name {
+				if err != nil || string(got) != name && name != c.cut {
 					t.Fatal(name, got, err)
 				}
 			}
 		})
+	}
+}
+
+func TestPositionOutlivesItsItem(t *testing.T) {
+	dir := t.TempDir()
+	var sources []string
+	for _, source := range []string{"b", "ab", "a", "aa"} {
+		sources = append(sources, dir+"/"+source)
+		for _, name := range []string{"a", "a b", "a-b", "a.b", "a0", "aa", "é"} {
+			folder := dir + "/" + source + "/" + name
+			must(t, os.MkdirAll(folder+"/"+name, 0700))
+			must(t, os.WriteFile(folder+"/file", nil, 0600))
+			must(t, os.WriteFile(folder+"!", nil, 0600))
+		}
+	}
+	run := &testRun{disk: &local.FS{}}
+	p, err := scan(t.Context(), run, job(api.Copy, t.TempDir(), sources...), run, Options{})
+	must(t, err)
+	items := p.items
+	for i, left := range items {
+		point := Checkpoint{Next: left.relative()}
+		p.items = items
+		before := p.position(point)
+		p.items = slices.Delete(slices.Clone(items), i, i+1)
+		if after := p.position(point); before != i || after != i {
+			t.Fatal(point.Next, before, after, i)
+		}
+	}
+	// An archive keeps its own order.
+	p.spec.Kind, p.items = api.Unpack, items
+	slices.Reverse(items)
+	for i, member := range items {
+		if got := p.position(Checkpoint{Next: member.relative()}); got != i {
+			t.Fatal(member.relative(), got, i)
+		}
 	}
 }
 
@@ -288,7 +334,7 @@ func TestRestartKeepsFilesThatOvertookALargeOne(t *testing.T) {
 	from, to := t.TempDir(), t.TempDir()
 	stamp := time.Unix(1, 0)
 	large := bytes.Repeat([]byte("a"), 64<<10)
-	for name, data := range map[string][]byte{from + "/a": large, from + "/b": nil, from + "/c": []byte("c"), to + "/a": make([]byte, len(large))} {
+	for name, data := range map[string][]byte{from + "/a": large, from + "/b": []byte("b"), from + "/c": []byte("c"), to + "/a": make([]byte, len(large))} {
 		must(t, os.WriteFile(name, data, 0600))
 		must(t, os.Chtimes(name, stamp, stamp))
 	}
@@ -326,18 +372,19 @@ func TestRestartKeepsFilesThatOvertookALargeOne(t *testing.T) {
 type brokenPlace struct {
 	*local.FS
 	name string
+	err  error
 }
 
 func (d *brokenPlace) Stat(ctx context.Context, name string) (files.Details, error) {
 	if name == d.name {
-		return files.Details{}, syscall.EIO
+		return files.Details{}, d.err
 	}
 	return d.FS.Stat(ctx, name)
 }
 
 func (d *brokenPlace) List(ctx context.Context, name string) ([]files.Entry, error) {
 	if name == d.name {
-		return nil, syscall.EIO
+		return nil, d.err
 	}
 	return d.FS.List(ctx, name)
 }
@@ -365,8 +412,9 @@ func (r breakAfterPlan) Plan(files, bytes int64, c Conflicts) (api.Answer, error
 
 func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 	for _, c := range []struct {
-		broken                   string
-		batched, later, repeated bool
+		broken                           string
+		batched, later, repeated, absent bool
+		err                              error
 	}{
 		{broken: "/to/tree/album/a"},
 		{broken: "/to/tree/album"},
@@ -374,9 +422,14 @@ func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 		{broken: "/from/tree/album/a", batched: true},
 		{broken: "/from/tree/album"},
 		{broken: "/from/tree/album", repeated: true},
+		{broken: "/from/tree/album", absent: true},
+		{broken: "/from/tree/album", err: syscall.EACCES},
 		{broken: "/from/tree"},
 	} {
 		for _, kind := range []api.JobKind{api.Copy, api.Move} {
+			if c.absent && kind == api.Move {
+				continue // It renames the folder without opening it.
+			}
 			t.Run(fmt.Sprintf("%s %+v", kind, c), func(t *testing.T) {
 				dir := t.TempDir()
 				from, to := dir+"/from", dir+"/to"
@@ -387,7 +440,10 @@ func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 					must(t, os.WriteFile(name, []byte(data), 0600))
 					must(t, os.Chtimes(name, time.Unix(1, 0), time.Unix(1, 0)))
 				}
-				disk := &brokenPlace{FS: &local.FS{}}
+				if c.absent {
+					must(t, os.RemoveAll(to+"/tree"))
+				}
+				disk := &brokenPlace{FS: &local.FS{}, err: cmp.Or(c.err, error(syscall.EIO))}
 				run := &testRun{disk: &local.FS{}, other: disk}
 				if c.batched {
 					run.other = batchedPlace{disk}
@@ -408,7 +464,7 @@ func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 				opts.Save = func(c Checkpoint) error { saved = c; return nil }
 				_, err := Run(t.Context(), run, spec, control, opts)
 				must(t, err)
-				if len(run.errors) != 1 || !errors.Is(run.errors[0], syscall.EIO) || !saved.Complete {
+				if len(run.errors) != 1 || !errors.Is(run.errors[0], disk.err) || !saved.Complete {
 					t.Fatal(run.errors, saved)
 				}
 
@@ -426,30 +482,16 @@ func TestPositionRemembersWhatOneRunCouldNotCheck(t *testing.T) {
 
 func TestNewFolderMovesPositionBack(t *testing.T) {
 	from, to := t.TempDir()+"/tree", t.TempDir()
-	for _, name := range []string{from + "/new", from + "/old", to + "/tree/old"} {
+	for _, name := range []string{from + "/a", from + "/new", from + "/old", to + "/tree/a", to + "/tree/old"} {
 		must(t, os.MkdirAll(name, 0700))
-		must(t, os.WriteFile(name+"/file", nil, 0600))
+		must(t, os.WriteFile(name+"/file", []byte("file"), 0600))
+		must(t, os.Chtimes(name+"/file", time.Unix(1, 0), time.Unix(1, 0)))
 	}
 	run := &testRun{disk: &local.FS{}}
-	p, err := scan(t.Context(), run, job(api.Move, to, from), run, Options{Resume: true, Confirmed: Checkpoint{Next: "tree/old/file", Count: 2}})
+	p, err := scan(t.Context(), run, job(api.Move, to, from), run, Options{Resume: true, Confirmed: Checkpoint{Complete: true, Count: 2}})
 	must(t, err)
 	must(t, p.restoreCheckpoint())
-	if got := p.options.Confirmed; got.Next != "tree/new" || got.Count != 1 {
+	if got := p.options.Confirmed; got.Next != "tree/new" || got.Count != 1 || got.Complete {
 		t.Fatal(got)
-	}
-}
-
-func TestReturnedFileIsCopiedAgain(t *testing.T) {
-	from, to := t.TempDir(), t.TempDir()
-	for name, data := range map[string]string{from + "/a": "a", from + "/b": "b", to + "/a": "\x00", to + "/b": "b"} {
-		must(t, os.WriteFile(name, []byte(data), 0600))
-		must(t, os.Chtimes(name, time.Unix(1, 0), time.Unix(1, 0)))
-	}
-	run := &testRun{disk: &local.FS{}}
-	// The last run did not see "a" and saved its position behind it.
-	_, err := Run(t.Context(), run, job(api.Copy, to, from+"/a", from+"/b"), run, Options{Resume: true, Confirmed: Checkpoint{Complete: true}, Items: 1, Gone: 1})
-	must(t, err)
-	if got, err := os.ReadFile(to + "/a"); err != nil || string(got) != "a" || len(run.errors) > 0 {
-		t.Fatal(string(got), err, run.errors)
 	}
 }

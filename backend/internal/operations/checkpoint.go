@@ -4,16 +4,19 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 const maxExceptions = 1000
 
-// Checkpoint says that every item before Next is whole on the disk, except the listed ones. Count is the number of the whole ones.
+// Checkpoint says that every item before Next is whole on the disk, except the listed ones. Count is the number of files with data among them.
 type Checkpoint struct {
 	Next     string           `json:",omitempty"`
 	Count    int              `json:",omitempty"`
@@ -37,6 +40,9 @@ type progress struct {
 	parts map[string]*transfer
 }
 
+// An empty file, a link or a folder needs no promise that its data are on the disk.
+func (t *item) hasData() bool { return t.size() > 0 }
+
 func (t *item) rewrite() {
 	t.repair, t.unproven = !t.replace, true
 	t.resumed, t.skip, t.replace = false, false, true
@@ -58,10 +64,6 @@ func (p *plan) restoreCheckpoint() error {
 		return nil
 	}
 	point := p.options.Confirmed
-	if p.options.Gone > 0 && len(p.items) > p.options.Items {
-		// The position has passed what was away, and its copy can still be damaged.
-		point = Checkpoint{Parts: point.Parts}
-	}
 	if len(point.Parts) > 0 {
 		parts, err := p.restoreParts(point.Parts)
 		if err != nil {
@@ -79,17 +81,15 @@ func (p *plan) restoreCheckpoint() error {
 		p.conflicts.Confirmed = &point
 		return nil
 	}
-	end := 0
-	if point.Complete {
-		// Originals can disappear in any order after the last flush.
-		end = len(p.items)
-	} else if point.Next != "" {
-		for i, t := range p.items {
-			if t.relative() == point.Next {
-				end = i
-				break
-			}
+	end, found := p.position(point), 0
+	for _, t := range p.items[:end] {
+		if t.resumed && !t.failed && !t.damaged && t.hasData() {
+			found++
 		}
+	}
+	if found > point.Count {
+		// A file has come back that the last run did not see. The position has passed it, and its copy can still be damaged.
+		point, end = Checkpoint{Parts: point.Parts}, 0
 	}
 	for i, t := range p.items {
 		if t.damaged && !t.failed && i < end {
@@ -101,23 +101,56 @@ func (p *plan) restoreCheckpoint() error {
 		t.written = t.resumed
 	}
 	// A new item before the marker can only match by both size and timestamp.
-	whole := 0
+	point.Count = 0
 	for _, t := range p.items[:end] {
 		if t.failed {
 			continue
 		}
 		if (t.entry.Kind != files.Dir || t.whole) && !t.skip && !t.resumed {
-			point.Next, point.Complete, point.Count = t.relative(), false, whole
+			point.Next, point.Complete = t.relative(), false
 			break
 		}
-		whole++
-	}
-	if point.Next != "" && end == 0 && (len(p.items) == 0 || p.items[0].relative() != point.Next) {
-		point = Checkpoint{}
+		if t.resumed && t.hasData() {
+			point.Count++
+		}
 	}
 	p.options.Confirmed = point
 	p.conflicts.Confirmed = &point
 	return nil
+}
+
+func (p *plan) position(point Checkpoint) int {
+	if point.Complete {
+		// Originals can disappear in any order after the last flush.
+		return len(p.items)
+	}
+	if p.spec.Kind == api.Unpack {
+		return max(0, slices.IndexFunc(p.items, func(t *item) bool { return t.relative() == point.Next }))
+	}
+	// A temporary file can be gone, but its place in a sorted scan stays.
+	root, _, _ := strings.Cut(point.Next, "/")
+	end := 0
+	for i, t := range p.items {
+		name := t.relative()
+		if !strings.HasPrefix(name+"/", root+"/") {
+			continue
+		}
+		if !scannedBefore(name, point.Next) {
+			return i
+		}
+		end = i + 1
+	}
+	return end
+}
+
+// scannedBefore compares two paths below one source. A folder stands before its contents, and these before its next sibling.
+func scannedBefore(a, b string) bool {
+	for i := range min(len(a), len(b)) {
+		if a[i] != b[i] {
+			return a[i] == '/' || b[i] != '/' && a[i] < b[i]
+		}
+	}
+	return len(a) < len(b)
 }
 
 func (p *plan) interruptsResume(err error) bool {
@@ -270,7 +303,9 @@ func (p *plan) snapshot(ctx context.Context) (Checkpoint, error) {
 	}
 	for i, t := range p.items {
 		if t.entry.Kind == files.Dir || t.written && !t.failed {
-			point.Count++
+			if t.hasData() && (t.resumed || !t.skip) {
+				point.Count++
+			}
 			continue
 		}
 		// The files that overtake a large one must not be written again because of it.

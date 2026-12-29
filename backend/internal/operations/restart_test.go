@@ -75,7 +75,7 @@ func TestRestartBatchesMoveChecks(t *testing.T) {
 		} else {
 			spec.Dest.FS = "other"
 		}
-		p, err := scan(t.Context(), r, spec, r, Options{Resume: true, Confirmed: Checkpoint{Next: "tree/z0"}})
+		p, err := scan(t.Context(), r, spec, r, Options{Resume: true, Confirmed: Checkpoint{Next: "tree/z0", Count: 5 * folders}})
 		must(t, err)
 		must(t, p.restoreCheckpoint())
 		must(t, p.decide(api.Answer{}))
@@ -102,7 +102,7 @@ func TestPauseConfirmsProgressBeforeNextTimer(t *testing.T) {
 		d := &flushDisk{flush: func() error { return nil }}
 		var saved Checkpoint
 		p := &plan{ctx: ctx, opened: []files.Disk{d}, items: []*item{
-			{written: true}, {paths: &paths{relative: "next"}},
+			{written: true, entry: files.Entry{Kind: files.File, Size: 1}}, {paths: &paths{relative: "next"}},
 		}, options: Options{Paused: paused, Save: func(c Checkpoint) error { saved = c; return nil }}}
 		defer p.watch(cancel)()
 		paused <- struct{}{}
@@ -137,7 +137,7 @@ func TestServerUploadsShareOneTimedRecord(t *testing.T) {
 		defer cancel(nil)
 		var saved []Checkpoint
 		p := &plan{ctx: ctx, dest: struct{ files.FS }{&local.FS{}}, items: []*item{
-			{written: true}, {paths: &paths{relative: "next"}},
+			{written: true, entry: files.Entry{Kind: files.File, Size: 1}}, {paths: &paths{relative: "next"}},
 		}, options: Options{Save: func(c Checkpoint) error { saved = append(saved, c); return nil }}}
 		defer p.watch(cancel)()
 		for i := range 100 {
@@ -195,7 +195,7 @@ func TestClosedPartKeepsItsPlace(t *testing.T) {
 func TestPositionPassesOvertakenLargeFiles(t *testing.T) {
 	large := files.Entry{Kind: files.File, Size: 64 << 10}
 	p := &plan{progress: &progress{}, items: []*item{
-		{entry: large, paths: &paths{relative: "film"}}, {written: true}, {entry: large, paths: &paths{relative: "waiting"}},
+		{entry: large, paths: &paths{relative: "film"}}, {written: true, entry: files.Entry{Kind: files.File, Size: 1}}, {entry: large, paths: &paths{relative: "waiting"}},
 	}}
 	// A server cannot confirm its files, so the position is of no use there.
 	point, err := p.snapshot(t.Context())
@@ -207,6 +207,19 @@ func TestPositionPassesOvertakenLargeFiles(t *testing.T) {
 	point, err = p.snapshot(t.Context())
 	must(t, err)
 	if point.Next != "waiting" || point.Count != 1 || len(point.Except) != 1 || !point.Except["film"] {
+		t.Fatal(point)
+	}
+}
+
+func TestCheckpointCountsWhatARestartCanRecognise(t *testing.T) {
+	file := files.Entry{Kind: files.File, Size: 1}
+	p := &plan{progress: &progress{}, items: []*item{
+		{entry: file, written: true}, {entry: file, written: true, skip: true, resumed: true},
+		{entry: file, written: true, skip: true}, {written: true}, {entry: files.Entry{Kind: files.Dir}},
+	}}
+	point, err := p.snapshot(t.Context())
+	must(t, err)
+	if !point.Complete || point.Count != 2 {
 		t.Fatal(point)
 	}
 }

@@ -499,9 +499,11 @@ func TestLargeRetryAfterRestart(t *testing.T) {
 	check(t, task.save())
 	m.Close()
 	m = manager(t, dir)
-	loaded := m.jobs["many"].record
-	loaded.Retry, loaded.RetryLog = loaded.Failed, loaded.Overflow
-	selection, err := m.retrySet(loaded)
+	check(t, m.Action("", "many", "retry", api.Answer{}))
+	wait(t, m, "many", api.Done)
+	m.mu.Lock()
+	selection, err := m.retrySet(m.jobs["many"].record)
+	m.mu.Unlock()
 	check(t, err)
 	if len(selection) < 100000 {
 		t.Fatal(len(selection))

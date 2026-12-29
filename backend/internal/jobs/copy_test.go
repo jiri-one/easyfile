@@ -4,9 +4,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
 type blockedDisk struct {
@@ -243,38 +246,85 @@ func TestRestartsOnlyCountConfirmedBytes(t *testing.T) {
 	}
 }
 
+func TestAnyProgressForgetsInterruptions(t *testing.T) {
+	m := manager(t, t.TempDir())
+	for _, c := range []struct {
+		point operations.Checkpoint
+		want  int
+	}{
+		{operations.Checkpoint{Next: "a", Count: 1, Parts: map[string]int64{"new": 0}}, 2},
+		{operations.Checkpoint{Next: "a", Count: 1, Parts: map[string]int64{"part": 2}}, 0},
+		{operations.Checkpoint{Next: "a", Count: 2}, 0},
+		{operations.Checkpoint{Next: "b", Count: 1}, 0},
+		{operations.Checkpoint{Complete: true, Count: 1}, 0},
+	} {
+		job := &task{manager: m, ctx: m.ctx, record: record{Restarts: 2, Job: api.Job{ID: "job"},
+			Confirmed: operations.Checkpoint{Next: "a", Count: 1, Parts: map[string]int64{"part": 1}}}}
+		check(t, job.confirm(c.point))
+		if job.Restarts != c.want {
+			t.Fatal(c.point, job.Restarts)
+		}
+	}
+}
+
 func TestResumedCopyReportsWhatLeftItsSource(t *testing.T) {
-	for _, skipped := range []bool{false, true} {
-		state, from, to := t.TempDir(), t.TempDir()+"/tree", t.TempDir()
-		check(t, os.MkdirAll(from+"/usb/photos", 0700))
-		check(t, os.WriteFile(from+"/file", make([]byte, 4096), 0600))
-		if skipped {
-			check(t, os.Mkdir(to+"/tree", 0700))
-			check(t, os.WriteFile(to+"/tree/usb", nil, 0600))
-		}
-		var id string
-		for range 3 {
-			d := interruptedTarget{FS: &local.FS{}, reading: make(chan struct{})}
-			m, err := New(state, d, nil)
-			check(t, err)
-			if id == "" {
-				job, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{Path: to}, Conflicts: api.Skip})
+	for _, other := range []string{"", "skipped folder", "pipe", "closed folder"} {
+		t.Run(other, func(t *testing.T) {
+			state, from, to, away := t.TempDir(), t.TempDir()+"/tree", t.TempDir(), t.TempDir()+"/usb"
+			check(t, os.MkdirAll(from+"/usb/photos", 0700))
+			check(t, os.WriteFile(from+"/file", make([]byte, 4096), 0600))
+			skipped, problems := other == "skipped folder", 1
+			switch other {
+			case "skipped folder":
+				check(t, os.Mkdir(to+"/tree", 0700))
+				check(t, os.WriteFile(to+"/tree/usb", nil, 0600))
+				problems = 0
+			case "pipe":
+				check(t, syscall.Mkfifo(from+"/pipe", 0600))
+				problems = 2
+			case "closed folder":
+				check(t, os.Mkdir(from+"/closed", 0))
+				problems = 2
+			}
+			var id string
+			for life := range 3 {
+				d := interruptedTarget{FS: &local.FS{}, reading: make(chan struct{})}
+				m, err := New(state, d, nil)
 				check(t, err)
-				id = job.ID
-			} else {
-				m.Restart()
+				if id == "" {
+					job, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{Path: to}, Conflicts: api.Skip})
+					check(t, err)
+					id = job.ID
+				} else {
+					m.Restart()
+				}
+				<-d.reading
+				m.Close()
+				if !skipped && life == 0 {
+					check(t, os.Rename(from+"/usb", away))
+				}
 			}
-			<-d.reading
-			m.Close()
-			if !skipped {
-				check(t, os.RemoveAll(from+"/usb"))
+			m := manager(t, state)
+			m.Restart()
+			done := wait(t, m, id, api.Done)
+			reported := slices.ContainsFunc(done.Errors, func(e api.Error) bool { return e.Code == files.NotFound && e.Path == to })
+			if len(done.Errors) != problems || reported == skipped {
+				t.Fatal(done)
 			}
-		}
-		m := manager(t, state)
-		m.Restart()
-		done := wait(t, m, id, api.Done)
-		if skipped && done.ErrorCount != 0 || !skipped && (done.ErrorCount != 1 || done.Errors[0].Code != files.NotFound || done.Errors[0].Path != to) {
-			t.Fatal(skipped, done)
-		}
+			if skipped {
+				return
+			}
+			check(t, os.RemoveAll(to+"/tree/usb"))
+			check(t, os.Rename(away, from+"/usb"))
+			check(t, m.Action("", id, "retry", api.Answer{}))
+			wait(t, m, id, api.Asking)
+			check(t, m.Action("", id, "answer", api.Answer{Conflicts: api.Skip}))
+			if done = wait(t, m, id, api.Done); len(done.Errors) != problems-1 {
+				t.Fatal(done)
+			}
+			if _, err := os.Stat(to + "/tree/usb/photos"); err != nil {
+				t.Fatal("the repeated job left out what has come back", err)
+			}
+		})
 	}
 }

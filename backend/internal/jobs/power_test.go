@@ -44,6 +44,7 @@ type trial struct {
 	wanted                map[string]string
 	theirs                map[string]userFile
 	gone                  map[string]bool
+	temporary             string
 	habit                 int
 	spec                  api.JobSpec
 	answer                api.Answer
@@ -56,6 +57,7 @@ const (
 	addsTargets = iota + 1
 	addsSources
 	takesSources
+	swapsTemporary
 	habits
 )
 
@@ -223,6 +225,10 @@ func (x *trial) meanwhile() {
 		}
 	case x.habit == addsSources && x.spec.Kind != api.Unpack:
 		x.addSource()
+	case x.habit == swapsTemporary && x.spec.Kind != api.Unpack:
+		os.Remove(x.temporary)
+		x.temporary = x.from + []string{"/tree/", "/tree/a/", "/tree/a/b/", "/tree/c/"}[x.rng.IntN(4)] + strconv.Itoa(x.rng.IntN(30)) + "~"
+		x.write(x.temporary, "temporary", time.Now())
 	case x.habit == takesSources && (x.spec.Kind == api.Copy || x.spec.Kind == api.Move) && saved.Planned:
 		for name = range x.gone {
 			// The backend only counts files, so another one must not leave when the first comes back.

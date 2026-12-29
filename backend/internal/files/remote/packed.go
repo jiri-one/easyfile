@@ -2,6 +2,7 @@ package remote
 
 import (
 	"io"
+	"net/http"
 	"sync"
 
 	"github.com/klauspost/compress/zstd"
@@ -21,7 +22,9 @@ var packer = sync.OnceValue(func() *zstd.Encoder {
 func Pack(data []byte) []byte { return packer().EncodeAll(data, nil) }
 
 // Unpack unpacks only what its reader asks for, so a limit on the reader also bounds the memory.
-func Unpack(body io.ReadCloser) io.ReadCloser {
+// Frames without content never reach that limit, so the packed body has one too.
+func Unpack(body io.ReadCloser, limit int64) io.ReadCloser {
+	body = http.MaxBytesReader(nil, body, limit)
 	decoder, _ := zstd.NewReader(body, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(packedWindow))
 	return struct {
 		io.Reader
