@@ -126,6 +126,11 @@ func (p *plan) add(next *item, cached *files.StatResult, tree bool) error {
 			p.problem(next, err, next.entry.Kind == files.Dir)
 			return nil
 		}
+		if next.entry.Mode == 0 && next.entry.Modified == 0 {
+			if d, err := next.place().Stat(p.ctx, next.source().Path); err == nil && d.Entry.Kind == files.Dir {
+				next.entry.Mode, next.entry.Modified = d.Entry.Mode, d.Entry.Modified
+			}
+		}
 		children = entries
 	}
 	p.items = append(p.items, next)

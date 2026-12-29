@@ -101,6 +101,7 @@ func TestMoveBetweenServerDisks(t *testing.T) {
 func TestCopyMountWithNoModeInListing(t *testing.T) {
 	src := t.TempDir()
 	must(t, os.Mkdir(src+"/mount", 0700))
+	must(t, os.Chmod(src+"/mount", 0750))
 	table := t.TempDir() + "/mountinfo"
 	must(t, os.WriteFile(table, []byte("9 1 0:7 / "+src+"/mount rw - nfs nas:/data rw\n"), 0600))
 	disk := &local.FS{MountInfo: table}
@@ -112,7 +113,7 @@ func TestCopyMountWithNoModeInListing(t *testing.T) {
 	must(t, err)
 	info, err := os.Stat(spec.Dest.Path + "/copy/mount")
 	must(t, err)
-	if info.Mode().Perm() == 0 || info.ModTime().UnixNano() == 0 {
+	if info.Mode().Perm() != 0750 || info.ModTime().UnixNano() == 0 {
 		t.Fatal(info)
 	}
 }
