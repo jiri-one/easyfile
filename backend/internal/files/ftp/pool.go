@@ -101,6 +101,30 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 	return f, f.key, nil
 }
 
+type dataTLS struct {
+	*tls.Conn
+	uploading bool
+}
+
+func (c *dataTLS) Handshake() error {
+	c.uploading = true
+	return c.Conn.Handshake()
+}
+
+func (c *dataTLS) Write(b []byte) (int, error) {
+	c.uploading = true
+	return c.Conn.Write(b)
+}
+
+func (c *dataTLS) Close() error {
+	if c.uploading && c.CloseWrite() == nil {
+		// Unread TLS 1.3 tickets can otherwise reset TCP before the upload arrives.
+		var b [1]byte
+		c.Read(b[:])
+	}
+	return c.Conn.Close()
+}
+
 type timedConn struct{ net.Conn }
 
 func (t timedConn) Read(b []byte) (int, error) {
@@ -129,7 +153,7 @@ func (f *FS) dial(ctx context.Context) (*ftp.ServerConn, error) {
 		if first {
 			first = false
 		} else if f.tls != nil {
-			c = tls.Client(c, f.tls)
+			c = &dataTLS{Conn: tls.Client(c, f.tls)}
 		}
 		return c, nil
 	}
