@@ -165,3 +165,41 @@ func TestMoveAcceptsDelayedRemovalOnlyAfterCheckingTheCopy(t *testing.T) {
 		}
 	}
 }
+
+type pendingFlush struct {
+	*local.FS
+	started          chan struct{}
+	active, observed bool
+}
+
+func (d *pendingFlush) OpenDisk(context.Context, string) (files.Disk, error) { return d, nil }
+func (d *pendingFlush) Close() error                                         { return nil }
+
+func (d *pendingFlush) Flush(ctx context.Context) error {
+	select {
+	case <-d.started:
+		return nil
+	default:
+		close(d.started)
+		<-ctx.Done()
+		d.observed = d.active
+		return ctx.Err()
+	}
+}
+
+func TestFlushingWhileWaitingForCheckpoint(t *testing.T) {
+	from := t.TempDir() + "/data"
+	must(t, os.WriteFile(from, []byte("data"), 0600))
+	disk := &pendingFlush{FS: &local.FS{}, started: make(chan struct{})}
+	run := watchedRun{&testRun{disk: disk.FS, other: disk}, func() { <-disk.started }}
+	spec := job(api.Copy, t.TempDir(), from)
+	spec.Dest.FS = "other"
+	paused := make(chan struct{}, 1)
+	paused <- struct{}{}
+	_, err := Run(t.Context(), run, spec, run, Options{Paused: paused, Save: func(Checkpoint) error { return nil },
+		Flushing: func(active bool) { disk.active = active }})
+	must(t, err)
+	if !disk.observed || disk.active {
+		t.Fatal(disk.observed, disk.active)
+	}
+}

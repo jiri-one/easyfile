@@ -32,8 +32,7 @@ func (p *plan) execute(cancel context.CancelCauseFunc) error {
 	if err := context.Cause(p.ctx); err != nil {
 		return err
 	}
-	stop()
-	if err := p.finishWrites(); err != nil {
+	if err := p.finishWrites(stop); err != nil {
 		return err
 	}
 	if p.spec.Kind == api.Move {
@@ -568,6 +567,9 @@ func (p *plan) removeOriginal(task *item) error {
 		}
 	}
 	err := task.place().Remove(p.ctx, task.source().Path)
+	if err == nil && p.options.Removed != nil {
+		p.options.Removed()
+	}
 	if files.CodeOf(err) == files.NotFound {
 		return nil
 	}

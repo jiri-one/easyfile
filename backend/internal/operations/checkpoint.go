@@ -311,16 +311,17 @@ func (p *plan) watch(cancel context.CancelCauseFunc) func() {
 	return sync.OnceFunc(func() { stop(); <-done })
 }
 
-func (p *plan) finishWrites() error {
+func (p *plan) finishWrites(stop func()) error {
+	if len(p.opened) > 0 && p.options.Flushing != nil {
+		p.options.Flushing(true)
+		defer p.options.Flushing(false)
+	}
+	stop()
 	if err := context.Cause(p.ctx); err != nil {
 		return err
 	}
 	if len(p.opened) == 0 {
 		return nil
-	}
-	if p.options.Flushing != nil {
-		p.options.Flushing(true)
-		defer p.options.Flushing(false)
 	}
 	if err := p.flush(); err != nil {
 		return err

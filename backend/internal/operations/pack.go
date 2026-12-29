@@ -92,6 +92,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		return err
 	}
 	stop := output.watch(cancel)
+	defer stop()
 	err = retry(control, func() error {
 		for {
 			if err := control.Check(); err != nil {
@@ -103,7 +104,6 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 			}
 		}
 	})
-	stop()
 	if cause := context.Cause(ctx); cause != nil {
 		return cause
 	}
@@ -111,7 +111,7 @@ func pack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Cont
 		return err
 	}
 	output.recordWrite(target, nil)
-	return output.finishWrites()
+	return output.finishWrites(stop)
 }
 
 var repack = errors.New("omit incomplete member")

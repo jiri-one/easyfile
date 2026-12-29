@@ -134,11 +134,7 @@ func unpack(ctx context.Context, resolver Resolver, spec api.JobSpec, control Co
 			x.problem(task, err, false)
 		}
 	}
-	stop()
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	return x.finishWrites()
+	return x.finishWrites(stop)
 }
 
 func archivePath(name string) string {

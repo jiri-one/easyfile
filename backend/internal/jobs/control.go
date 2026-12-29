@@ -140,6 +140,17 @@ func (t *task) confirm(point operations.Checkpoint) error {
 	return t.persist(next)
 }
 
+func (t *task) removed() {
+	t.manager.mu.Lock()
+	defer t.manager.mu.Unlock()
+	if t.Restarts > 0 && t.ctx.Err() == nil {
+		t.Restarts = 0
+		if err := t.save(); err != nil {
+			slog.Warn("Could not save move progress")
+		}
+	}
+}
+
 func (t *task) flushing(active bool) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()

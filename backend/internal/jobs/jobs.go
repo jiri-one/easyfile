@@ -176,6 +176,9 @@ func (t *task) run(input record) {
 				JobID: input.Job.ID, Resume: input.Planned, RetryFolders: input.RetryFolders, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
 				Answer: input.Answer, Approved: input.Approved, Names: input.Names, Confirmed: input.Confirmed, Save: t.confirm, Flushing: t.flushing, Paused: t.paused,
 			}
+			if input.Restarts > 0 && input.Spec.Kind == api.Move {
+				options.Removed = sync.OnceFunc(t.removed)
+			}
 			if err == nil {
 				undo, err = t.execute(input.Spec, options)
 			}

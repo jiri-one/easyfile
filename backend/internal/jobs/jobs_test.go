@@ -761,3 +761,48 @@ func TestRemovalIsTheLastJobEvent(t *testing.T) {
 		t.Fatal(last)
 	}
 }
+
+type holdMoveDirectory struct {
+	*local.FS
+	dir   string
+	ready chan struct{}
+}
+
+func (d holdMoveDirectory) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+
+func (d holdMoveDirectory) Remove(ctx context.Context, name string) error {
+	if name == d.dir {
+		close(d.ready)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return d.FS.Remove(ctx, name)
+}
+
+func TestRemovalResetsInterruptionsBeforeMoveFinishes(t *testing.T) {
+	state, src, dst := t.TempDir(), t.TempDir()+"/in", t.TempDir()
+	for _, dir := range []string{src, dst + "/in"} {
+		check(t, os.Mkdir(dir, 0700))
+		check(t, os.WriteFile(dir+"/a", nil, 0600))
+	}
+	rec := record{Planned: true, Restarts: 1, Job: api.Job{ID: "job", State: api.Running},
+		Spec:      api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: src}}, Dest: &api.Location{FS: "usb", Path: dst}},
+		Confirmed: operations.Checkpoint{Complete: true, Count: 2}}
+	check(t, config.Save(state+"/jobs/job.json", rec))
+	disk := holdMoveDirectory{&local.FS{}, src, make(chan struct{})}
+	m, err := New(state, disk, nil)
+	check(t, err)
+	defer m.cancel()
+	m.Restart()
+	select {
+	case <-disk.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal(m.List(""))
+	}
+	saved, err := New(state, disk, nil)
+	check(t, err)
+	defer saved.cancel()
+	if n := saved.jobs["job"].Restarts; n != 0 {
+		t.Fatal(n)
+	}
+}

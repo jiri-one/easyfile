@@ -32,6 +32,7 @@ type Options struct {
 	Confirmed    Checkpoint
 	Save         func(Checkpoint) error
 	Flushing     func(bool)
+	Removed      func()
 	ArchiveTag   *string
 	Folders      map[string]Folder
 	JobID        string
