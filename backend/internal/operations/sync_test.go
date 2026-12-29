@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"syscall"
@@ -117,5 +118,22 @@ func TestMoveKeepsSourceWhenDestinationIsReplacedBeforeFlush(t *testing.T) {
 	must(t, err)
 	if len(run.errors) != 1 || string(body) != "original" {
 		t.Fatal(run.errors)
+	}
+}
+
+func TestArchivesWaitForFlush(t *testing.T) {
+	src, archive, to := t.TempDir()+"/item", t.TempDir()+"/bundle.zip", t.TempDir()
+	must(t, os.WriteFile(src, []byte("data"), 0600))
+	d := &flushDisk{FS: &local.FS{}, flush: func() error { return syscall.EIO }}
+	run := &testRun{disk: &local.FS{}, other: d}
+	for _, spec := range []api.JobSpec{job(api.Pack, archive, src), job(api.Unpack, to, archive)} {
+		spec.Dest.FS = "other"
+		_, err := Run(t.Context(), run, spec, run, Options{})
+		if !errors.Is(err, syscall.EIO) {
+			t.Fatal(spec.Kind, err)
+		}
+	}
+	if d.calls != 2 {
+		t.Fatal(d.calls)
 	}
 }

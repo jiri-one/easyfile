@@ -43,13 +43,17 @@ func (p *plan) destination(name string, info files.Details, err error) error {
 	if err := p.rememberFolder(name, name, info, err); err != nil {
 		return err
 	}
+	p.rememberDisk(name, info.Device)
+	return nil
+}
+
+func (p *plan) rememberDisk(name string, device uint64) {
 	if p.disks == nil {
 		p.disks = make(map[uint64]string)
 	}
-	if _, ok := p.disks[info.Device]; !ok {
-		p.disks[info.Device] = name
+	if _, ok := p.disks[device]; !ok {
+		p.disks[device] = name
 	}
-	return nil
 }
 
 func DirectoryID(ctx context.Context, disk *local.FS, name string) (files.Details, error) {

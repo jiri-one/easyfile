@@ -82,6 +82,7 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		if _, merged := p.options.Folders[task.target()]; merged || !p.options.Resume {
 			return p.destination(task.target(), info, nil)
 		}
+		p.rememberDisk(task.target(), info.Device)
 		if info.Entry.Modified != 0 && info.Entry.Modified < task.entry.Modified {
 			task.entry.Modified = info.Entry.Modified
 		}

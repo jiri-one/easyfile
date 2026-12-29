@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -56,5 +57,27 @@ func TestMergedFolderKeepsModeAndFlushesItsDisk(t *testing.T) {
 	must(t, err)
 	if info.Mode().Perm() != 0750 || !slices.Contains(d.synced, d.root) || len(run.errors) != 0 {
 		t.Fatal(info, d.synced, run.errors)
+	}
+}
+
+func TestResumedFolderFlushesItsDiskAndKeepsTheOlderDate(t *testing.T) {
+	src, dst := t.TempDir()+"/tree", t.TempDir()
+	must(t, os.Mkdir(src, 0700))
+	must(t, os.WriteFile(src+"/item", []byte("data"), 0600))
+	d := &mergedDisk{FS: &local.FS{}, root: dst + "/tree"}
+	run := &testRun{disk: &local.FS{}, other: d}
+	spec := job(api.Copy, dst, src)
+	spec.Dest.FS = "other"
+	first, err := scan(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	must(t, os.Mkdir(d.root, 0700))
+	stamp := time.Unix(1, 0)
+	must(t, os.Chtimes(d.root, stamp, stamp))
+	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Folders: first.conflicts.Folders})
+	must(t, err)
+	info, err := os.Stat(d.root)
+	must(t, err)
+	if !info.ModTime().Equal(stamp) || !slices.Contains(d.synced, d.root) || len(run.errors) > 0 {
+		t.Fatal(info.ModTime(), d.synced, run.errors)
 	}
 }
