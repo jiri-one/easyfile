@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path"
@@ -12,10 +13,31 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
+func validProbe(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "easyfile-probe-")
+	return ok && len(suffix) == 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
+}
+
+func probePartial(_ context.Context, req *fileRequest) (any, error) {
+	f, ok := req.place.(*ticketFS)
+	if !ok || f.access.Rights != api.Write || len(f.access.Names) == 0 {
+		return nil, unauthorized
+	}
+	part := req.request.URL.Query().Get("part")
+	if !validProbe(part) {
+		return nil, invalid
+	}
+	var name string
+	err := f.write(req.Path, true, func(at string) error {
+		var err error
+		name, err = local.ProbePartial(at, part)
+		return err
+	})
+	return map[string]string{"name": name}, err
+}
+
 func (f *ticketFS) probe(p, name string) (any, error) {
-	const prefix = "easyfile-probe-"
-	suffix, ok := strings.CutPrefix(name, prefix)
-	if !ok || len(suffix) != 26 || strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
+	if !validProbe(name) {
 		return nil, invalid
 	}
 	root, rel, err := f.root(p, false)

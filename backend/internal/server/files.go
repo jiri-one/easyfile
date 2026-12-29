@@ -27,6 +27,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("GET /v1/content", s.content)
 	s.Mux.HandleFunc("PUT /v1/content", s.file(put))
 	s.Mux.HandleFunc("GET /v1/partial", s.file(partial))
+	s.Mux.HandleFunc("PUT /v1/partial", s.file(probePartial))
 	s.Mux.HandleFunc("DELETE /v1/partial", s.file(dropPartial))
 	s.Mux.HandleFunc("DELETE /v1/entry", s.file(remove))
 	s.Mux.HandleFunc("POST /v1/mkdir", s.file(s.mkdir))

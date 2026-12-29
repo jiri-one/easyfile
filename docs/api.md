@@ -107,6 +107,7 @@ An **entry**:
 | `GET /v1/content?fs=&path=` | The bytes. Supports `Range` and `If-Range`; the `ETag` changes with the size or the time of the file. |
 | `PUT /v1/content?fs=&path=&…` | Writes a file, see below. |
 | `GET /v1/partial?fs=&path=&part=` | `{"size"}` of an unfinished file, 0 when there is none. |
+| `PUT /v1/partial?path=&part=easyfile-probe-…` | With a write ticket restricted to named targets, creates or reclaims an empty unfinished file for a folder check. Returns its base name as `{"name"}`. |
 | `DELETE /v1/partial?fs=&path=&part=` | Drops an unfinished file. |
 | `POST /v1/mkdir` | `{"fs", "path", "mode"?}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
