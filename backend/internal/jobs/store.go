@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,15 +32,11 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, name.Name()))
-		if err != nil {
-			return nil, err
-		}
 		t := &task{manager: m}
-		if err := json.Unmarshal(data, &t.record); err != nil {
-			return nil, err
-		}
-		if t.Job.ID+".json" != name.Name() {
-			return nil, invalid
+		if err != nil || json.Unmarshal(data, &t.record) != nil || t.Job.ID == "" ||
+			t.Job.ID+".json" != name.Name() || t.Undo == nil && operations.Validate(t.Spec) != nil {
+			slog.Warn("Skipping an unreadable job record")
+			continue
 		}
 		m.jobs[t.Job.ID] = t
 	}
@@ -48,7 +45,8 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 		err = json.Unmarshal(data, &m.undo)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		slog.Warn("Ignoring unreadable undo history")
+		m.undo = nil
 	}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m, nil

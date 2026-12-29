@@ -244,3 +244,35 @@ func TestRemovalProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartLeavesBrokenRecordsAlone(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Mkdir(dir+"/jobs", 0700))
+	for _, name := range []string{"undo.json", "jobs/broken.json", "jobs/mismatch.json"} {
+		body := "{"
+		if name == "jobs/mismatch.json" {
+			body = `{"Job":{"id":"different"}}`
+		}
+		check(t, os.WriteFile(dir+"/"+name, []byte(body), 0600))
+	}
+	rec := record{
+		Job: api.Job{ID: "intact", Kind: api.Copy, State: api.Done, Finished: time.Now().UnixNano()},
+		Spec: api.JobSpec{
+			Kind: api.Copy, Sources: []api.Location{{Path: dir + "/file"}},
+			Dest: &api.Location{Path: dir + "/out"},
+		},
+	}
+	check(t, config.Save(dir+"/jobs/intact.json", rec))
+	m := manager(t, dir)
+	m.Restart()
+	if got := m.List(""); len(got) != 1 || got[0].ID != "intact" || m.Undoable() != nil {
+		t.Fatal(got)
+	}
+	for _, name := range []string{"undo.json", "jobs/broken.json"} {
+		data, err := os.ReadFile(dir + "/" + name)
+		check(t, err)
+		if string(data) != "{" {
+			t.Fatal("rewrote a broken record")
+		}
+	}
+}

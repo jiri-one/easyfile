@@ -183,6 +183,9 @@ func (t *task) follow(ctx context.Context, d mirror, request string) {
 	m := t.manager
 	delay := time.Second
 	for ctx.Err() == nil {
+		m.mu.Lock()
+		wake := t.wake
+		m.mu.Unlock()
 		job, err := t.poll(ctx, &d, request)
 		if ctx.Err() != nil {
 			return
@@ -225,7 +228,6 @@ func (t *task) follow(ctx context.Context, d mirror, request string) {
 			t.cancel()
 		}
 		t.emit()
-		wake := t.wake
 		if done {
 			m.prune()
 		}
@@ -234,8 +236,11 @@ func (t *task) follow(ctx context.Context, d mirror, request string) {
 			return
 		}
 		interval := time.Second / 4
-		if job.State == api.Scanning {
+		switch job.State {
+		case api.Scanning:
 			interval = 40 * time.Millisecond
+		case api.Asking, api.Paused:
+			interval = 2 * time.Second
 		}
 		if transient {
 			interval = delay
