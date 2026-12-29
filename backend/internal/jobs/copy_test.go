@@ -177,3 +177,58 @@ func TestCloseImmediatelyAfterCancel(t *testing.T) {
 	m.Restart()
 	wait(t, m, j.ID, api.Cancelled)
 }
+
+type interruptedTarget struct {
+	files.FS
+	offset  int64
+	reading chan struct{}
+}
+
+func (d interruptedTarget) Resolve(context.Context, api.Location) (files.FS, error) { return d, nil }
+
+func (d interruptedTarget) Partial(context.Context, string, string) (int64, error) {
+	return d.offset, nil
+}
+
+func (d interruptedTarget) Put(ctx context.Context, path string, r io.Reader, opts files.PutOptions) error {
+	if _, err := io.CopyN(io.Discard, r, 4096); err != nil {
+		return err
+	}
+	close(d.reading)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRestartsOnlyCountConfirmedBytes(t *testing.T) {
+	state, from, to := t.TempDir(), t.TempDir()+"/large", t.TempDir()
+	check(t, os.WriteFile(from, make([]byte, 2<<20), 0600))
+	const step = 4096
+	var id string
+	for restart := range 10 {
+		d := interruptedTarget{FS: &local.FS{}, offset: int64(min(restart, 6) * step), reading: make(chan struct{})}
+		m, err := New(state, d, nil)
+		check(t, err)
+		t.Cleanup(m.cancel)
+		if restart == 0 {
+			job, err := m.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from}}, Dest: &api.Location{FS: "nas", Path: to}})
+			check(t, err)
+			id = job.ID
+		} else {
+			m.Restart()
+		}
+		if restart == 9 {
+			job, err := m.Get("", id)
+			check(t, err)
+			if job.State != api.Failed || len(job.Errors) != 1 || !strings.Contains(job.Errors[0].Message, "three interruptions") {
+				t.Fatal("sent bytes counted as stored", job)
+			}
+			return
+		}
+		select {
+		case <-d.reading:
+		case <-time.After(time.Second):
+			t.Fatal("stopped despite confirmed progress", restart, m.List(""))
+		}
+		m.cancel()
+	}
+}

@@ -269,3 +269,22 @@ def test_retry_after_a_partial_write(c):
     assert done['bytes']['done'] == done['bytes']['total'] == 24 << 20, done
     same(snapshot(source), snapshot(disk.data / 'project'))
     assert not leftovers(disk.data)
+
+
+def test_local_copy_only_counts_saved_bytes(c):
+    disk = Disk(c, 2 << 20)
+    pc = c.pc
+    source = pc.home / 'large'
+    big_file(source, 32 << 20)
+    job = pc.start_job('copy', [source], disk.path)
+    for restart in range(3):
+        disk.checkpoint()
+        disk.interrupt(pc, 2 << 20 if restart < 2 else 0)
+        part, = disk.path.glob('.*.part')
+        part.unlink()
+        pc.start()
+    assert pc.wait(job)['state'] == 'failed'
+    assert not (disk.path / 'large').exists()
+    pc.post(f"/v1/jobs/{job['id']}/retry")
+    success(pc.wait(job))
+    assert digest(source) == digest(disk.path / 'large')

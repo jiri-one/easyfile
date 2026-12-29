@@ -29,7 +29,7 @@ type Control interface {
 }
 
 type Options struct {
-	TrackPart  func(string, string)
+	TrackPart  func(name, part string, offset int64)
 	ArchiveTag *string
 	Folders    map[string]Folder
 	JobID      string

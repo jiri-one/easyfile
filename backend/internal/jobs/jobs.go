@@ -35,6 +35,7 @@ type record struct {
 	ArchiveTag string                       `json:",omitempty"`
 	Folders    map[string]operations.Folder `json:",omitempty"`
 	Restarts   int                          `json:",omitempty"`
+	Reached    map[string]int64             `json:",omitempty"`
 	Request    string                       `json:",omitempty"`
 	Remote     *mirror                      `json:",omitempty"`
 	Job        api.Job
@@ -164,10 +165,7 @@ func (t *task) run(input record) {
 		retry, err = m.retrySet(input)
 		options := operations.Options{
 			JobID: input.Job.ID, Resume: input.Planned, Retry: retry, Folders: input.Folders, ArchiveTag: &input.ArchiveTag,
-			Answer: input.Answer, Approved: input.Approved, Names: input.Names,
-		}
-		if d := input.Spec.Dest; d != nil && (d.FS == "" || d.FS == api.Local) {
-			options.TrackPart = t.trackPart
+			Answer: input.Answer, Approved: input.Approved, Names: input.Names, TrackPart: t.trackPart,
 		}
 		if err == nil {
 			undo, err = t.execute(input.Spec, options)
@@ -182,7 +180,7 @@ func (t *task) run(input record) {
 	if m.ctx.Err() != nil || m.jobs[t.Job.ID] != t {
 		return
 	}
-	t.Parts = nil
+	t.Parts, t.Reached = nil, nil
 	t.ArchiveTag = input.ArchiveTag
 	switch {
 	case t.ctx.Err() != nil:

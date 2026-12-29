@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"path"
 	"time"
@@ -112,11 +113,14 @@ func (t *task) Advance(name string, count, bytes int64) {
 	t.emit()
 }
 
-func (t *task) trackPart(name, part string) {
+func (t *task) trackPart(name, part string, offset int64) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
 	if t.ctx.Err() != nil {
 		return
+	}
+	if old := t.Parts[name]; old != part {
+		delete(t.Reached, old)
 	}
 	t.Parts = maps.Clone(t.Parts)
 	if part == "" {
@@ -127,11 +131,22 @@ func (t *task) trackPart(name, part string) {
 		t.Parts = make(map[string]string)
 	}
 	t.Parts[name] = part
+	// Only the target can confirm what survived an interruption.
+	if offset > t.Reached[part] {
+		if t.Reached == nil {
+			t.Reached = make(map[string]int64)
+		}
+		t.Reached[part] = offset
+		t.Restarts = 0
+		if err := t.save(); err != nil {
+			slog.Warn("Could not save confirmed file progress")
+		}
+	}
 }
 
 // Cancellation can precede a fresh scan when the source has gone offline.
 func (t *task) dropPreviousParts(input record) {
-	if input.Spec.Dest == nil {
+	if d := input.Spec.Dest; d == nil || d.FS != "" && d.FS != api.Local {
 		return
 	}
 	ctx, cancel := context.WithTimeout(t.manager.ctx, 2*time.Second)

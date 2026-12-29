@@ -111,14 +111,14 @@ func (p *plan) copyFile(task *item) error {
 	_, localSource := task.place().(*local.FS)
 	if options.Size >= 1<<20 {
 		options.Part = p.partID(task)
-		if p.options.TrackPart != nil {
-			p.options.TrackPart(task.target(), options.Part)
-		}
 		offset, err := p.partial(task, options.Part)
 		if err != nil {
 			return err
 		}
 		options.Offset = offset
+		if p.options.TrackPart != nil {
+			p.options.TrackPart(task.target(), options.Part, offset)
+		}
 	} else {
 		options.Stage = p.stage(task.target(), task.replace)
 	}
@@ -135,9 +135,6 @@ func (p *plan) copyFile(task *item) error {
 		}
 		p.control.Advance(task.entry.Name, 0, n)
 		sent += n
-		if options.Part != "" && n > 0 {
-			p.control.Stored()
-		}
 		return nil
 	}
 	var err error
@@ -147,7 +144,7 @@ func (p *plan) copyFile(task *item) error {
 		err = p.stream(task, options, advance)
 	}
 	if options.Part != "" && p.options.TrackPart != nil && files.CodeOf(err) != files.Offline {
-		p.options.TrackPart(task.target(), "")
+		p.options.TrackPart(task.target(), "", 0)
 	}
 	if err != nil {
 		p.control.Advance(task.entry.Name, 0, -sent)
