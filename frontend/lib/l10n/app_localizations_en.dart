@@ -334,6 +334,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connFingerprint => 'Fingerprint';
 
   @override
+  String get connFullPath => 'Begin with a slash, for example /srv.';
+
+  @override
   String get connHome => 'Starting folder';
 
   @override
@@ -350,6 +353,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connNewCode => 'Show pairing code';
+
+  @override
+  String get connNoAddress => 'Enter an address.';
 
   @override
   String get connNoDevices => 'No machines paired';
@@ -399,7 +405,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connTrust => 'Trust this key';
 
   @override
-  String get connUseTls => 'Use explicit TLS';
+  String get connUseTls => 'Only with encryption (TLS)';
 
   @override
   String get connUser => 'User';

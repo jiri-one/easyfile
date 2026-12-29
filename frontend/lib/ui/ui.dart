@@ -78,6 +78,8 @@ class FileField extends StatelessWidget {
     obscureText: obscureText,
     onChanged: onChanged,
     onSubmitted: onSubmitted,
+    // By default the field would lose the focus, and the keyboard its use.
+    onEditingComplete: () {},
     autocorrect: false,
     enableSuggestions: false,
     decoration: InputDecoration(labelText: label, errorText: error),

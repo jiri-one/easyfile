@@ -334,6 +334,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connFingerprint => 'Otisk klíče';
 
   @override
+  String get connFullPath => 'Začněte lomítkem, například /srv.';
+
+  @override
   String get connHome => 'Výchozí složka';
 
   @override
@@ -350,6 +353,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get connNewCode => 'Zobrazit párovací kód';
+
+  @override
+  String get connNoAddress => 'Zadejte adresu.';
 
   @override
   String get connNoDevices => 'Žádné spárované počítače';
@@ -399,7 +405,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connTrust => 'Důvěřovat klíči';
 
   @override
-  String get connUseTls => 'Použít explicitní TLS';
+  String get connUseTls => 'Jen se šifrováním (TLS)';
 
   @override
   String get connUser => 'Uživatel';

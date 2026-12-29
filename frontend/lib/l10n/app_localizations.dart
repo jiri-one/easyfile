@@ -737,6 +737,12 @@ abstract class AppLocalizations {
   /// **'Fingerprint'**
   String get connFingerprint;
 
+  /// No description provided for @connFullPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Begin with a slash, for example /srv.'**
+  String get connFullPath;
+
   /// No description provided for @connHome.
   ///
   /// In en, this message translates to:
@@ -772,6 +778,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show pairing code'**
   String get connNewCode;
+
+  /// No description provided for @connNoAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an address.'**
+  String get connNoAddress;
 
   /// No description provided for @connNoDevices.
   ///
@@ -860,7 +872,7 @@ abstract class AppLocalizations {
   /// No description provided for @connUseTls.
   ///
   /// In en, this message translates to:
-  /// **'Use explicit TLS'**
+  /// **'Only with encryption (TLS)'**
   String get connUseTls;
 
   /// No description provided for @connUser.

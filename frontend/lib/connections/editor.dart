@@ -39,10 +39,10 @@ class _EditorState extends State<_Editor> {
   final _code = TextEditingController();
   late ConnectionKind _kind =
       widget.connection?.kind ?? ConnectionKind.easyfile;
-  late bool _tls = widget.connection?.address.startsWith('ftps://') ?? true;
+  late bool _tls = widget.connection?.address.startsWith('ftps://') ?? false;
   Object? _error;
   bool _saving = false;
-  String? _invalid;
+  Map<TextEditingController, String> _wrong = {};
 
   @override
   void dispose() {
@@ -95,15 +95,16 @@ class _EditorState extends State<_Editor> {
     final easy = _kind == ConnectionKind.easyfile;
     final code = easy ? normalizeCode(_code.text) : '';
     var address = _address.text.trim();
-    if (address.isEmpty ||
-        (_path.text.isNotEmpty && !_path.text.startsWith('/'))) {
-      setState(() => _invalid = t.dialogInvalid);
-      return;
-    }
-    if (code.isNotEmpty && !validCode(code)) {
-      setState(() => _invalid = t.connValidCode);
-      return;
-    }
+    setState(() {
+      _error = null;
+      _wrong = {
+        if (address.isEmpty) _address: t.connNoAddress,
+        if (code.isNotEmpty && !validCode(code)) _code: t.connValidCode,
+        if (_path.text.isNotEmpty && !_path.text.startsWith('/'))
+          _path: t.connFullPath,
+      };
+    });
+    if (_wrong.isNotEmpty) return;
     final name = _name.text.trim().isEmpty ? address : _name.text.trim();
     if (_kind == ConnectionKind.ftp) {
       address = address.replaceFirst(RegExp(r'^ftps?://'), '');
@@ -118,11 +119,7 @@ class _EditorState extends State<_Editor> {
       path: _path.text,
       keyFile: _kind == ConnectionKind.sftp ? _key.text : '',
     );
-    setState(() {
-      _saving = true;
-      _invalid = null;
-      _error = null;
-    });
+    setState(() => _saving = true);
     try {
       final saved = widget.connection == null
           ? await _client.addConnection(connection)
@@ -171,7 +168,7 @@ class _EditorState extends State<_Editor> {
                   protocol(kind),
                   () => setState(() {
                     _kind = kind;
-                    _invalid = null;
+                    _wrong = {};
                     _error = null;
                   }),
                   primary: kind == _kind,
@@ -188,12 +185,14 @@ class _EditorState extends State<_Editor> {
             t.connAddress,
             controller: _address,
             autofocus: true,
+            error: _wrong[_address],
             onSubmitted: (_) => _save(),
           ),
           if (_kind == ConnectionKind.easyfile && add)
             FileField(
               t.connCode,
               controller: _code,
+              error: _wrong[_code],
               onSubmitted: (_) => _save(),
             ),
           if (_kind != ConnectionKind.easyfile)
@@ -207,8 +206,12 @@ class _EditorState extends State<_Editor> {
           if (_kind == ConnectionKind.ftp)
             CheckRow(t.connUseTls, _tls, () => setState(() => _tls = !_tls)),
           FileField(t.opName, controller: _name, onSubmitted: (_) => _save()),
-          FileField(t.connHome, controller: _path, onSubmitted: (_) => _save()),
-          if (_invalid != null) Text(_invalid!),
+          FileField(
+            t.connHome,
+            controller: _path,
+            error: _wrong[_path],
+            onSubmitted: (_) => _save(),
+          ),
           if (_error != null) ErrorMessage(_error!),
         ],
       ),
