@@ -136,7 +136,13 @@ extension _Actions on _FileWindowState {
     }
     late final sources = menuFiles ?? p.files;
     Future<void> start(Future<bool> job) async {
-      if (await job && mounted) p.select(false);
+      final used = {...p.selected};
+      if (await job &&
+          mounted &&
+          p.folder == folder &&
+          setEquals(p.selected, used)) {
+        p.select(false);
+      }
     }
 
     switch (command) {

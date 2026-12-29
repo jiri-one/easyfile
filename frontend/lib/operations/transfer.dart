@@ -165,7 +165,7 @@ class _TargetState extends State<_Target> {
   late final _name = TextEditingController(
     text: widget.files.first.location.name + (_pack ? '.zip' : ''),
   );
-  String? _error;
+  Widget? _error;
 
   bool get _pack => widget.kind == JobKind.pack;
   String? get _format => _archives.where(_name.text.endsWith).firstOrNull;
@@ -183,13 +183,15 @@ class _TargetState extends State<_Target> {
     final t = AppLocalizations.of(context);
     final dest = _destination;
     if (dest == null || (_rename && !validName(_name.text))) {
-      setState(
-        () => _error = dest == null ? t.opInvalidTarget : t.opInvalidName,
-      );
+      setState(() {
+        _error = Revealed(
+          Text(dest == null ? t.opInvalidTarget : t.opInvalidName),
+        );
+      });
       return;
     }
     if (_pack && _format == null) {
-      setState(() => _error = t.opArchiveFormat);
+      setState(() => _error = Revealed(Text(t.opArchiveFormat)));
       return;
     }
     Navigator.pop(
@@ -289,7 +291,7 @@ class _TargetState extends State<_Target> {
                   ),
               ],
             ),
-          if (_error != null) Revealed(child: Text(_error!)),
+          ?_error,
         ],
       ),
     );

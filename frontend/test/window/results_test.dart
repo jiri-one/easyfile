@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/operations/common.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/panels/tabs.dart';
 import 'package:flutter/services.dart';
@@ -112,6 +113,103 @@ void main() {
       expect(find.text('another'), findsOneWidget);
     },
   );
+
+  testWidgets('only the latest repeated search replaces the results', (
+    tester,
+  ) async {
+    final s = Screen();
+    await s.show(tester);
+    final tabs = left(tester);
+    tabs.addResults(
+      const SearchQuery(Location('/home')),
+      Stream.value(found('/home/first.txt')),
+    );
+    await tester.pumpAndSettle();
+    Future<Completer<Stream<Found>>> repeat() async {
+      final reply = s.client.slowSearch = Completer();
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      return reply;
+    }
+
+    final stopped = await repeat();
+    expect(tabs.panel.searching, isTrue);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(tabs.panel.searching, isFalse);
+    final older = await repeat();
+    final latest = await repeat();
+    latest.complete(Stream.value(found('/home/new.txt')));
+    await tester.pumpAndSettle();
+    for (final reply in [stopped, older]) {
+      final late = StreamController<Found>()..add(found('/home/old.txt'));
+      addTearDown(late.close);
+      reply.complete(late.stream);
+      await tester.pumpAndSettle();
+      expect(late.hasListener, isFalse);
+      expect(tabs.panel.items.single.id, '/home/new.txt');
+    }
+
+    final failed = await repeat();
+    failed.completeError(const BackendError(ErrorCode.notFound, '/home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Operation failed'), findsOneWidget);
+    expect(tabs.panel.searching, isFalse);
+    expect(tabs.panel.items.single.id, '/home/new.txt');
+  });
+
+  testWidgets('results arrive although another dialog covers the form', (
+    tester,
+  ) async {
+    final s = Screen();
+    final reply = s.client.slowSearch = Completer();
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.keyS, ctrl: true);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    final context = tester.element(find.text('Search in'));
+    unawaited(showProblem(context, const BackendError(ErrorCode.denied, '')));
+    await tester.pumpAndSettle();
+    reply.complete(Stream.value(found('/home/new.txt')));
+    await tester.pumpAndSettle();
+    expect(find.text('Operation failed'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('Search in'), findsNothing);
+    expect(left(tester).panel.items.single.id, '/home/new.txt');
+  });
+
+  testWidgets('moved files leave long results in batches', (tester) async {
+    final s = Screen();
+    const merged = Location('/home/merged');
+    s.client.existing.addAll([merged, merged.child('299')]);
+    await s.show(tester);
+    left(tester).addResults(
+      const SearchQuery(Location('/home')),
+      Stream.fromIterable([
+        for (var i = 0; i < 300; i++) found('/home/merged/$i'),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    final last = s.client.slowChecks[3] = Completer<void>();
+    s.backend.completed.add(
+      Job.fromJson({
+        'id': 'move',
+        'kind': 'move',
+        'state': 'done',
+        'machine': 'local',
+        'sources': [merged.toJson()],
+        'speed': 0,
+        'current': '',
+        'started': 0,
+        'finished': 1,
+        'errorCount': 0,
+      }),
+    );
+    await tester.pumpAndSettle();
+    final panel = left(tester).panel;
+    expect(s.client.checks, [1, 256, 44]);
+    expect(panel.items, hasLength(44));
+    last.complete();
+    await tester.pumpAndSettle();
+    expect(panel.items.single.id, '/home/merged/299');
+  });
 
   testWidgets('a move keeps skipped and unreachable search results', (
     tester,

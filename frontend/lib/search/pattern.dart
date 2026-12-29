@@ -39,7 +39,7 @@ class PatternField extends StatefulWidget {
   final PatternController controller;
   final VoidCallback submit;
   final bool contents;
-  final String? error;
+  final Widget? error;
 
   @override
   State<PatternField> createState() => _PatternFieldState();
@@ -87,8 +87,7 @@ class _PatternFieldState extends State<PatternField> {
         labelText: contents ? t.opText : t.panelPattern,
         hintText: contents || field.regexp ? null : t.searchPatternHint,
         hintMaxLines: 1,
-        errorText: widget.error,
-        errorMaxLines: 3,
+        error: widget.error,
       ),
     );
     return CallbackShortcuts(

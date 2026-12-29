@@ -232,6 +232,8 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
       expect(client.all, Resolution.newer);
       expect(client.exceptions, {
         '0/test.txt': Resolution.rename,
@@ -277,6 +279,27 @@ void main() {
     expect(find.text('Apply'), findsNothing);
     expect(client.all, isNull);
     expect(client.actions, isEmpty);
+  });
+
+  testWidgets('replacing files takes Enter on the button itself', (
+    tester,
+  ) async {
+    backend.jobs = [job(JobState.asking, count: 2)];
+    await mount(tester, backend, child: const JobsIndicator());
+    // Still held from the dialog that started the job.
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.all, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.all, isNull);
+    final apply = Focus.of(tester.element(find.text('Apply')));
+    expect(apply.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.all, Resolution.skip);
+    expect(client.exceptions, {'0/test.txt': Resolution.overwrite});
   });
 
   testWidgets('Enter on Cancel job never confirms Replace for all', (

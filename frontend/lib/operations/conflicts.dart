@@ -40,6 +40,7 @@ class _ConflictsState extends State<_Conflicts> {
   final _exceptions = <String, Resolution>{};
   final _controller = ScrollController();
   final _focus = FocusNode();
+  final _apply = FocusNode();
   ModalRoute<Object?>? _chooser;
   Resolution _all = Resolution.skip;
   int _current = 0;
@@ -73,11 +74,21 @@ class _ConflictsState extends State<_Conflicts> {
     _backend.removeListener(_updated);
     _controller.dispose();
     _focus.dispose();
+    _apply.dispose();
     super.dispose();
   }
 
   Future<void> _submit() =>
       _finish(() => _backend.client.answer(widget.job.id, _all, _exceptions));
+
+  /// Replacing files takes a second Enter, on the button.
+  void _enter() {
+    final replaces = [
+      _all,
+      ..._exceptions.values,
+    ].any((r) => r == Resolution.newer || r == Resolution.overwrite);
+    replaces ? _apply.requestFocus() : _submit();
+  }
 
   Future<void> _finish(Future<void> Function() request) async {
     if (_sending) return;
@@ -167,8 +178,13 @@ class _ConflictsState extends State<_Conflicts> {
         const SingleActivator(LogicalKeyboardKey.pageDown): () => _select(
           _current + max(1, _controller.position.viewportDimension ~/ _extent),
         ),
-        const SingleActivator(LogicalKeyboardKey.enter): _submit,
-        const SingleActivator(LogicalKeyboardKey.numpadEnter): _submit,
+        // The key may still be down from the dialog that started the job.
+        const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+            _enter,
+        const SingleActivator(
+          LogicalKeyboardKey.numpadEnter,
+          includeRepeats: false,
+        ): _enter,
         for (final (i, key) in keys.indexed) ...{
           SingleActivator(key): () => _set(_choices[i], all: false),
           SingleActivator(key, shift: true): () => _set(_choices[i], all: true),
@@ -219,7 +235,12 @@ class _ConflictsState extends State<_Conflicts> {
               ? null
               : () => _finish(() => _backend.client.cancel(widget.job.id)),
         ),
-        FileButton(t.jobApply, _sending ? null : _submit, primary: true),
+        FileButton(
+          t.jobApply,
+          _sending ? null : _submit,
+          primary: true,
+          focusNode: _apply,
+        ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

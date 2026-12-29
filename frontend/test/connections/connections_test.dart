@@ -1,5 +1,7 @@
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/connections/connections.dart';
+import 'package:easyfile/connections/editor.dart';
+import 'package:easyfile/connections/places.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
@@ -31,6 +33,7 @@ class _Client extends FakeClient {
   String? disconnected;
   String? revoked;
   int stopped = 0;
+  void Function(Connection)? saved;
   BackendSettings current = const BackendSettings(name: 'PC', listen: false);
 
   @override
@@ -59,8 +62,13 @@ class _Client extends FakeClient {
   }
 
   @override
-  Future<Connection> saveConnection(Connection connection) async =>
-      addConnection(connection);
+  Future<Connection> saveConnection(Connection connection) async {
+    saved?.call(connection);
+    return addConnection(connection);
+  }
+
+  @override
+  Future<List<Place>> places([String fs = local]) async => [];
 
   @override
   Future<void> disconnect(String id) async => disconnected = id;
@@ -284,6 +292,62 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a place edited from the list of places leads to its new folder',
+    (tester) async {
+      Connection archive(String address, String path) => Connection(
+        id: 'archive',
+        name: 'Archive',
+        kind: ConnectionKind.ftp,
+        address: address,
+        path: path,
+        state: ConnectionState.online,
+      );
+      backend.connections = [archive('old.invalid', '/old')];
+      client.saved = (_) =>
+          backend.connections = [archive('new.invalid', '/new')];
+      final context = await mount(tester, backend);
+      final chosen = chooseStart(context);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Connections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit connection'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('old.invalid'), findsNothing);
+
+      // Another client can edit it even while the list is open.
+      backend.connections = [archive('third.invalid', '/third')];
+      await tester.tap(find.text('new.invalid'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('third.invalid'));
+      expect(await chosen, const Location('/third', fs: 'archive'));
+    },
+  );
+
+  testWidgets('every failed attempt scrolls to what is wrong', (tester) async {
+    tester.view.physicalSize = const Size(360, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final context = await mount(tester, backend);
+    editConnection(context, nas);
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextField);
+    await tester.ensureVisible(fields.last);
+    await tester.enterText(fields.last, 'relative');
+    final wrong = find.text('Begin with a slash, for example /srv.');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await tester.ensureVisible(fields.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(wrong.hitTestable(), findsOneWidget);
+    }
+  });
+
   testWidgets('disconnect and confirmed removal use connection IDs', (
     tester,
   ) async {
@@ -353,12 +417,16 @@ void main() {
       await tester.tap(find.text('Revoke access').last);
       await tester.pumpAndSettle();
       expect(client.revoked, 'old');
+      await tester.tap(find.text('Show pairing code'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Revoke all and change the key'));
       await tester.tap(find.text('Revoke all and change the key'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Revoke all and change the key').last);
       await tester.pumpAndSettle();
       expect(client.revoked, 'all');
       expect(find.text('No machines paired'), findsOneWidget);
+      expect(find.text('KD7F'), findsNothing);
       await tester.tap(find.text('Show pairing code'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(minutes: 11));

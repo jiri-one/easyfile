@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../backend/backend.dart';
 import '../backend/models.dart';
@@ -8,6 +9,9 @@ class SearchResults {
   SearchResults(this.backend, this.query, this.compare, this.changed) {
     _jobs = backend.finishedJobs.listen(_completed);
   }
+
+  // Rows start to leave soon even where every file takes a moment.
+  static const _batch = 256;
 
   final Backend backend;
   final SearchQuery query;
@@ -102,15 +106,34 @@ class SearchResults {
     changed();
   }
 
-  Future<bool> _missing(String path) async {
-    try {
-      await backend.client.stat(Location(path, fs: query.folder.fs));
-    } on BackendError catch (e) {
-      return e.code == ErrorCode.notFound;
-    } on Exception {
-      return false;
+  void _remove(Set<FileItem> gone) {
+    _pending.removeWhere(gone.contains);
+    final kept = rows.items.where((row) => !gone.contains(row)).toList();
+    if (kept.length == rows.items.length) return;
+    rows = Rows(kept, kept.fold(0, (n, item) => n + item.bytes));
+    changed();
+  }
+
+  /// Removes the rows of the paths that no longer exist, returns the others.
+  Future<List<FileItem>> _check(Map<String, List<FileItem>> found) async {
+    final generation = _generation;
+    final left = <FileItem>[];
+    final paths = found.keys.toList();
+    for (var i = 0; i < paths.length; i += _batch) {
+      final part = paths.sublist(i, min(i + _batch, paths.length));
+      final errors = await backend.client.check(query.folder.fs, part);
+      if (generation != _generation) return const [];
+      final gone = <FileItem>{};
+      for (final path in part) {
+        if (errors[path]?.code == ErrorCode.notFound) {
+          gone.addAll(found[path]!);
+        } else {
+          left.addAll(found[path]!);
+        }
+      }
+      _remove(gone);
     }
-    return false;
+    return left;
   }
 
   Future<void> _completed(Job job) async {
@@ -141,26 +164,20 @@ class SearchResults {
       }
     }
 
-    final generation = _generation;
-    final removed = <FileItem>{};
-    for (final MapEntry(key: path, value: items) in affected.entries) {
-      if (generation != _generation) return;
-      if (job.kind != JobKind.move || await _missing(path)) {
-        removed.addAll(items);
-      } else {
-        // A merged folder can contain both skipped and moved files.
-        for (final row in items) {
-          if (generation != _generation) return;
-          if (row.id != path && await _missing(row.id)) removed.add(row);
-        }
-      }
+    if (job.kind != JobKind.move) {
+      _remove({for (final rows in affected.values) ...rows});
+      return;
     }
-    if (generation != _generation || removed.isEmpty) return;
-    _pending.removeWhere(removed.contains);
-    final retained = rows.items.where((row) => !removed.contains(row)).toList();
-    if (retained.length == rows.items.length) return;
-    rows = Rows(retained, retained.fold(0, (n, item) => n + item.bytes));
-    changed();
+    try {
+      final left = await _check(affected);
+      // A merged folder can contain both skipped and moved files.
+      await _check({
+        for (final row in left)
+          if (!sources.contains(row.id)) row.id: [row],
+      });
+    } on Exception {
+      // What cannot be checked stays.
+    }
   }
 
   void _finish() {

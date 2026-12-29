@@ -31,7 +31,7 @@ class _PropertiesState extends State<_Properties> {
   Details? _details;
   int _mode = 0;
   bool _saving = false;
-  Object? _error;
+  Widget? _error;
   ({int files, int dirs, int bytes})? _size;
   String? _program;
   FileType? _type;
@@ -65,7 +65,7 @@ class _PropertiesState extends State<_Properties> {
         _mode = (_mode & edited) | (details.entry.mode & ~edited);
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) setState(() => _error = Revealed(ErrorMessage(error)));
     }
   }
 
@@ -80,7 +80,7 @@ class _PropertiesState extends State<_Properties> {
             programs.firstOrNull?.name ?? AppLocalizations.of(context).opNone;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) setState(() => _error = Revealed(ErrorMessage(error)));
     }
   }
 
@@ -103,7 +103,7 @@ class _PropertiesState extends State<_Properties> {
       }
       setState(() => _size = (files: files, dirs: dirs, bytes: bytes));
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted) setState(() => _error = Revealed(ErrorMessage(error)));
     }
   }
 
@@ -119,7 +119,7 @@ class _PropertiesState extends State<_Properties> {
       } catch (error) {
         if (mounted) {
           setState(() {
-            _error = error;
+            _error = Revealed(ErrorMessage(error));
             _saving = false;
           });
         }
@@ -226,7 +226,7 @@ class _PropertiesState extends State<_Properties> {
               ),
             ],
           ],
-          if (_error != null) Revealed(child: ErrorMessage(_error!)),
+          ?_error,
         ],
       ),
     );

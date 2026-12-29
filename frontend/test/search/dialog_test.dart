@@ -16,7 +16,7 @@ class _Client extends FakeClient {
   Completer<void>? wait;
 
   @override
-  Future<Stream<Found>> search(SearchQuery query) async {
+  Future<Stream<Found>> search(SearchQuery query, {Future<void>? abort}) async {
     queries.add(query);
     if (wait != null) await wait!.future;
     if (query.text.pattern == '[') {
@@ -148,7 +148,10 @@ void main() {
       await tester.pumpAndSettle();
       final input = tester.widget<TextField>(text);
       expect(input.focusNode!.hasFocus, isTrue);
-      expect(input.decoration!.errorText, 'missing closing ]');
+      expect(
+        find.descendant(of: text, matching: find.text('missing closing ]')),
+        findsOneWidget,
+      );
       expect(input.controller!.text, '[');
       await tester.enterText(text, '[xz]');
       await tester.testTextInput.receiveAction(TextInputAction.done);

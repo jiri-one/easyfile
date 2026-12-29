@@ -4,7 +4,6 @@ import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/choose.dart';
-import '../operations/common.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 import 'connections.dart';
@@ -28,6 +27,7 @@ Future<Location?> chooseStart(BuildContext context) async {
     ...settings.bookmarks,
     ...local.keys,
   };
+  var edit = false;
   final chosen = await choose<Location>(
     context,
     t.panelChoose,
@@ -50,15 +50,23 @@ Future<Location?> chooseStart(BuildContext context) async {
       null when settings.pinned.contains(item) => Icons.push_pin_outlined,
       null => Icons.bookmark_outline,
     },
-    action: (context) => FileButton(t.cmdConnections, () async {
-      final place = await showConnections(context);
-      if (place != null && context.mounted) finishSheet(context, place);
+    action: (context) => FileButton(t.cmdConnections, () {
+      edit = true;
+      Navigator.pop(context);
     }),
   );
-  final connection = connections[chosen];
-  return connection == null || !context.mounted
-      ? chosen
-      : openConnection(context, connection);
+  if (!context.mounted) return null;
+  if (edit) {
+    final place = await showConnections(context);
+    return place != null || !context.mounted ? place : chooseStart(context);
+  }
+  final shown = connections[chosen];
+  if (shown == null) return chosen;
+  final current = services.backend.connection(shown.id);
+  // Edited since it was shown, it can lead to another machine.
+  return current?.address != shown.address || current?.path != shown.path
+      ? chooseStart(context)
+      : openConnection(context, current!);
 }
 
 Future<Location?> choosePlace(

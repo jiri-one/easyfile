@@ -40,9 +40,9 @@ class _EditorState extends State<_Editor> {
   late ConnectionKind _kind =
       widget.connection?.kind ?? ConnectionKind.easyfile;
   late bool _tls = widget.connection?.address.startsWith('ftps://') ?? false;
-  Object? _error;
+  Widget? _error;
   bool _saving = false;
-  Map<TextEditingController, String> _wrong = {};
+  Map<TextEditingController, Widget> _wrong = {};
 
   @override
   void dispose() {
@@ -98,10 +98,11 @@ class _EditorState extends State<_Editor> {
     setState(() {
       _error = null;
       _wrong = {
-        if (address.isEmpty) _address: t.connNoAddress,
-        if (code.isNotEmpty && !validCode(code)) _code: t.connValidCode,
+        if (address.isEmpty) _address: fieldError(context, t.connNoAddress),
+        if (code.isNotEmpty && !validCode(code))
+          _code: fieldError(context, t.connValidCode),
         if (_path.text.isNotEmpty && !_path.text.startsWith('/'))
-          _path: t.connFullPath,
+          _path: fieldError(context, t.connFullPath),
       };
     });
     if (_wrong.isNotEmpty) return;
@@ -135,9 +136,9 @@ class _EditorState extends State<_Editor> {
         setState(() {
           _saving = false;
           if (error is BackendError && error.code == ErrorCode.invalid) {
-            _wrong = {_address: t.connNoAddress};
+            _wrong = {_address: fieldError(context, t.connNoAddress)};
           } else {
-            _error = error;
+            _error = Revealed(ErrorMessage(error));
           }
         });
       }
@@ -216,7 +217,7 @@ class _EditorState extends State<_Editor> {
             error: _wrong[_path],
             onSubmitted: (_) => _save(),
           ),
-          if (_error != null) Revealed(child: ErrorMessage(_error!)),
+          ?_error,
         ],
       ),
     );

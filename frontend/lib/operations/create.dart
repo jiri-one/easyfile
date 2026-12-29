@@ -31,7 +31,7 @@ class _Create extends StatefulWidget {
 class _CreateState extends State<_Create> {
   final _name = TextEditingController();
   final _focus = FocusNode();
-  Object? _error;
+  Widget? _error;
   bool _busy = false;
 
   @override
@@ -44,7 +44,11 @@ class _CreateState extends State<_Create> {
   Future<void> _create() async {
     if (_busy) return;
     if (!validName(_name.text)) {
-      setState(() => _error = const BackendError(ErrorCode.invalid, ''));
+      setState(() {
+        _error = Revealed(
+          const ErrorMessage(BackendError(ErrorCode.invalid, '')),
+        );
+      });
       _focus.requestFocus();
       return;
     }
@@ -61,7 +65,7 @@ class _CreateState extends State<_Create> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error;
+        _error = Revealed(ErrorMessage(error));
         _busy = false;
       });
       _focus.requestFocus();
@@ -89,7 +93,7 @@ class _CreateState extends State<_Create> {
             autofocus: true,
             onSubmitted: (_) => _create(),
           ),
-          if (_error != null) Revealed(child: ErrorMessage(_error!)),
+          ?_error,
         ],
       ),
     );

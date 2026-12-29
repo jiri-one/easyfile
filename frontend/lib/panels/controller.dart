@@ -27,7 +27,7 @@ class PanelController extends ChangeNotifier {
   bool get temporary => _results != null;
   bool get results => _position == 0 && temporary;
   SearchQuery? get query => results ? _results!.query : null;
-  bool get searching => results && _results!.running;
+  bool get searching => results && (loading || _results!.running);
   Object? get searchError => results ? _results!.error : null;
   void showResults(SearchQuery query, Stream<Found> stream) {
     _results = SearchResults(
@@ -51,14 +51,27 @@ class PanelController extends ChangeNotifier {
   }
 
   Future<void> repeat() async {
-    final results = _results!;
-    results.stop();
-    final stream = await backend.client.search(results.query);
-    if (_disposed || !this.results) {
-      await stream.listen(null).cancel();
-      return;
+    final results = _results!..stop();
+    _stop();
+    final request = _request = Completer<void>();
+    notifyListeners();
+    try {
+      final stream = await backend.client.search(
+        results.query,
+        abort: request.future,
+      );
+      if (request == _request) {
+        _request = null;
+        results.start(stream);
+      } else {
+        await stream.listen(null).cancel();
+      }
+    } catch (_) {
+      if (request != _request) return;
+      _request = null;
+      notifyListeners();
+      rethrow;
     }
-    results.start(stream);
   }
 
   void renamed(FileItem row, String value) {
@@ -291,6 +304,7 @@ class PanelController extends ChangeNotifier {
     if (search.isNotEmpty) {
       search = '';
     } else if (searching) {
+      _stop();
       _results!.stop();
     } else {
       _stop();

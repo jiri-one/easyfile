@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/ui/ui.dart';
@@ -7,6 +9,7 @@ import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../panels/fakes.dart';
+import 'results_test.dart' show left;
 import 'screen.dart';
 
 void main() {
@@ -163,6 +166,36 @@ void main() {
     await panel.reload(focus: 'bravo.txt');
     await press(tester, LogicalKeyboardKey.enter);
     expect(s.client.lastJob?.sources, [home.child('alpha.txt')]);
+  });
+
+  testWidgets('a late start of a job leaves the next selection alone', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    final panel = left(tester).panel;
+    Future<Completer<void>> copy() async {
+      final start = s.client.slowStart = Completer();
+      await press(tester, LogicalKeyboardKey.f5);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      return start;
+    }
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.space);
+    final first = await copy();
+    await press(tester, LogicalKeyboardKey.space);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.space);
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(panel.selected, {'bravo.txt'});
+    (await copy()).complete();
+    await tester.pumpAndSettle();
+    expect(s.client.lastJob!.sources, [home.child('bravo.txt')]);
+    expect(panel.selected, isEmpty);
   });
 
   testWidgets('rename updates both panels when the server cannot watch', (

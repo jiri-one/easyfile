@@ -47,6 +47,16 @@ class BackendClient {
   Future<Details> stat(Location file) async =>
       Details.fromJson(await _get('stat', file.toQuery()));
 
+  /// The errors of those of up to 1,024 [paths] that cannot be read.
+  Future<Map<String, BackendError>> check(String fs, List<String> paths) async {
+    final results = await _post('stats', {'fs': fs, 'paths': paths}) as List;
+    return {
+      for (final (i, path) in paths.indexed)
+        if ((results[i] as Json)['error'] case final Json error)
+          path: BackendError.fromJson(error),
+    };
+  }
+
   Future<TreeSize> size(Location folder, {Future<void>? abort}) async =>
       TreeSize.fromJson(await _get('size', folder.toQuery(), abort));
 
@@ -172,10 +182,10 @@ class BackendClient {
 
   Future<void> emptyTrash(String fs) => _post('trash/delete', {'fs': fs});
 
-  Future<Stream<Found>> search(SearchQuery query) async {
+  Future<Stream<Found>> search(SearchQuery query, {Future<void>? abort}) async {
     final request = await _open('POST', 'search');
     _write(request, query.toJson());
-    final response = await _close(request);
+    final response = await _close(request, abort);
     return response
         .transform(utf8.decoder)
         .transform(const LineSplitter())

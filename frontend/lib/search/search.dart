@@ -77,9 +77,9 @@ class _SearchState extends State<_Search> {
     (p) => p.limits(DateTime.now()) == _last.modified,
     orElse: () => Period.between,
   );
-  final _errors = <TextEditingController, String>{};
+  final _errors = <TextEditingController, Widget>{};
   bool _busy = false;
-  Object? _error;
+  Widget? _error;
 
   @override
   void dispose() {
@@ -96,10 +96,11 @@ class _SearchState extends State<_Search> {
     int? max,
     String invalid,
   ) {
-    if (min == null) _errors[low] = invalid;
-    if (max == null) _errors[high] = invalid;
+    if (min == null) _errors[low] = fieldError(context, invalid);
+    if (max == null) _errors[high] = fieldError(context, invalid);
     if (min != null && max != null && max != 0 && min != 0 && max < min) {
-      _errors[high] = AppLocalizations.of(context).searchRangeError;
+      final t = AppLocalizations.of(context);
+      _errors[high] = fieldError(context, t.searchRangeError);
     }
     return (min: min ?? 0, max: max ?? 0);
   }
@@ -110,7 +111,7 @@ class _SearchState extends State<_Search> {
     final base = _last.folder;
     final folder = Services.of(context).backend.locate(_folder.text, base);
     if (folder == null) {
-      _errors[_folder] = t.panelBadPath;
+      _errors[_folder] = fieldError(context, t.panelBadPath);
     }
     final size = _range(
       _min,
@@ -155,11 +156,11 @@ class _SearchState extends State<_Search> {
     if (query == null) return;
     try {
       final results = await Services.of(context).backend.client.search(query);
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      if (!mounted) {
         await results.listen(null).cancel();
         return;
       }
-      Navigator.pop<SearchRun>(context, (query: query, results: results));
+      finishSheet<SearchRun>(context, (query: query, results: results));
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -169,10 +170,10 @@ class _SearchState extends State<_Search> {
             (error.message.startsWith('text: ') ||
                 error.message.startsWith('name: '))) {
           final field = error.message.startsWith('text: ') ? _text : _name;
-          _errors[field] = error.message.substring(6);
+          _errors[field] = fieldError(context, error.message.substring(6));
           field.focus.requestFocus();
         } else {
-          _error = error;
+          _error = Revealed(ErrorMessage(error));
         }
       });
     }
@@ -187,8 +188,7 @@ class _SearchState extends State<_Search> {
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,
-          errorText: _errors[field],
-          errorMaxLines: 3,
+          error: _errors[field],
         ),
       );
 
@@ -276,7 +276,7 @@ class _SearchState extends State<_Search> {
               _field(t.searchSizeFrom, _min, hint: '500 k'),
               _field(t.searchSizeTo, _max, hint: '2 GiB'),
             ),
-            if (_error != null) Revealed(child: ErrorMessage(_error!)),
+            ?_error,
           ],
         ),
       ),

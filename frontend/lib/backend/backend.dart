@@ -66,7 +66,6 @@ class Backend extends ChangeNotifier {
       _reported.removeWhere((id, _) => !_jobs.containsKey(id));
       _jobs.clear();
       _connections.clear();
-      _tried.clear();
       _watch();
       if (_reconnect) _watched.forEach(_changes.add);
       notifyListeners();
@@ -78,6 +77,10 @@ class Backend extends ChangeNotifier {
       // The service can be restarted while the app stays open.
     } finally {
       _socket = null;
+      // Nobody closed these, so they may open again by themselves.
+      for (final c in _connections.values) {
+        if (c.state != ConnectionState.offline) _tried.remove(c.id);
+      }
       _connections.clear();
       if (!_closed) {
         _reconnect = true;

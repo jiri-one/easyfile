@@ -35,6 +35,7 @@ class FileService : Service() {
         }
 
         fun resume(context: Context) {
+            if (service != null) MainActivity.askNotifications()
             latest?.let { update(context, it) }
         }
     }

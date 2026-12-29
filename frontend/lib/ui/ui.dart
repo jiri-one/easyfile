@@ -13,9 +13,12 @@ bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
 /// A focused field would cover half of the screen with a keyboard.
 bool usesTouch(BuildContext context) => Platform.isAndroid || isPhone(context);
 
-/// Scrolls to its child when it appears, such as an error below a long form.
+/// Scrolls to an error in a long form. The form keeps this widget until the
+/// next attempt, whose new one scrolls again even when it says the same.
 class Revealed extends StatefulWidget {
-  const Revealed({super.key, required this.child});
+  // Two attempts must not share one constant.
+  // ignore: prefer_const_constructors_in_immutables
+  Revealed(this.child, {super.key});
   final Widget child;
   @override
   State<Revealed> createState() => _RevealedState();
@@ -25,14 +28,26 @@ class _RevealedState extends State<Revealed> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Scrollable.ensureVisible(context);
-    });
+    _scroll();
   }
+
+  @override
+  void didUpdateWidget(Revealed oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _scroll();
+  }
+
+  void _scroll() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) Scrollable.ensureVisible(context);
+  });
 
   @override
   Widget build(BuildContext context) => widget.child;
 }
+
+/// What is wrong with a field, for the `error` of its decoration.
+Widget fieldError(BuildContext context, String message) =>
+    Revealed(Text(message, style: Theme.of(context).textTheme.bodySmall));
 
 String withKeys(String label, String keys) =>
     keys.isEmpty ? label : '$label ($keys)';
@@ -65,22 +80,26 @@ class FileButton extends StatelessWidget {
     super.key,
     this.autofocus = false,
     this.primary = false,
+    this.focusNode,
   });
   final String label;
   final VoidCallback? onPressed;
   final bool autofocus;
   final bool primary;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) => primary
       ? FilledButton(
           onPressed: onPressed,
           autofocus: autofocus,
+          focusNode: focusNode,
           child: Text(label),
         )
       : OutlinedButton(
           onPressed: onPressed,
           autofocus: autofocus,
+          focusNode: focusNode,
           child: Text(label),
         );
 }
@@ -104,7 +123,7 @@ class FileField extends StatelessWidget {
   final bool obscureText;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
-  final String? error;
+  final Widget? error;
 
   @override
   Widget build(BuildContext context) => TextField(
@@ -118,15 +137,7 @@ class FileField extends StatelessWidget {
     onEditingComplete: () {},
     autocorrect: false,
     enableSuggestions: false,
-    decoration: InputDecoration(
-      labelText: label,
-      error: switch (error) {
-        final error? => Revealed(
-          child: Text(error, style: Theme.of(context).textTheme.bodySmall),
-        ),
-        null => null,
-      },
-    ),
+    decoration: InputDecoration(labelText: label, error: error),
   );
 }
 

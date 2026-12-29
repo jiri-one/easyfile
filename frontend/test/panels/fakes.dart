@@ -46,6 +46,10 @@ class TestClient extends Fake implements BackendClient {
   final queries = <SearchQuery>[];
   final reads = <int>[];
   Stream<Found> results = const Stream.empty();
+  Completer<Stream<Found>>? slowSearch;
+  Completer<void>? slowStart;
+  final checks = <int>[];
+  final slowChecks = <int, Completer<void>>{};
 
   @override
   Future<Connection> connect(
@@ -60,9 +64,9 @@ class TestClient extends Fake implements BackendClient {
   }
 
   @override
-  Future<Stream<Found>> search(SearchQuery query) async {
+  Future<Stream<Found>> search(SearchQuery query, {Future<void>? abort}) async {
     queries.add(query);
-    return results;
+    return slowSearch?.future ?? results;
   }
 
   @override
@@ -96,8 +100,24 @@ class TestClient extends Fake implements BackendClient {
   }
 
   @override
+  Future<Map<String, BackendError>> check(String fs, List<String> paths) async {
+    checks.add(paths.length);
+    await slowChecks[checks.length]?.future;
+    final wrong = <String, BackendError>{};
+    for (final path in paths) {
+      try {
+        await stat(Location(path, fs: fs));
+      } on BackendError catch (error) {
+        wrong[path] = error;
+      }
+    }
+    return wrong;
+  }
+
+  @override
   Future<Job> start(JobSpec spec) async {
     lastJob = spec;
+    await slowStart?.future;
     return Job.fromJson({
       'id': 'test',
       'kind': spec.kind.name,

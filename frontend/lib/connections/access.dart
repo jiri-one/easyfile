@@ -28,7 +28,7 @@ class _AccessState extends State<_Access> {
   BackendSettings? _settings;
   Pairing? _pairing;
   Timer? _timer;
-  Object? _error;
+  Widget? _error;
   bool _busy = false;
   bool _copied = false;
 
@@ -62,7 +62,7 @@ class _AccessState extends State<_Access> {
     try {
       await task();
     } catch (error) {
-      _error = error;
+      _error = Revealed(ErrorMessage(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -144,6 +144,7 @@ class _AccessState extends State<_Access> {
       await _run(() async {
         await _client.removeDevices();
         _devices.clear();
+        _clear();
       });
     }
   }
@@ -169,7 +170,7 @@ class _AccessState extends State<_Access> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (_error != null) Revealed(child: ErrorMessage(_error!)),
+          ?_error,
           if (settings == null && _busy) Text(t.dialogLoading),
           if (settings != null) ...[
             Padding(
