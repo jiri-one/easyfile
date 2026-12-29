@@ -112,7 +112,7 @@ jobs:
             printf '%s\nstoreFile=easyfile-ci.jks\n' "$PROPERTIES" > android/key.properties
             echo 'artifact=EasyFile-android' >> "$GITHUB_OUTPUT"
           fi
-      - run: flutter build apk --release --no-pub --split-per-abi --target-platform android-arm64,android-x64
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
       - name: Verify native libraries, alignment and signing
         run: |
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
