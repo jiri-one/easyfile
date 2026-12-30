@@ -50,10 +50,11 @@ void main() {
       expect(Change.values.where((c) => allows(row, c)), [s, r, l]);
     }
     expect(Change.values.where((c) => allows(excluded, c)), [s, r]);
+    expect(allows(Difference('dir', right: folder), d), isFalse);
     expect(Change.values.where((c) => allows(onlyRight, c)), [s, l, d]);
   });
 
-  test('sync approves only the exact old file and link on the target', () {
+  test('sync approves both versions of each replacement and no additions', () {
     const link = Entry(
       name: 'link',
       kind: EntryKind.link,
@@ -61,7 +62,17 @@ void main() {
       modified: 15,
       size: 3,
     );
-    const changed = Difference('link', left: link, right: link);
+    const changed = Difference(
+      'link',
+      left: Entry(
+        name: 'link',
+        kind: EntryKind.link,
+        target: 'new',
+        modified: 18,
+        size: 3,
+      ),
+      right: link,
+    );
     final plan = Plan(
       const CompareQuery(left, right, leaveOut: '*.tmp'),
       done,
@@ -81,42 +92,69 @@ void main() {
       'sources': [
         for (final path in ['sub/x', 'dir', 'link']) left.child(path).toJson(),
       ],
-      'replace': {
-        'sub/x': {'kind': 'file', 'size': 15, 'modified': 0},
-        'link': {'kind': 'link', 'size': 3, 'modified': 15, 'target': 'old'},
+      'seen': {
+        'sub/x': {
+          'source': {'kind': 'file', 'size': 10, 'modified': 0},
+          'dest': {'kind': 'file', 'size': 15, 'modified': 0},
+        },
+        'link': {
+          'source': {
+            'kind': 'link',
+            'size': 3,
+            'modified': 18,
+            'target': 'new',
+          },
+          'dest': {'kind': 'link', 'size': 3, 'modified': 15, 'target': 'old'},
+        },
       },
     });
     expect(plan.jobs.last.dest, left);
     expect(plan.jobs.last.sources, [right.child('y')]);
-    expect(plan.jobs.last.replace, isEmpty);
+    expect(plan.jobs.last.toJson()['seen'], isEmpty);
   });
 
-  test(
-    'both sides share one trash job and permanent deletions stay separate',
-    () {
-      Plan remove(bool permanent) => Plan(
-        const CompareQuery(left, right),
-        done,
-        [onlyLeft, onlyRight],
-        (_) => d,
-        (folder) => folder == right && permanent,
-      );
-      final both = remove(false).jobs.single;
-      expect(both.kind, JobKind.trash);
-      expect(both.toJson(), {
-        'kind': 'trash',
-        'sources': [left.child('x').toJson(), right.child('y').toJson()],
-      });
-      final mixed = remove(true);
-      expect(mixed.dangerous, isTrue);
-      expect(mixed.jobs.map((spec) => spec.kind), [
-        JobKind.trash,
-        JobKind.delete,
-      ]);
-      expect(mixed.jobs.first.sources, [left.child('x')]);
-      expect(mixed.jobs.last.sources, [right.child('y')]);
-    },
-  );
+  test('each side removes only its reviewed files and folder counts', () {
+    Plan remove(bool permanent) => Plan(
+      const CompareQuery(left, right),
+      done,
+      [onlyLeft, onlyRight, missingDir],
+      (_) => d,
+      (folder) => folder == right && permanent,
+    );
+    final both = remove(false).jobs;
+    expect(both.map((job) => job.kind), [JobKind.trash, JobKind.trash]);
+    expect(both.first.toJson(), {
+      'kind': 'trash',
+      'base': left.toJson(),
+      'sources': [left.child('x').toJson()],
+      'seen': {
+        'x': {
+          'source': {'kind': 'file', 'size': 10, 'modified': 0},
+        },
+      },
+    });
+    final mixed = remove(true);
+    expect(mixed.dangerous, isTrue);
+    expect(mixed.jobs.map((spec) => spec.kind), [
+      JobKind.trash,
+      JobKind.delete,
+    ]);
+    expect(mixed.jobs.first.sources, [left.child('x')]);
+    expect(mixed.jobs.last.toJson(), {
+      'kind': 'delete',
+      'base': right.toJson(),
+      'sources': [right.child('y').toJson(), right.child('dir').toJson()],
+      'seen': {
+        'y': {
+          'source': {'kind': 'file', 'size': 15, 'modified': 0},
+        },
+        'dir': {
+          'source': {'kind': 'dir', 'size': 0, 'modified': 0},
+          'tree': {'files': 14, 'dirs': 3, 'bytes': 510},
+        },
+      },
+    });
+  });
 
   test(
     'an empty opposite side or permanent removal requires a deliberate start',

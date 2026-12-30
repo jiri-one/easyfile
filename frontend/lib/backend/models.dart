@@ -259,6 +259,28 @@ enum JobState {
 
 enum Resolution { ask, overwrite, newer, skip, rename }
 
+class Seen {
+  const Seen(this.source, {this.dest, this.tree});
+
+  final Entry source;
+  final Entry? dest;
+  final TreeSize? tree;
+
+  static Json _version(Entry entry) => {
+    'kind': entry.kind.name,
+    'size': entry.size,
+    'modified': entry.modified,
+    'target': ?entry.target,
+  };
+
+  Json toJson() => {
+    'source': _version(source),
+    if (dest case final entry?) 'dest': _version(entry),
+    if (tree case final size?)
+      'tree': {'files': size.files, 'dirs': size.dirs, 'bytes': size.bytes},
+  };
+}
+
 class JobSpec {
   const JobSpec({
     required this.kind,
@@ -268,7 +290,7 @@ class JobSpec {
     this.conflicts = Resolution.ask,
     this.base,
     this.leaveOut = '',
-    this.replace = const {},
+    this.seen = const {},
   });
 
   final JobKind kind;
@@ -278,24 +300,16 @@ class JobSpec {
   final Resolution conflicts;
   final Location? base;
   final String leaveOut;
-  final Map<String, Entry> replace;
+  final Map<String, Seen> seen;
 
   Json toJson() => {
     'kind': kind.name,
     'sources': [for (final source in sources) source.toJson()],
     'dest': ?dest?.toJson(),
-    if (kind == JobKind.sync) ...{
+    if (base != null) ...{
       'base': base!.toJson(),
-      'leaveOut': leaveOut,
-      'replace': {
-        for (final MapEntry(key: path, value: entry) in replace.entries)
-          path: {
-            'kind': entry.kind.name,
-            'size': entry.size,
-            'modified': entry.modified,
-            'target': ?entry.target,
-          },
-      },
+      if (kind == JobKind.sync) 'leaveOut': leaveOut,
+      'seen': seen.map((path, item) => MapEntry(path, item.toJson())),
     } else if (dest != null) ...{
       'name': ?name,
       'conflicts': conflicts.name,

@@ -17,7 +17,10 @@ bool allows(Difference row, Change change) {
   return switch (change) {
     Change.right => a != null,
     Change.left => b != null,
-    Change.remove => (a == null || b == null) && !row.leftOut,
+    Change.remove =>
+      (a == null || b == null) &&
+          !row.leftOut &&
+          ((a ?? b)!.kind != EntryKind.dir || row.tree != null),
     Change.skip => true,
   };
 }
@@ -49,14 +52,16 @@ class Batch {
   final Location folder;
   final Location? destination;
   final sources = <Location>[];
-  final replace = <String, Entry>{};
+  final seen = <String, Seen>{};
   int files = 0;
   int folders = 0;
   int bytes = 0;
 
   void add(Difference row, Entry source, [Entry? target]) {
     sources.add(folder.child(row.path));
-    if (target != null) replace[row.path] = target;
+    if (kind != JobKind.sync || target != null) {
+      seen[row.path] = Seen(source, dest: target, tree: row.tree);
+    }
     files += row.tree?.files ?? 1;
     if (source.kind == EntryKind.dir) folders += 1 + (row.tree?.dirs ?? 0);
     bytes += row.tree?.bytes ?? source.size;
@@ -113,23 +118,15 @@ class Plan {
   bool get dangerous =>
       empty.isNotEmpty || removals.any((b) => b.kind == JobKind.delete);
   late final jobs = <JobSpec>[
-    for (final batch in [right, left])
+    for (final batch in [right, left, ...removals])
       if (batch.sources.isNotEmpty)
         JobSpec(
-          kind: JobKind.sync,
+          kind: batch.kind,
           sources: batch.sources,
           base: batch.folder,
           dest: batch.destination,
           leaveOut: query.leaveOut,
-          replace: batch.replace,
+          seen: batch.seen,
         ),
-    for (final kind in removals.map((batch) => batch.kind).toSet())
-      JobSpec(
-        kind: kind,
-        sources: [
-          for (final batch in removals)
-            if (batch.kind == kind) ...batch.sources,
-        ],
-      ),
   ];
 }

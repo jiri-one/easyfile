@@ -56,7 +56,7 @@ Future<bool> reviewChanges(BuildContext context, Plan plan) async {
                     style: bold,
                   ),
                   details(batch),
-                  Text(t.compareReplace(fmt.number(batch.replace.length))),
+                  Text(t.compareReplace(fmt.number(batch.seen.length))),
                   const Divider(height: 8),
                 ],
               for (final batch in plan.removals) ...[

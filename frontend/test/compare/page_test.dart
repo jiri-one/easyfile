@@ -86,7 +86,8 @@ void main() {
           left.child(a.path),
           left.child(b.path),
         ]);
-        expect(client.starts.first.replace[a.path], same(a.right));
+        expect(client.starts.first.seen[a.path]!.source, same(a.left));
+        expect(client.starts.first.seen[a.path]!.dest, same(a.right));
         expect(client.starts.last.sources, [right.child(c.path)]);
         expect(find.textContaining('50%'), findsNWidgets(2));
         await press(tester, LogicalKeyboardKey.keyJ, ctrl: true);
@@ -276,7 +277,8 @@ void main() {
       await press(tester, LogicalKeyboardKey.arrowLeft);
       await press(tester, LogicalKeyboardKey.enter);
       await press(tester, LogicalKeyboardKey.enter);
-      expect(client.starts.single.replace[a.path], same(a.left));
+      expect(client.starts.single.seen[a.path]!.source, same(a.right));
+      expect(client.starts.single.seen[a.path]!.dest, same(a.left));
     },
   );
 
