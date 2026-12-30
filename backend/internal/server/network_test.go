@@ -332,7 +332,7 @@ func TestVerifiedSmallDownload(t *testing.T) {
 	if err != nil || string(b) != "before" {
 		t.Fatal(err)
 	}
-	if _, err = c.OpenSnapshot(ctx, file, d.Entry); files.CodeOf(err) != files.Invalid {
+	if _, err = c.OpenSnapshot(ctx, file, d.Entry); files.CodeOf(err) != files.Changed {
 		t.Fatal("changed source accepted", err)
 	}
 }
