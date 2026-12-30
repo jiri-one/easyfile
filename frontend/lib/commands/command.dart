@@ -103,6 +103,27 @@ enum Command {
   final IconData? icon;
   List<String> bindings(Settings settings) =>
       settings.keyBindings[name] ?? defaults;
+
+  Command? get movement => switch (this) {
+    up || rangeUp => up,
+    down || rangeDown => down,
+    pageUp || rangePageUp => pageUp,
+    pageDown || rangePageDown => pageDown,
+    first || rangeFirst => first,
+    last || rangeLast => last,
+    _ => null,
+  };
+
+  int targetRow(int cursor, int page, int length) => switch (this) {
+    up => cursor - 1,
+    down => cursor + 1,
+    pageUp => cursor - page,
+    pageDown => cursor + page,
+    first => 0,
+    last => length - 1,
+    _ => throw StateError('Not a movement: $name'),
+  };
+
   String label(AppLocalizations t) => switch (this) {
     up => t.cmdUp,
     down => t.cmdDown,

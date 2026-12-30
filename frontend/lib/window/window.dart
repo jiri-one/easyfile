@@ -243,7 +243,7 @@ class _FileWindowState extends State<FileWindow> {
     }
     if (command != null) {
       if (event is! KeyRepeatEvent ||
-          command.index <= Command.rangeLast.index ||
+          command.movement != null ||
           command == Command.insert) {
         run(command);
       }

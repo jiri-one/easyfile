@@ -280,6 +280,103 @@ void main() {
     expect(find.text('≠'), findsNothing);
   });
 
+  testWidgets('Delete reveals and marks the off-screen row in one step', (
+    tester,
+  ) async {
+    await open(tester, size: large);
+    client.send([
+      for (var i = 0; i < 80; i++)
+        Difference('file-$i.txt', right: file('file-$i.txt')),
+      done,
+    ]);
+    await tester.pumpAndSettle();
+    final list = find.byType(ListView);
+    Future<void> scrollAway() async {
+      await tester.drag(list, const Offset(0, -1800));
+      await tester.pumpAndSettle();
+      expect(find.text('file-0.txt'), findsNothing);
+    }
+
+    await scrollAway();
+    await press(tester, LogicalKeyboardKey.delete);
+    expect(find.text('file-0.txt'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.delete);
+    expect(find.byIcon(Icons.delete_outline), findsNothing);
+    await scrollAway();
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(find.text('file-0.txt'), findsOneWidget);
+    await scrollAway();
+    await press(tester, LogicalKeyboardKey.space);
+    expect(find.text('file-0.txt'), findsOneWidget);
+    expect(find.text('Selected: 1'), findsOneWidget);
+  });
+
+  testWidgets('the removal key takes priority over the extras switch', (
+    tester,
+  ) async {
+    settings.keyBindings['trash'] = ['Alt+T'];
+    await open(tester);
+    client.send([c, Difference('other', right: file('other')), done]);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.digit2, alt: true);
+    expect(find.byTooltip('Extra files to the trash (Alt+T)'), findsNothing);
+    expect(find.textContaining('Alt+T to remove'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.keyT, alt: true);
+    await press(tester, LogicalKeyboardKey.f5);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(client.starts.single.sources, [right.child('other')]);
+  });
+
+  testWidgets('reassigned commands hide conflicting page shortcuts', (
+    tester,
+  ) async {
+    settings.keyBindings.addAll({
+      'view': ['Alt+C'],
+      'select': ['Alt+L'],
+      'down': ['Alt+2'],
+      'pin2': [],
+      'trash': ['Left'],
+    });
+    await open(tester);
+    client.send([b, c, done]);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Compare contents (Alt+C)'), findsNothing);
+    expect(find.byTooltip('To the right (Alt+2)'), findsNothing);
+    expect(find.byTooltip('Leave out · .git *.tmp (Alt+L)'), findsNothing);
+    expect(find.textContaining('← or →'), findsNothing);
+    await press(tester, LogicalKeyboardKey.digit2, alt: true);
+    await press(tester, LogicalKeyboardKey.keyC, alt: true);
+    expect(client.viewed.single, right.child(c.path));
+    await press(tester, LogicalKeyboardKey.escape);
+    await press(tester, LogicalKeyboardKey.keyL, alt: true);
+    expect(find.text('Selected: 1'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+  });
+
+  testWidgets('Enter and Esc work even after panel open and cancel change', (
+    tester,
+  ) async {
+    settings.keyBindings.addAll({
+      'open': ['F12'],
+      'cancel': ['F11'],
+    });
+    await open(tester);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.textContaining('Comparison stopped'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+    client.send([b, done]);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.f12);
+    expect(find.text('Start'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.text('Start'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(client.starts.single.sources, [left.child(b.path)]);
+  });
+
   testWidgets('a file against a folder says why it stays', (tester) async {
     await open(tester);
     client.send([

@@ -76,20 +76,14 @@ extension _Actions on _FileWindowState {
     final target = other.folder;
     final row = p.current;
     final t = AppLocalizations.of(context);
-    if (command.index <= Command.rangeLast.index) {
-      final range = command.index >= Command.rangeUp.index;
-      final move = Command.values[command.index % Command.rangeUp.index];
+    if (command.movement case final move?) {
       if (p.search.isNotEmpty && (move == Command.up || move == Command.down)) {
         p.find(p.search, step: move == Command.up ? -1 : 1);
       } else {
-        p.move(switch (move) {
-          Command.up => p.cursor - 1,
-          Command.down => p.cursor + 1,
-          Command.pageUp => p.cursor - p.page,
-          Command.pageDown => p.cursor + p.page,
-          Command.first => 0,
-          _ => p.length - 1,
-        }, range: range);
+        p.move(
+          move.targetRow(p.cursor, p.page, p.length),
+          range: move != command,
+        );
       }
       return;
     }

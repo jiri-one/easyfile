@@ -14,6 +14,7 @@ import '../ui/ui.dart';
 import '../viewer/viewer.dart';
 import 'controller.dart';
 import 'dialogs.dart';
+import 'keys.dart';
 import 'options.dart';
 import 'plan.dart';
 import 'rows.dart';
@@ -37,13 +38,14 @@ class _ComparePage extends StatefulWidget {
 class _ComparePageState extends State<_ComparePage> {
   late final _services = Services.of(context);
   late final _settings = _services.settings;
-  late final _keys = shortcuts(_settings);
+  late final _keys = CompareKeys(_settings);
   late final _controller = CompareController(
     _services.backend,
     CompareQuery(widget.left, widget.right, leaveOut: _settings.leaveOut),
   );
   late final _field = TextEditingController(text: _settings.leaveOut);
   final _table = FocusNode();
+  final _list = GlobalKey<CompareTableState>();
   final _editing = FocusNode();
   Timer? _typing;
   Differences get rows => _controller.rows;
@@ -119,7 +121,7 @@ class _ComparePageState extends State<_ComparePage> {
   }
 
   void _menu() {
-    if (!_controller.busy) chooseChange(context, _controller, _view);
+    if (!_controller.busy) chooseChange(context, _controller, _view, _keys);
   }
 
   Plan? get _ready {
@@ -144,53 +146,64 @@ class _ComparePageState extends State<_ComparePage> {
     final key = shortcut(event);
     if (key == null) return KeyEventResult.ignored;
     final command = _keys[key];
+    final local = _keys.local(key);
     if (command == Command.cancel && _controller.running) {
       _controller.stop();
     } else if (command == Command.jobs) {
       showJobs(context);
-    } else if (key == 'Alt+L' && !_controller.busy) {
+    } else if (local == 'Alt+L' && !_controller.busy) {
       _editing.requestFocus();
     } else if (command == Command.reload) {
       _compare();
       _table.requestFocus();
-    } else if (key == 'Alt+C') {
+    } else if (local == 'Alt+C') {
       _content();
-    } else if (key == 'Alt+T') {
+    } else if (local == 'Alt+T') {
       _extras();
-    } else if (const ['Alt+1', 'Alt+2', 'Alt+3'].contains(key)) {
-      _direction(Direction.values[int.parse(key.substring(4)) - 1]);
+    } else if (local == 'Alt+1') {
+      _direction(Direction.both);
+    } else if (local == 'Alt+2') {
+      _direction(Direction.right);
+    } else if (local == 'Alt+3') {
+      _direction(Direction.left);
     } else if (_editing.hasFocus) {
       return KeyEventResult.ignored;
     } else if (command == Command.view) {
+      _list.currentState?.reveal();
       _view?.call();
     } else if (command == Command.copy ||
         command == Command.open && _table.hasPrimaryFocus) {
       if (event is KeyDownEvent) _review();
     } else if (!_table.hasPrimaryFocus) {
       return KeyEventResult.ignored;
-    } else if (key == 'Right' || key == 'Left' || command == Command.trash) {
-      final action = key == 'Right'
+    } else if (local == 'Right' ||
+        local == 'Left' ||
+        command == Command.trash) {
+      final action = local == 'Right'
           ? Change.right
-          : key == 'Left'
+          : local == 'Left'
           ? Change.left
           : Change.remove;
-      if (event is KeyDownEvent) _change((r) => r.set(action, toggle: true));
+      if (event is KeyDownEvent) {
+        _change((r) => r.set(action, toggle: true));
+        if (rows.selected.isEmpty || rows.selected.contains(rows.current)) {
+          _list.currentState?.reveal();
+        }
+      }
     } else if (command == Command.fileMenu) {
+      _list.currentState?.reveal();
       _menu();
     } else if (command == Command.select || command == Command.insert) {
+      _list.currentState?.reveal();
       rows.toggle(advance: command == Command.insert);
     } else if (command == Command.all || command == Command.none) {
       rows.select(command == Command.all);
-    } else if (command != null && command.index <= Command.rangeLast.index) {
-      final move = Command.values[command.index % Command.rangeUp.index];
-      rows.move(switch (move) {
-        Command.up => rows.cursor - 1,
-        Command.down => rows.cursor + 1,
-        Command.pageUp => rows.cursor - rows.page,
-        Command.pageDown => rows.cursor + rows.page,
-        Command.first => 0,
-        _ => rows.items.length - 1,
-      }, range: command.index >= Command.rangeUp.index);
+    } else if (command?.movement case final move?) {
+      rows.move(
+        move.targetRow(rows.cursor, rows.page, rows.items.length),
+        range: move != command,
+      );
+      _list.currentState?.reveal();
     } else {
       return KeyEventResult.ignored;
     }
@@ -212,7 +225,10 @@ class _ComparePageState extends State<_ComparePage> {
     final running = _controller.running;
     final busy = _controller.busy;
     final field = Tooltip(
-      message: withKeys('${t.compareIgnore} · .git *.tmp', 'Alt+L'),
+      message: withKeys(
+        '${t.compareIgnore} · .git *.tmp',
+        _keys.local('Alt+L'),
+      ),
       child: FileField(
         t.compareIgnore,
         controller: _field,
@@ -228,8 +244,8 @@ class _ComparePageState extends State<_ComparePage> {
       message: withKeys(
         t.compareSummary,
         [
-          ...Command.open.bindings(_settings),
-          ...Command.copy.bindings(_settings),
+          ..._keys.forCommand(Command.open),
+          ..._keys.forCommand(Command.copy),
         ].join(', '),
       ),
       child: FileButton(
@@ -253,33 +269,30 @@ class _ComparePageState extends State<_ComparePage> {
             if (rows.selected.isNotEmpty)
               ToolButton(
                 Icons.more_vert,
-                withKeys(
-                  t.compareChoose,
-                  Command.fileMenu.bindings(_settings).join(', '),
-                ),
+                _keys.label(t.compareChoose, Command.fileMenu),
                 busy ? null : _menu,
               ),
             if (!isPhone(context))
               ToolButton(
                 Icons.visibility_outlined,
-                Command.view.tooltip(context, _settings),
+                _keys.label(t.cmdView, Command.view),
                 _view,
               ),
             ToolButton(
               Icons.pending_actions,
-              Command.jobs.tooltip(context, _settings),
+              _keys.label(t.cmdJobs, Command.jobs),
               () => showJobs(context),
             ),
             if (running)
               ToolButton(
                 Icons.stop_outlined,
-                withKeys(t.opStop, 'Esc'),
+                _keys.label(t.opStop, Command.cancel),
                 _controller.stop,
               )
             else
               ToolButton(
                 Icons.refresh,
-                Command.reload.tooltip(context, _settings),
+                _keys.label(t.cmdReload, Command.reload),
                 busy ? null : _compare,
               ),
           ],
@@ -296,6 +309,7 @@ class _ComparePageState extends State<_ComparePage> {
                         ignoring: busy,
                         child: CompareOptions(
                           _controller,
+                          keys: _keys,
                           direction: _direction,
                           extras: _extras,
                           content: _content,
@@ -306,7 +320,13 @@ class _ComparePageState extends State<_ComparePage> {
                   ),
                 ),
                 Expanded(
-                  child: CompareTable(_controller, _table, _menu, _changed),
+                  child: CompareTable(
+                    _controller,
+                    _table,
+                    _menu,
+                    _changed,
+                    key: _list,
+                  ),
                 ),
                 ColoredBox(
                   color: wash,

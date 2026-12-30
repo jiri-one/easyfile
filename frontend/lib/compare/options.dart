@@ -4,9 +4,9 @@ import '../backend/address.dart';
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
-import '../services.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
+import 'keys.dart';
 import 'path.dart';
 import 'plan.dart';
 
@@ -14,12 +14,14 @@ class CompareOptions extends StatelessWidget {
   const CompareOptions(
     this.controller, {
     super.key,
+    required this.keys,
     required this.direction,
     required this.extras,
     required this.content,
     required this.field,
   });
   final CompareController controller;
+  final CompareKeys keys;
   final ValueChanged<Direction> direction;
   final VoidCallback extras;
   final VoidCallback content;
@@ -30,7 +32,8 @@ class CompareOptions extends StatelessWidget {
     final rows = controller.rows;
     final t = AppLocalizations.of(context);
     final query = controller.query;
-    final settings = Services.of(context).settings;
+    final remove = keys.forCommand(Command.trash).firstOrNull;
+    final view = keys.forCommand(Command.view).firstOrNull;
     final compact = MediaQuery.sizeOf(context).width < 900;
     final permanent = controller.permanent(
       rows.direction == Direction.right ? query.right : query.left,
@@ -53,7 +56,7 @@ class CompareOptions extends StatelessWidget {
       return Semantics(
         selected: current,
         child: Tooltip(
-          message: withKeys(label, key),
+          message: withKeys(label, keys.local(key)),
           child: OutlinedButton(
             style: OutlinedButton.styleFrom(
               foregroundColor: current ? Colors.white : ink,
@@ -104,7 +107,7 @@ class CompareOptions extends StatelessWidget {
       String key,
       VoidCallback onPressed,
     ) => Tooltip(
-      message: withKeys(label, key),
+      message: withKeys(label, keys.local(key)),
       child: TextButton.icon(
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -161,17 +164,19 @@ class CompareOptions extends StatelessWidget {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Wrap(spacing: 8, children: checks),
-                Text(
-                  rows.current?.mismatched ?? false
-                      ? t.compareMismatch
-                      : t.compareHint(
-                          Command.trash.bindings(settings).firstOrNull ??
-                              t.cmdDelete,
-                          Command.view.bindings(settings).firstOrNull ??
-                              t.cmdView,
-                        ),
-                  style: const TextStyle(color: secondaryInk, fontSize: 12),
-                ),
+                if (rows.current?.mismatched ?? false)
+                  Text(
+                    t.compareMismatch,
+                    style: const TextStyle(color: secondaryInk, fontSize: 12),
+                  )
+                else if (remove != null &&
+                    view != null &&
+                    keys['Left'] == null &&
+                    keys['Right'] == null)
+                  Text(
+                    t.compareHint(remove, view),
+                    style: const TextStyle(color: secondaryInk, fontSize: 12),
+                  ),
               ],
             ),
           ],

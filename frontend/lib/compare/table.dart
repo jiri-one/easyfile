@@ -27,10 +27,10 @@ class CompareTable extends StatefulWidget {
   final VoidCallback changed;
 
   @override
-  State<CompareTable> createState() => _CompareTableState();
+  State<CompareTable> createState() => CompareTableState();
 }
 
-class _CompareTableState extends State<CompareTable> {
+class CompareTableState extends State<CompareTable> {
   final _scroll = ScrollController();
   Differences get rows => widget.controller.rows;
   int? _cursor;
@@ -43,7 +43,7 @@ class _CompareTableState extends State<CompareTable> {
     super.dispose();
   }
 
-  void _reveal() {
+  void reveal() {
     if (!mounted || !_scroll.hasClients) return;
     final scroll = _scroll.position;
     final top = rows.cursor * _extent;
@@ -97,7 +97,7 @@ class _CompareTableState extends State<CompareTable> {
             _cursor = rows.cursor;
             _extent = extent;
             _viewport = viewport;
-            WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+            WidgetsBinding.instance.addPostFrameCallback((_) => reveal());
           }
           final data = _Columns(box.maxWidth, compact, font, fmt);
           return Column(

@@ -8,6 +8,7 @@ import '../operations/common.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
+import 'keys.dart';
 import 'plan.dart';
 import 'status.dart';
 
@@ -79,12 +80,12 @@ Future<void> chooseChange(
   BuildContext context,
   CompareController controller,
   VoidCallback? view,
+  CompareKeys keys,
 ) async {
   final rows = controller.rows;
   final row = rows.current;
   if (row == null) return;
   final t = AppLocalizations.of(context);
-  final settings = Services.of(context).settings;
   final fmt = Formats.of(context);
   final targets = rows.selected.isEmpty ? [row] : rows.selected;
   final chosen = rows.selected.isEmpty ? rows.choice(row) : Change.skip;
@@ -152,12 +153,12 @@ Future<void> chooseChange(
               Icon(
                 trash ? Icons.delete_outline : Icons.delete_forever_outlined,
               ),
-              withKeys(
+              keys.label(
                 [
                   if (trash) t.cmdTrash,
                   if (deletes) t.cmdPermanent,
                 ].join(' / '),
-                Command.trash.bindings(settings).join(', '),
+                Command.trash,
               ),
             ),
           ])
@@ -176,7 +177,7 @@ Future<void> chooseChange(
               },
               child: option(
                 const Icon(Icons.visibility_outlined),
-                Command.view.tooltip(context, settings),
+                keys.label(t.cmdView, Command.view),
               ),
             ),
         ],
