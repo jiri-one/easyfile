@@ -228,39 +228,44 @@ void main() {
     expect(s.client.requests, List.filled(4, folder));
   });
 
-  testWidgets('a job updates free space in both folders on the same mount', (
-    tester,
-  ) async {
-    final s = Screen();
-    const folders = [Location('/home/a'), Location('/home/b')];
-    s.settings.panels = [
-      for (final folder in folders)
-        {
-          'tabs': [folder.toJson()],
-        },
-    ];
-    Space space(int free) =>
-        Space(mount: '/home', type: 'ext4', free: free, total: 100);
-    s.client.space = space(75);
-    await s.show(tester);
-    expect(find.textContaining('75 B free'), findsNWidgets(2));
-    s.client.space = space(50);
-    s.backend.completed.add(
-      Job.fromJson({
-        'id': 'trash',
-        'kind': 'trash',
-        'state': 'done',
-        'machine': 'local',
-        'sources': [folders.first.child('budget.txt').toJson()],
-        'speed': 0,
-        'current': '',
-        'started': 0,
-        'finished': 1,
-        'errorCount': 0,
-      }),
-    );
-    await tester.pumpAndSettle();
-    expect(find.textContaining('50 B free'), findsNWidgets(2));
-    expect(s.client.requests, [...folders, ...folders]);
-  });
+  for (final (type, source) in [
+    ('ext4', const Location('/home/a/budget.txt')),
+    ('nfs4', const Location('/srv/a/budget.txt', fs: 'nas')),
+  ]) {
+    testWidgets('a job updates both folders on the same $type mount', (
+      tester,
+    ) async {
+      final s = Screen();
+      const folders = [Location('/home/a'), Location('/home/b')];
+      s.settings.panels = [
+        for (final folder in folders)
+          {
+            'tabs': [folder.toJson()],
+          },
+      ];
+      Space space(int free) =>
+          Space(mount: '/home', type: type, free: free, total: 100);
+      s.client.space = space(75);
+      await s.show(tester);
+      expect(find.textContaining('75 B free'), findsNWidgets(2));
+      s.client.space = space(50);
+      s.backend.completed.add(
+        Job.fromJson({
+          'id': 'trash',
+          'kind': 'trash',
+          'state': 'done',
+          'machine': source.fs,
+          'sources': [source.toJson()],
+          'speed': 0,
+          'current': '',
+          'started': 0,
+          'finished': 1,
+          'errorCount': 0,
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('50 B free'), findsNWidgets(2));
+      expect(s.client.requests, [...folders, ...folders]);
+    });
+  }
 }

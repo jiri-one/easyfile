@@ -79,13 +79,16 @@ class PanelTabs extends ChangeNotifier {
   void _completed(Job job) {
     if (panel.offline || panel.results) return;
     final mount = panel.space?.mount;
+    final nfs = panel.space?.type.startsWith('nfs') ?? false;
     bool affected(Location folder) =>
         folder == panel.folder ||
         folder.fs == panel.folder.fs &&
             mount != null &&
             (mount == '/' ||
                 folder.path == mount ||
-                folder.path.startsWith('$mount/'));
+                folder.path.startsWith('$mount/')) ||
+        // The NFS server copies between its own folders, which have other paths.
+        nfs && panel.folder.isLocal && !folder.isLocal;
 
     final dest = job.dest;
     if (dest != null &&
