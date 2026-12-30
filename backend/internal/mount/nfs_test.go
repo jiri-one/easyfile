@@ -52,23 +52,25 @@ func TestMapMountedNFS(t *testing.T) {
 	}
 	disk := &local.FS{}
 	conns := []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "127.0.0.1:13279"}}
-	for _, different := range []bool{false, true} {
+	for _, c := range []struct {
+		before, after int64
+		same          bool
+	}{{0, 0, true}, {1, 1, false}, {-1, -1, false}, {-1, 0, true}, {-1, 1, true}} {
+		shift := c.before
 		r := folders{FS: disk, remote: remoteFolder{
 			stat: func(ctx context.Context, p string) (files.Details, error) {
 				if p != "/srv/data" {
 					t.Error(p)
 				}
 				d, err := disk.Stat(ctx, here)
-				if different {
-					d.Entry.Modified++
-				}
+				d.Entry.Modified += shift
+				shift = c.after
 				return d, err
 			}}}
 		locations := []api.Location{{Path: here + "/a"}, {Path: here + "/sleeping/b"}, {Path: here + "2/c"}}
 		Map(t.Context(), file, conns, r, locations, false)
-		if different && locations[0].FS != "" ||
-			!different && locations[0] != (api.Location{FS: "nas", Path: "/srv/data/a"}) {
-			t.Fatal(locations)
+		if want := (api.Location{FS: "nas", Path: "/srv/data/a"}); (locations[0] == want) != c.same {
+			t.Fatal(c, locations)
 		}
 		if locations[1].FS != "" || locations[2].FS != "" {
 			t.Fatal("mapped another mount")
@@ -85,6 +87,29 @@ func TestMapMountedNFS(t *testing.T) {
 	Map(ctx, file, conns, r, locations, false)
 	if locations[0].FS != "" {
 		t.Fatal("mapped a slow server")
+	}
+}
+
+func TestMapWakesAutomount(t *testing.T) {
+	share, bin, table := t.TempDir(), t.TempDir(), t.TempDir()+"/mountinfo"
+	idle := "1 0 0:1 / " + share + " rw - autofs systemd rw\n"
+	probe := "#!/bin/sh\necho \"2 1 0:2 / $2 rw - nfs4 nas:/srv/data rw\" >> \"$TABLE\"\n"
+	for file, text := range map[string]string{table: idle, bin + "/stat": probe} {
+		if err := os.WriteFile(file, []byte(text), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("TABLE", table)
+	disk := &local.FS{}
+	r := folders{FS: disk, remote: remoteFolder{stat: func(ctx context.Context, _ string) (files.Details, error) { return disk.Stat(ctx, share) }}}
+	locations := []api.Location{{Path: share + "/a"}, {Path: share + "/b"}}
+	Map(t.Context(), table, []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}, r, locations, false)
+	if locations[0] != (api.Location{FS: "nas", Path: "/srv/data/a"}) || locations[1].FS != "nas" {
+		t.Fatal(locations)
+	}
+	if text, _ := os.ReadFile(table); strings.Count(string(text), "nfs4") != 1 {
+		t.Fatalf("woken more than once: %s", text)
 	}
 }
 

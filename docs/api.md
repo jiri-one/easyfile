@@ -247,7 +247,7 @@ The backend of the app chooses where to run a job.
 2. When they are on two other backends, the target pulls directly from the source. If that fails because the machines cannot connect in this direction, copy, move and pack try a push from the source. Unpack requires a pull. If the machines cannot reach each other the job fails with `offline`.
 3. Anything else runs here.
 
-A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend verifies the mount and resolves parent links locally. A path that leaves the mount stays local.
+A folder mounted over NFS counts as a folder of the NFS server when that machine is a connection, so case 1 also covers a copy from `/mnt/nfs1` to `/mnt/nfs2`. The backend wakes an idle automount, verifies the mount and resolves parent links locally. A path that leaves the mount stays local.
 
 For a direct transfer the app’s backend sends one `peer` with the job. All locations with `"fs": "peer"` refer to that machine. In a pull, the job sent to the target looks like this.
 

@@ -13,6 +13,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"golang.org/x/sys/unix"
 )
 
 type Resolver interface {
@@ -22,13 +23,14 @@ type Resolver interface {
 type export struct {
 	id                    uint64
 	mount, host, ip, root string
+	idle                  bool
 }
 
 func exports(file string) []export {
 	table, _ := local.Mounts(file)
 	var out []export
 	for _, m := range table {
-		e := export{id: m.ID, mount: local.Encode(m.Path)}
+		e := export{id: m.ID, mount: local.Encode(m.Path), idle: m.Type == "autofs"}
 		if m.Type == "nfs" || m.Type == "nfs4" {
 			name := m.Source
 			if i := strings.Index(name, ":/"); i > 0 {
@@ -64,8 +66,8 @@ func sameFolder(ctx context.Context, r Resolver, e export, id string) bool {
 	if err != nil {
 		return false
 	}
-	a, err := remote.Stat(ctx, there.Path)
-	if err != nil || a.Entry.Kind != files.Dir || a.Inode == 0 {
+	before, err := remote.Stat(ctx, there.Path)
+	if err != nil || before.Entry.Kind != files.Dir || before.Inode == 0 {
 		return false
 	}
 	here := api.Location{FS: api.Local, Path: e.mount}
@@ -73,9 +75,20 @@ func sameFolder(ctx context.Context, r Resolver, e export, id string) bool {
 	if err != nil {
 		return false
 	}
-	b, err := disk.Stat(ctx, here.Path)
-	return err == nil && b.Entry.Kind == files.Dir && a.Inode == b.Inode &&
-		a.Entry.Size == b.Entry.Size && a.Entry.Modified == b.Entry.Modified
+	// NFS would otherwise answer from its cache for up to a minute.
+	var fresh unix.Statx_t
+	unix.Statx(unix.AT_FDCWD, local.Decode(e.mount), unix.AT_STATX_FORCE_SYNC, unix.STATX_BASIC_STATS, &fresh)
+	now, err := disk.Stat(ctx, here.Path)
+	if err != nil || now.Entry.Kind != files.Dir || now.Inode != before.Inode {
+		return false
+	}
+	if now.Entry.Size == before.Entry.Size && now.Entry.Modified == before.Entry.Modified {
+		return true
+	}
+	// The folder may have changed in between.
+	after, err := remote.Stat(ctx, there.Path)
+	return err == nil && after.Inode == now.Inode &&
+		before.Entry.Modified < now.Entry.Modified && now.Entry.Modified <= after.Entry.Modified
 }
 
 type probe struct {
@@ -140,10 +153,10 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 		return
 	}
 	table := exports(file)
-	if !slices.ContainsFunc(table, func(e export) bool { return e.host != "" }) {
+	if !slices.ContainsFunc(table, func(e export) bool { return e.host != "" || e.idle }) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	// Link resolution can block indefinitely on a disconnected mount.
 	select {
@@ -155,7 +168,7 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 	done := make(chan struct{})
 	go func() {
 		defer func() { <-resolving; close(done) }()
-		mapPaths(ctx, table, connections, r, mapped, lastIsFolder)
+		mapPaths(ctx, file, table, connections, r, mapped, lastIsFolder)
 	}()
 	select {
 	case <-ctx.Done():
@@ -164,7 +177,9 @@ func Map(ctx context.Context, file string, connections []api.Connection,
 	}
 }
 
-func mapPaths(ctx context.Context, table []export, connections []api.Connection, r Resolver, locations []api.Location, lastIsFolder bool) {
+func mapPaths(ctx context.Context, file string, table []export, connections []api.Connection,
+	r Resolver, locations []api.Location, lastIsFolder bool) {
+	woken := make(map[string]bool)
 	verified := make(map[export]string)
 	parents := make(map[string]string)
 	for i, l := range locations {
@@ -173,6 +188,13 @@ func mapPaths(ctx context.Context, table []export, connections []api.Connection,
 		}
 		p := path.Clean(l.Path)
 		e := containing(table, p)
+		if e.idle && !woken[e.mount] {
+			woken[e.mount] = true
+			if local.ProbeMount(ctx, local.Decode(e.mount)) == nil {
+				table = exports(file)
+				e = containing(table, p)
+			}
+		}
 		if e.host == "" {
 			continue
 		}
