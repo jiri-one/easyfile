@@ -153,6 +153,7 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 | `trash`, `delete` | `sources` only. `trash` fails with `no_trash` where there is none. |
 | `pack` | `sources` into the archive `dest`; its extension gives the format: `.zip`, `.tar.gz`, `.tar.zst`. |
 | `unpack` | the archive `sources[0]` into the folder `dest`. Also reads `.tar`, `.tar.bz2`, `.tar.xz` and the short names `.tgz`, `.tbz2`, `.txz`, `.tzst`. |
+| `sync` | `sources` into the folder `dest` under the paths they have below `base`, see [Comparing folders](#comparing-folders). |
 
 `conflicts` says what happens to files that already exist: `ask`, `overwrite`, `newer` (overwrite older ones), `skip` or `rename` (keep both). Existing folders are merged. Files of the same size whose times differ only by the rounding of the target disk count as equally old.
 
@@ -406,3 +407,59 @@ Links are found but never followed. An unreadable starting folder returns an HTT
 ```
 
 For a text search each result includes the first match’s one-based `line`, zero-based byte `offset` in the original file and up to 200 characters of the line in `text`. The last line says how many files were looked at and how many files and folders could not be read.
+
+## Comparing folders
+
+`POST /v1/compare` compares two folders with everything below them and answers with one JSON object per line as the differences are found. Closing the request stops it. Socket only.
+
+```json
+{
+  "left": {"fs": "local", "path": "/home/ann/notes"},
+  "right": {"fs": "nas", "path": "/srv/notes"},
+  "content": false,
+  "leaveOut": ".git *.tmp"
+}
+```
+
+Two files are the same when their size and time match. Times that differ only by the rounding of a disk count as equal. With `content`, files of the same size are the same when their contents match, whatever their times say. Every machine with EasyFile reads its own files for that. Links are the same when they have the same target. Comparing a folder with itself or with a folder inside it is `invalid`.
+
+`leaveOut` holds names to ignore, with everything in them: patterns with `*` and `?` that match the whole name without regard to case, separated by spaces, one with a space in quotes. A wrong pattern returns `invalid` with a message that starts with `leaveOut: `. Trash folders, `lost+found` and unfinished copies are always left out, and so are sockets, pipes and devices.
+
+```json
+{"path": "2026/plan.md", "left": {…}, "right": {…}, "newer": "left"}
+{"path": "photos", "left": {…}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104}}
+{"path": "private", "side": "right", "error": {"code": "denied", "message": "permission denied", "path": "/srv/notes/private"}}
+{"progress": {"files": 12000, "bytes": 5368709120}}
+{"done": {"same": 48100, "left": 48145, "right": 48105}}
+```
+
+- `path` is relative to both folders. `left` and `right` are entries. One is missing when the file is only on the other side.
+- `newer` is the side with the later time. It is missing when the times are equal or the kinds differ.
+- A folder on one side only is a single line. `tree` counts what is in it, and `"leftOut": true` says that `leaveOut` applied to something in it.
+- `error` names a folder or file that could not be read on that `side`. Nothing at or below that path is compared or reported as missing.
+- `progress` comes about once a second: the files looked at and the bytes read for their contents.
+- `done` ends a complete comparison: files that are the same, and all files on each side. A stream that ends without it is not complete.
+
+An unreadable starting folder returns an HTTP error.
+
+`POST /v1/checksums` `{"paths": […]}` reads up to 1,024 files of this machine and answers with one line for each in the same order, as soon as it is known: `{"sha256": "9f86d0…"}` or `{"error": …}`. Backends use it for `content`. A transfer ticket does not allow it.
+
+A `sync` job copies what the comparison has found in one direction:
+
+```json
+{
+  "kind": "sync",
+  "base": {"fs": "local", "path": "/home/ann/notes"},
+  "sources": [
+    {"fs": "local", "path": "/home/ann/notes/2026/plan.md"},
+    {"fs": "local", "path": "/home/ann/notes/photos"}
+  ],
+  "dest": {"fs": "nas", "path": "/srv/notes"},
+  "leaveOut": ".git *.tmp",
+  "replace": {"2026/plan.md": {"kind": "file", "size": 4102, "modified": 1735459200000000000}}
+}
+```
+
+Every source lies below `base` and goes to the same relative path below `dest`, whose parent folder must exist. `replace` lists the files and links that may be replaced, by their relative path, as the user has seen them: `kind`, `size`, `modified` and the `target` of a link. Any other existing file, and one that has changed since, stays as it is and is reported as `exists`. The job never asks, so `conflicts` and `name` are not allowed. `leaveOut` applies inside the copied folders. In every other respect it is a copy: where it runs, how it resumes, retry and undo. The job carries its `base`. A machine whose backend does not know this kind yet, or `checksums`, gives `update_needed`.
+
+Files to remove go to ordinary `trash` and `delete` jobs.
