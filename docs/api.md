@@ -9,7 +9,7 @@ The app talks only to the backend of its own machine. That backend browses the o
 
 ## Basics
 
-Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to 30 seconds for more data of a request, then it answers `offline` and the sender can repeat it. The body limit is 16 MiB, or 256 KiB with a transfer ticket. Pairing has its own limits.
+Bodies are JSON. Times are Unix nanoseconds, sizes are bytes, both as integers. The backend waits up to 30 seconds for more data of a request, then it answers `offline` and the sender can repeat it. The body limit is 16 MiB, or 256 KiB with a transfer ticket. For `POST /v1/jobs` and `POST /v1/tickets` it is 64 MiB on machines with enough memory. A longer body returns `too_large`. Pairing has its own limits.
 
 Between two machines JSON travels packed. A request with `Content-Encoding: zstd` is unpacked under the same limits, and they apply to its packed size too. A request with `Accept-Encoding: zstd` gets replies longer than 1 KiB packed. Plain JSON works too.
 
@@ -49,10 +49,12 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 | `denied` | 403 | the system refuses access |
 | `not_found` | 404 | no such file, job or connection |
 | `exists` | 409 | the target exists |
+| `changed` | 409 | the file or folder is not the version that was listed |
 | `not_empty` | 409 | the folder is not empty |
 | `mounted` | 409 | a mount at or below this folder prevents moving, trashing or deleting it. `path` names the mount |
 | `no_trash` | 409 | this place has no trash |
 | `busy` | 409 | an earlier operation has to finish first |
+| `too_large` | 413 | the request names too many files |
 | `unsupported` | 422 | the place cannot do this |
 | `no_space` | 507 | the disk is full |
 | `offline` | 502 | the other machine does not answer |
@@ -101,7 +103,7 @@ An **entry**:
 | request | |
 |---|---|
 | `GET /v1/list?fs=&path=` | `{"path", "entries", "space"}`. `space` is `{"mount", "type", "free", "total"}` or missing. On a phone `mount` is the storage or the card and `type` is empty. |
-| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?, "mount"?, "fsType"?}`. Reports a link itself. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. When available, `mount` and `fsType` identify the containing mount point and file system type. |
+| `GET /v1/stat?fs=&path=` | `{"entry", "owner", "group", "inode", "device"?, "etag"?, "mounted"?, "mount"?, "fsType"?, "real"?}`. Reports a link itself. For a folder and a link to a folder, `real` is its path without links. Tickets do not get it. The optional numeric `device` is local to this machine. An inode of zero means the number is unavailable or unstable. For folders, `mounted` names a mount at or below the folder, including an automount. When available, `mount` and `fsType` identify the containing mount point and file system type. |
 | `POST /v1/stats` | `{"fs", "paths"}`. Up to 1,024 paths. Backends split requests for files and their parents into batches of up to 32 KiB of JSON, sending a longer path alone. Returns an array in order, each item either `{"details": …}` as in stat or `{"error": …}`. Each path is checked against the ticket. |
 | `POST /v1/stats?parents=1` | For local sources, the same request returns only `{"mount"?, "type"?, "inode"}` per parent folder, or `null` for a missing folder. Read and move tickets allow only the exact paths originally selected. |
 | `GET /v1/space?fs=&path=` | `{"mount", "type", "free", "total"}` for the folder, without listing its contents. |
@@ -150,7 +152,7 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 | kind | |
 |---|---|
 | `copy`, `move` | `sources` go into the folder `dest`. `name` renames a single source. |
-| `trash`, `delete` | `sources` only. `trash` fails with `no_trash` where there is none. |
+| `trash`, `delete` | `sources` only, or with `base` and `seen`, see [Comparing folders](#comparing-folders). `trash` fails with `no_trash` where there is none. |
 | `pack` | `sources` into the archive `dest`; its extension gives the format: `.zip`, `.tar.gz`, `.tar.zst`. |
 | `unpack` | the archive `sources[0]` into the folder `dest`. Also reads `.tar`, `.tar.bz2`, `.tar.xz` and the short names `.tgz`, `.tbz2`, `.txz`, `.tzst`. |
 | `sync` | `sources` into the folder `dest` under the paths they have below `base`, see [Comparing folders](#comparing-folders). |
@@ -293,7 +295,7 @@ The runner reverses its own work. Only the device that started a job can request
 {"type": "paired", "device": {…}}
 ```
 
-Job events sent to paired machines carry an empty `sources` array. The local app receives the selection. A running job is sent at most four times a second. The client sends the folders it shows, each message replaces the previous one:
+For the local app, a job carries its `sources` when it is sent for the first time and when it starts or is retried. Its other events have `null` there and the app keeps what it knows. Paired machines always get an empty array. A running job is sent at most four times a second. The client sends the folders it shows, each message replaces the previous one:
 
 ```json
 {"watch": [{"fs": "local", "path": "/home/ann"}, {"fs": "nas", "path": "/srv"}]}
@@ -422,7 +424,7 @@ For a text search each result includes the first match’s one-based `line`, zer
 }
 ```
 
-Two files are the same when their size and time match. Times that differ only by the rounding of a disk count as equal. With `content`, files of the same size are the same when their contents match, whatever their times say. Every machine with EasyFile reads its own files for that. Links are the same when they have the same target. Comparing a folder with itself or with a folder inside it is `invalid`.
+Two files are the same when their size and time match. Times that differ only by the rounding of a disk count as equal. With `content`, files of the same size are the same when their contents match, whatever their times say. Every machine with EasyFile reads its own files for that. Links are the same when they have the same target. Comparing a folder with itself or with a folder inside it is `invalid`, with a message that starts with `overlap: `. This also holds when a link or another connection to the same machine leads there. An FTP server without `MLSD` returns `unsupported`, because its listings have no exact times and can leave out what they should name.
 
 `leaveOut` holds names to ignore, with everything in them: patterns with `*` and `?` that match the whole name without regard to case, separated by spaces, one with a space in quotes. A wrong pattern returns `invalid` with a message that starts with `leaveOut: `. Trash folders, `lost+found` and unfinished copies are always left out, and so are sockets, pipes and devices.
 
@@ -436,8 +438,8 @@ Two files are the same when their size and time match. Times that differ only by
 
 - `path` is relative to both folders. `left` and `right` are entries. One is missing when the file is only on the other side.
 - `newer` is the side with the later time. It is missing when the times are equal or the kinds differ.
-- A folder on one side only is a single line. `tree` counts what is in it, and `"leftOut": true` says that `leaveOut` applied to something in it.
-- `error` names a folder or file that could not be read on that `side`. Nothing at or below that path is compared or reported as missing.
+- A folder on one side only is a single line. `tree` counts what is in it, and `"leftOut": true` says that there is more: names in `leaveOut` or something that could not be read.
+- `error` names a folder or file that could not be read on that `side`. Nothing at or below that path is compared or reported as missing. A folder around it still is.
 - `progress` comes about once a second: the files looked at and the bytes read for their contents.
 - `done` ends a complete comparison: files that are the same, and all files on each side. A stream that ends without it is not complete.
 
@@ -459,12 +461,28 @@ A `sync` job copies what the comparison has found in one direction:
   ],
   "dest": {"fs": "nas", "path": "/srv/notes"},
   "leaveOut": ".git *.tmp",
-  "replace": {"2026/plan.md": {"kind": "file", "size": 4102, "modified": 1735459200000000000}}
+  "seen": {
+    "2026/plan.md": {
+      "source": {"kind": "file", "size": 4102, "modified": 1735459200000000000},
+      "dest": {"kind": "file", "size": 3980, "modified": 1735372800000000000}
+    }
+  }
 }
 ```
 
-Every source lies below `base` and goes to the same relative path below `dest`, whose parent folder must exist. `replace` lists the files and links that may be replaced, by their relative path, as the user has seen them: `kind`, `size`, `modified` and the `target` of a link. Any other existing file, and one that has changed since, stays as it is and is reported as `exists`. The job never asks, so `conflicts` and `name` are not allowed. `leaveOut` applies inside the copied folders. In every other respect it is a copy: where it runs, how it resumes, retry and undo. The job carries its `base`. A machine whose backend does not know this kind yet, or `checksums`, gives `update_needed`.
+Every source lies below `base` and goes to the same relative path below `dest`, whose parent folder must exist. `seen` lists the files and links that may be replaced, by their relative path, with both versions as the user has seen them: `kind`, `size`, `modified` and the `target` of a link. When either is different now, nothing is replaced and the job reports `changed`. Any other existing file stays as it is and is reported as `exists`. The job never asks, so `conflicts` and `name` are not allowed. `leaveOut` applies inside the copied folders. In every other respect it is a copy: where it runs, how it resumes, retry and undo. The job carries its `base`. A machine with an older backend gives `update_needed` as soon as the comparison starts: its `stat` has no `real`.
 
-When a push resumes with a write ticket, the runner cannot read back an unconfirmed file. It reports `exists` if it cannot tell whose file it is. On FTP and SFTP, checking the target and renaming the new file are separate requests.
+On FTP and SFTP, checking the target and renaming the new file are separate requests.
 
-Files to remove go to ordinary `trash` and `delete` jobs.
+Files to remove go to ordinary `trash` and `delete` jobs, one for each side. With `base` and `seen` these remove only what the user has seen:
+
+```json
+{
+  "kind": "trash",
+  "base": {"fs": "nas", "path": "/srv/notes"},
+  "sources": [{"fs": "nas", "path": "/srv/notes/old"}],
+  "seen": {"old": {"source": {"kind": "dir"}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104}}}
+}
+```
+
+`seen` then names every source. A file or link must still be the same version. A folder must still count the same, counted without `leaveOut` and in the way of a comparison, and hold nothing that a comparison leaves out or cannot read. Everything else stays and is reported as `changed`.
