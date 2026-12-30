@@ -17,6 +17,12 @@ if mode == 'tls':
     handler.certfile = sys.argv[3]
     handler.tls_control_required = handler.tls_data_required = True
 if mode == 'old':
+    class OldFTP(FTPHandler):
+        def ftp_LIST(self, path):
+            print('LIST', file=sys.stderr, flush=True)
+            return super().ftp_LIST(path)
+
+    handler = OldFTP
     for command in ('MLSD', 'MLST', 'MFMT'):
         handler.proto_cmds.pop(command, None)
 handler.authorizer = authorizer

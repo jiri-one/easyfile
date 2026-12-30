@@ -359,9 +359,13 @@ def test_old_ftp(c):
     local.mkdir()
     (local / 'file').write_text('new')
     (c.ftp / 'file').write_text('old')
+    log = c.logs / 'old.log'
+    listings = log.read_bytes().splitlines().count(b'LIST')
+    assert listings > 0
     for src, dst, name in [(local, remote, local / 'file'), (remote, local, ('old', '/file'))]:
         fails('unsupported', c.pc.post, '/v1/compare', left=location(src), right=location(dst))
         fails('unsupported', c.pc.start_job, 'sync', [name], dst, base=location(src))
+    assert log.read_bytes().splitlines().count(b'LIST') == listings
     assert (local / 'file').read_text() == 'new' and (c.ftp / 'file').read_text() == 'old'
 
 
