@@ -132,14 +132,16 @@ func TestComparedRemovalAfterPlan(t *testing.T) {
 			tree := root + "/tree"
 			must(t, os.MkdirAll(tree+"/sub", 0700))
 			must(t, os.WriteFile(tree+"/sub/seen", []byte("seen"), 0600))
+			info, err := os.Stat(tree + "/sub/seen")
+			must(t, err)
 			spec := job(kind, "", tree)
 			spec.Base = &api.Location{Path: root}
-			spec.Seen = map[string]api.Seen{"tree": {Source: api.FileVersion{Kind: files.Dir}, Tree: &api.TreeSize{Files: 1, Dirs: 1, Bytes: 4}}}
+			spec.Seen = map[string]api.Seen{"tree": {Source: api.FileVersion{Kind: files.Dir}, Tree: &api.TreeSize{Files: 1, Dirs: 1, Bytes: 4, Modified: info.ModTime().UnixNano()}}}
 			run := folderRun{testRun: &testRun{disk: &local.FS{Home: root, DataDir: root + "/data"}}}
 			run.planned = func(Conflicts) {
 				must(t, os.WriteFile(tree+"/sub/new", []byte("new"), 0600))
 			}
-			_, err := Run(t.Context(), run, spec, run, Options{})
+			_, err = Run(t.Context(), run, spec, run, Options{})
 			must(t, err)
 			if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Changed {
 				t.Fatal(run.errors)

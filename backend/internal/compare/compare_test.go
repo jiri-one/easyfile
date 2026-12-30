@@ -72,11 +72,14 @@ func TestComparison(t *testing.T) {
 	write(t, a+"/kind/nested", "a", now)
 	write(t, b+"/kind", "b", now)
 	write(t, b+"/only", "b", now)
-	write(t, a+"/extra/sub/ok", "1234", now)
+	write(t, a+"/extra/sub/ok", "1234", now+1)
 	for _, p := range []string{".git/a", "lost+found/a", ".Trash-1000/file", ".Trash-easyfile/file", ".Trash/a", ".x.123.part", "DRAFT FILE", "file.Tmp", "á1"} {
 		write(t, a+"/extra/sub/"+p, "ignored", now)
 	}
 	check(t, unix.Mkfifo(a+"/pipe", 0600))
+	for _, p := range []string{"/extra/sub", "/extra"} {
+		check(t, os.Chtimes(a+p, time.Unix(1, 0), time.Unix(1, 0)))
+	}
 	q := api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}, LeaveOut: `.GIT "*.tmp" "draft file" Á?`}
 	disk := &local.FS{}
 	rows, done := collect(t, disk, disk, q)
@@ -87,7 +90,7 @@ func TestComparison(t *testing.T) {
 		t.Fatal(done, rows)
 	}
 	tree := rows["extra"]
-	if !tree.LeftOut || tree.Tree == nil || *tree.Tree != (api.TreeSize{Dirs: 1, Files: 1, Bytes: 4}) {
+	if !tree.LeftOut || tree.Tree == nil || *tree.Tree != (api.TreeSize{Dirs: 1, Files: 1, Bytes: 4, Modified: now + 1}) {
 		t.Fatal(tree)
 	}
 	q.Content = true
@@ -260,11 +263,11 @@ func TestUnreadableChildInMissingFolder(t *testing.T) {
 	left := failing{failing{disk, a + "/closed", files.Denied}, a + "/extra/private", files.Denied}
 	rows, done := collect(t, left, disk, api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}})
 	d := rows["extra"]
-	if done == nil || done.Left != 1 || len(rows) != 3 || !d.LeftOut || d.Tree == nil || *d.Tree != (api.TreeSize{Files: 1, Bytes: 3, Dirs: 2}) ||
+	if done == nil || done.Left != 1 || len(rows) != 3 || !d.LeftOut || d.Tree == nil || *d.Tree != (api.TreeSize{Files: 1, Bytes: 3, Dirs: 2, Modified: d.Tree.Modified}) ||
 		rows["extra/private"].Error == nil || rows["closed"].Error == nil || rows["closed"].Tree != nil {
 		t.Fatal(rows, done)
 	}
-	if _, err := CheckTree(t.Context(), left, a+"/extra", *d.Tree, false); files.CodeOf(err) != files.Changed {
+	if _, err := CheckTree(t.Context(), left, a+"/extra", *d.Left, *d.Tree, false); files.CodeOf(err) != files.Changed {
 		t.Fatal(err)
 	}
 }

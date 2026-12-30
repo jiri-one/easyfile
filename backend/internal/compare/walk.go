@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"path"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -18,7 +19,6 @@ func (s *scan) children(group []folder, tree *api.Difference) {
 			f := &group[j]
 			row := &f.row
 			if tree == nil && (row.Left == nil || row.Right == nil) {
-				row.Tree = &api.TreeSize{}
 				s.walk(f, row)
 				if row.Tree != nil {
 					s.send(*row)
@@ -44,13 +44,14 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 	for i, err := range f.err {
 		if err != nil {
 			s.problem(f.row.Path, i, err)
-			if tree == &f.row {
-				tree.Tree = nil
-			} else if tree != nil {
+			if tree != nil {
 				tree.LeftOut = true
 			}
 			return
 		}
+	}
+	if tree == &f.row {
+		tree.Tree = &api.TreeSize{Modified: cmp.Or(tree.Left, tree.Right).Modified}
 	}
 	var children []folder
 	var hashes []api.Difference
@@ -88,6 +89,7 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 				child.Name = path.Join(f.row.Path, e.Name)
 				s.collected = append(s.collected, child)
 			}
+			tree.Tree.Modified = max(tree.Tree.Modified, e.Modified)
 			if e.Kind != files.Dir {
 				tree.Tree.Files++
 				tree.Tree.Bytes += e.Size

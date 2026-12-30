@@ -60,7 +60,8 @@ def test_compare_and_sync(c):
     options = dict(leaveOut='*.TMP')
     rows, done = compare(pc, left, right, **options)
     assert set(rows) == {'new', 'shared/return'} and done['same'] == 2, (rows, done)
-    assert rows['new']['leftOut'] and rows['new']['tree'] == dict(files=1, dirs=1, bytes=2)
+    modified = max((pc.home / 'new' / name).stat().st_mtime_ns for name in ('', 'sub', 'sub/ok'))
+    assert rows['new']['leftOut'] and rows['new']['tree'] == dict(files=1, dirs=1, bytes=2, modified=modified)
     rows, done = compare(pc, left, right, content=True, **options)
     assert set(rows) == {'new', 'shared/note', 'shared/return'} and done['same'] == 1
     assert 'newer' not in rows['shared/note']

@@ -9,7 +9,12 @@ void main() {
   final a = file('x');
   final b = file('x', size: 15);
   final folder = dir('dir');
-  final tree = TreeSize.fromJson({'files': 14, 'dirs': 3, 'bytes': 510});
+  final tree = TreeSize.fromJson({
+    'files': 14,
+    'dirs': 3,
+    'bytes': 510,
+    'modified': 9,
+  });
   final onlyLeft = Difference('x', left: a);
   final onlyRight = Difference('y', right: b);
   final newerLeft = Difference('sub/x', left: a, right: b, newer: Side.left);
@@ -150,7 +155,7 @@ void main() {
         },
         'dir': {
           'source': {'kind': 'dir', 'size': 0, 'modified': 0},
-          'tree': {'files': 14, 'dirs': 3, 'bytes': 510},
+          'tree': {'files': 14, 'dirs': 3, 'bytes': 510, 'modified': 9},
         },
       },
     });

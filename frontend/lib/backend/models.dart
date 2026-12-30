@@ -147,11 +147,20 @@ class TreeSize {
   TreeSize.fromJson(Json json)
     : files = json['files'] as int,
       dirs = json['dirs'] as int,
-      bytes = json['bytes'] as int;
+      bytes = json['bytes'] as int,
+      modified = json['modified'] as int?;
 
   final int files;
   final int dirs;
   final int bytes;
+  final int? modified;
+
+  Json toJson() => {
+    'files': files,
+    'dirs': dirs,
+    'bytes': bytes,
+    'modified': ?modified,
+  };
 }
 
 enum PlaceKind { home, root, disk, removable, network, storage }
@@ -278,8 +287,7 @@ class Seen {
   Json toJson() => {
     'source': _version(source),
     if (dest case final entry?) 'dest': _version(entry),
-    if (tree case final size?)
-      'tree': {'files': size.files, 'dirs': size.dirs, 'bytes': size.bytes},
+    'tree': ?tree?.toJson(),
   };
 }
 

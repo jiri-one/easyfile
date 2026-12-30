@@ -430,7 +430,7 @@ Two files are the same when their size and time match. Times that differ only by
 
 ```json
 {"path": "2026/plan.md", "left": {…}, "right": {…}, "newer": "left"}
-{"path": "photos", "left": {…}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104}}
+{"path": "photos", "left": {…}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104, "modified": 1735459200000000000}}
 {"path": "private", "side": "right", "error": {"code": "denied", "message": "permission denied", "path": "/srv/notes/private"}}
 {"progress": {"files": 12000, "bytes": 5368709120}}
 {"done": {"same": 48100, "left": 48145, "right": 48105}}
@@ -438,7 +438,7 @@ Two files are the same when their size and time match. Times that differ only by
 
 - `path` is relative to both folders. `left` and `right` are entries. One is missing when the file is only on the other side.
 - `newer` is the side with the later time. It is missing when the times are equal or the kinds differ.
-- A folder on one side only is a single line. `tree` counts what is in it, and `"leftOut": true` says that there is more: names in `leaveOut` or something that could not be read.
+- A folder on one side only is a single line. `tree` counts what is in it and gives the latest time of the folder or anything in it. `"leftOut": true` says that there is more: names in `leaveOut` or something that could not be read.
 - `error` names a folder or file that could not be read on that `side`. Nothing at or below that path is compared or reported as missing. A folder around it still is.
 - `progress` comes about once a second: the files looked at and the bytes read for their contents.
 - `done` ends a complete comparison: files that are the same, and all files on each side. A stream that ends without it is not complete.
@@ -481,8 +481,8 @@ Files to remove go to ordinary `trash` and `delete` jobs, one for each side. Wit
   "kind": "trash",
   "base": {"fs": "nas", "path": "/srv/notes"},
   "sources": [{"fs": "nas", "path": "/srv/notes/old"}],
-  "seen": {"old": {"source": {"kind": "dir"}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104}}}
+  "seen": {"old": {"source": {"kind": "dir"}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104, "modified": 1735459200000000000}}}
 }
 ```
 
-`seen` then names every source. A file or link must still be the same version. A folder must still count the same, counted without `leaveOut` and in the way of a comparison, and hold nothing that a comparison leaves out or cannot read. Everything else stays and is reported as `changed`.
+`seen` then names every source. A file or link must still be the same version. A folder must still give the same `tree`, counted without `leaveOut` and in the way of a comparison, and hold nothing that a comparison leaves out or cannot read. Everything else stays and is reported as `changed`.

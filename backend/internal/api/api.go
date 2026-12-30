@@ -59,9 +59,10 @@ type Listing struct {
 }
 
 type TreeSize struct {
-	Files int64 `json:"files"`
-	Dirs  int64 `json:"dirs"`
-	Bytes int64 `json:"bytes"`
+	Files    int64 `json:"files"`
+	Dirs     int64 `json:"dirs"`
+	Bytes    int64 `json:"bytes"`
+	Modified int64 `json:"modified,omitempty"`
 }
 
 type JobKind string

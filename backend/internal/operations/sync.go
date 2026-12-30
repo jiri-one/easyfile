@@ -45,7 +45,7 @@ func (p *plan) checkRemoval(t *item) error {
 	if seen.Tree == nil {
 		return p.unchanged(t)
 	}
-	children, err := compare.CheckTree(p.ctx, t.place(), name, *seen.Tree, p.spec.Kind == api.Delete)
+	children, err := compare.CheckTree(p.ctx, t.place(), name, t.entry, *seen.Tree, p.spec.Kind == api.Delete)
 	if err != nil {
 		return err
 	}

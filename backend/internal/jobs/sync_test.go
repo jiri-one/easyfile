@@ -201,12 +201,13 @@ func TestSyncChangedSource(t *testing.T) {
 }
 
 func TestComparedRemoval(t *testing.T) {
+	old := time.Unix(1735459200, 0)
 	for _, kind := range []api.JobKind{api.Delete, api.Trash} {
 		t.Run(string(kind), func(t *testing.T) {
 			base := t.TempDir()
 			m := manager(t, t.TempDir())
 			spec := api.JobSpec{Kind: kind, Base: &api.Location{Path: base}, Seen: map[string]api.Seen{}}
-			for _, name := range []string{"gone", "edited", "link", "tree", "extra", "part", "trash", "bytes", "dirs"} {
+			for _, name := range []string{"gone", "edited", "link", "tree", "extra", "part", "trash", "bytes", "dirs", "rewritten", "renamed"} {
 				p := base + "/" + name
 				spec.Sources = append(spec.Sources, api.Location{Path: p})
 				switch name {
@@ -219,7 +220,10 @@ func TestComparedRemoval(t *testing.T) {
 				default:
 					check(t, os.MkdirAll(p+"/sub", 0700))
 					check(t, os.WriteFile(p+"/sub/note", []byte("abc"), 0600))
-					spec.Seen[name] = api.Seen{Source: api.FileVersion{Kind: files.Dir}, Tree: &api.TreeSize{Dirs: 1, Files: 1, Bytes: 3}}
+					for _, part := range []string{"/sub/note", "/sub", ""} {
+						check(t, os.Chtimes(p+part, old, old))
+					}
+					spec.Seen[name] = api.Seen{Source: api.FileVersion{Kind: files.Dir}, Tree: &api.TreeSize{Dirs: 1, Files: 1, Bytes: 3, Modified: old.UnixNano()}}
 				}
 			}
 			check(t, os.WriteFile(base+"/edited", []byte("later"), 0600))
@@ -230,10 +234,12 @@ func TestComparedRemoval(t *testing.T) {
 			check(t, os.Mkdir(base+"/trash/sub/.Trash-1", 0700))
 			check(t, os.Mkdir(base+"/dirs/sub/more", 0700))
 			check(t, os.WriteFile(base+"/bytes/sub/note", []byte("later"), 0600))
+			check(t, os.WriteFile(base+"/rewritten/sub/note", []byte("new"), 0600))
+			check(t, os.Rename(base+"/renamed/sub/note", base+"/renamed/sub/note.tmp"))
 			job, err := m.Start("", spec)
 			check(t, err)
 			done := wait(t, m, job.ID, api.Done)
-			if done.ErrorCount != 7 || read(base+"/gone") != none || read(base+"/tree/sub/note") != none || read(base+"/edited") != "later" {
+			if done.ErrorCount != 9 || read(base+"/gone") != none || read(base+"/tree/sub/note") != none || read(base+"/edited") != "later" {
 				t.Fatal(done)
 			}
 			for _, e := range done.Errors {
@@ -241,7 +247,7 @@ func TestComparedRemoval(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
-			for _, name := range []string{"link", "extra/sub/keep.tmp", "part/sub/.note.x.part", "trash/sub/.Trash-1", "dirs/sub/more", "bytes/sub/note"} {
+			for _, name := range []string{"link", "extra/sub/keep.tmp", "part/sub/.note.x.part", "trash/sub/.Trash-1", "dirs/sub/more", "bytes/sub/note", "rewritten/sub/note", "renamed/sub/note.tmp"} {
 				_, err := os.Lstat(base + "/" + name)
 				check(t, err)
 			}
