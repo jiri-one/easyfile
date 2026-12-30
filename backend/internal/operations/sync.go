@@ -45,15 +45,8 @@ func (p *plan) checkRemoval(t *item) error {
 	if seen.Tree == nil {
 		return p.unchanged(t)
 	}
-	var children []files.Entry
-	var collect func(string, files.Entry)
-	if p.spec.Kind == api.Delete {
-		collect = func(name string, e files.Entry) {
-			e.Name = name
-			children = append(children, e)
-		}
-	}
-	if err := compare.CheckTree(p.ctx, t.place(), name, *seen.Tree, collect); err != nil {
+	children, err := compare.CheckTree(p.ctx, t.place(), name, *seen.Tree, p.spec.Kind == api.Delete)
+	if err != nil {
 		return err
 	}
 	d, err := t.place().Stat(p.ctx, name)

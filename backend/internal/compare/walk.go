@@ -83,8 +83,10 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 			s.sides[1].count.Add(1)
 		}
 		if tree != nil {
-			if s.collect != nil {
-				s.collect(path.Join(f.row.Path, e.Name), *e)
+			if s.collected != nil {
+				child := *e
+				child.Name = path.Join(f.row.Path, e.Name)
+				s.collected = append(s.collected, child)
 			}
 			if e.Kind != files.Dir {
 				tree.Tree.Files++

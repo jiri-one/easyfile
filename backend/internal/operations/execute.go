@@ -397,7 +397,7 @@ func (p *plan) file(task *item, result *remote.BatchResult) error {
 }
 
 func (p *plan) apply(task *item) error {
-	if p.dest == nil && p.spec.Base != nil {
+	if p.spec.Kind == api.Delete || p.spec.Kind == api.Trash && p.spec.Base != nil {
 		if err := p.checkRemoval(task); err != nil {
 			return err
 		}
@@ -412,11 +412,6 @@ func (p *plan) apply(task *item) error {
 		task.paths.trashID = id
 		return err
 	case api.Delete:
-		if p.spec.Base == nil {
-			if err := p.unchanged(task); err != nil {
-				return err
-			}
-		}
 		return task.place().Remove(p.ctx, task.source().Path)
 	}
 	// A peer checks the replacement tag under the final rename lock.

@@ -264,7 +264,7 @@ func TestUnreadableChildInMissingFolder(t *testing.T) {
 		rows["extra/private"].Error == nil || rows["closed"].Error == nil || rows["closed"].Tree != nil {
 		t.Fatal(rows, done)
 	}
-	if err := CheckTree(t.Context(), left, a+"/extra", *d.Tree, nil); files.CodeOf(err) != files.Changed {
+	if _, err := CheckTree(t.Context(), left, a+"/extra", *d.Tree, false); files.CodeOf(err) != files.Changed {
 		t.Fatal(err)
 	}
 }

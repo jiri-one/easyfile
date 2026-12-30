@@ -30,7 +30,7 @@ type scan struct {
 	content     bool
 	same, bytes atomic.Int64
 	results     chan api.Difference
-	collect     func(string, files.Entry)
+	collected   []files.Entry
 	slots       chan struct{}
 	buffers     Buffers
 	workers     sync.WaitGroup

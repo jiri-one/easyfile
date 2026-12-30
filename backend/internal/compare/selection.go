@@ -73,11 +73,14 @@ func validVersion(v api.FileVersion) bool {
 		(v.Kind == files.File && v.Target == "" || v.Kind == files.Link && v.Target != "" && !strings.ContainsRune(v.Target, 0))
 }
 
-func CheckTree(ctx context.Context, place files.FS, dir string, want api.TreeSize, collect func(string, files.Entry)) error {
+func CheckTree(ctx context.Context, place files.FS, dir string, want api.TreeSize, keep bool) ([]files.Entry, error) {
 	if disk, ok := place.(*local.FS); ok {
 		ctx = disk.WithMountTable(ctx)
 	}
-	s := scan{collect: collect}
+	var s scan
+	if keep {
+		s.collected = []files.Entry{}
+	}
 	s.sides[0].place = place
 	s.ctx, s.stop = context.WithCancel(ctx)
 	defer s.stop()
@@ -86,7 +89,7 @@ func CheckTree(ctx context.Context, place files.FS, dir string, want api.TreeSiz
 	d := &root[0].row
 	s.walk(&root[0], d)
 	if s.ctx.Err() != nil || d.LeftOut || d.Tree == nil || *d.Tree != want {
-		return &files.Error{Code: files.Changed, Path: dir}
+		return nil, &files.Error{Code: files.Changed, Path: dir}
 	}
-	return nil
+	return s.collected, nil
 }
