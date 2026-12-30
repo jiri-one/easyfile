@@ -236,3 +236,21 @@ func TestSkipMounts(t *testing.T) {
 		t.Fatal(rows, done)
 	}
 }
+
+func TestUnreadableChildInMissingFolder(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	write(t, a+"/extra/private/inside", "x", 1)
+	write(t, a+"/extra/public/note", "abc", 1)
+	write(t, a+"/closed/inside", "y", 1)
+	disk := &local.FS{}
+	left := failing{failing{disk, a + "/closed", files.Denied}, a + "/extra/private", files.Denied}
+	rows, done := collect(t, left, disk, api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}})
+	d := rows["extra"]
+	if done == nil || done.Left != 1 || len(rows) != 3 || !d.LeftOut || d.Tree == nil || *d.Tree != (api.TreeSize{Files: 1, Bytes: 3, Dirs: 2}) ||
+		rows["extra/private"].Error == nil || rows["closed"].Error == nil || rows["closed"].Tree != nil {
+		t.Fatal(rows, done)
+	}
+	if err := CheckTree(t.Context(), left, a+"/extra", *d.Tree, nil); files.CodeOf(err) != files.Changed {
+		t.Fatal(err)
+	}
+}

@@ -163,7 +163,7 @@ func (p *walk) add(next *item, cached *files.StatResult, tree bool) error {
 	p.count++
 	next.whole = next.entry.Kind == files.Dir && next.location().direct &&
 		next.existing == nil && len(p.options.Retry) == 0
-	if read && !next.skip && next.entry.Kind == files.Dir && p.spec.Kind != api.Trash && !next.whole {
+	if read && !next.skip && next.entry.Kind == files.Dir && !p.wholeRemoval() && !next.whole {
 		p.pending = append(p.pending, folderScan{parent: next, tree: tree})
 	}
 	return nil

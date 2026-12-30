@@ -159,7 +159,7 @@ func TestCopyOnSynchronousMount(t *testing.T) {
 		}
 		_, err = Run(t.Context(), r, spec, r, Options{})
 		must(t, err)
-		if len(r.errors) != 1 || files.CodeOf(r.errors[0]) != files.Invalid {
+		if len(r.errors) != 1 || files.CodeOf(r.errors[0]) != files.Changed {
 			t.Fatal(r.errors)
 		}
 		if _, err := os.Stat(dst + "/data"); !os.IsNotExist(err) {

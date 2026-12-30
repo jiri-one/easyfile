@@ -94,9 +94,9 @@ func (r BatchResult) valid(action string, size int64) bool {
 }
 
 func (q BatchItem) Read(ctx context.Context, place files.FS) ([]byte, error) {
-	changed := &files.Error{Code: files.Invalid, Path: q.Path, Err: errors.New("file changed after scan")}
+	changed := &files.Error{Code: files.Changed, Path: q.Path, Err: errors.New("file changed after scan")}
 	if q.Size < 0 || q.Size > SmallFile {
-		return nil, changed
+		return nil, &files.Error{Code: files.Invalid, Path: q.Path}
 	}
 	in, err := place.Open(ctx, q.Path, 0)
 	if err != nil {

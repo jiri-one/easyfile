@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
@@ -127,7 +128,7 @@ func Validate(spec api.JobSpec) error {
 	if spec.Conflicts != "" && spec.Conflicts != api.Ask && !ResolutionValid(spec.Conflicts) {
 		return invalid("")
 	}
-	if spec.Kind != api.Sync && (spec.Base != nil || spec.LeaveOut != "" || spec.Replace != nil) {
+	if spec.Kind != api.Sync && spec.LeaveOut != "" {
 		return invalid("")
 	}
 	switch spec.Kind {
@@ -161,8 +162,8 @@ func Validate(spec api.JobSpec) error {
 	if usesPeer != (spec.Peer != nil) {
 		return invalid("")
 	}
-	if spec.Kind == api.Sync {
-		return validateSync(spec)
+	if spec.Kind == api.Sync || spec.Base != nil || spec.Seen != nil {
+		return compare.Validate(spec)
 	}
 	return nil
 }

@@ -47,7 +47,7 @@ func (p *plan) roots(resolver Resolver) error {
 		for _, src := range block {
 			src.Path = path.Clean(src.Path)
 			name := p.spec.Name
-			if p.spec.Kind == api.Sync {
+			if p.spec.Base != nil {
 				name = relative(p.spec, src.Path)
 			} else if name == "" {
 				name = used.reserve(path.Base(src.Path))
@@ -100,6 +100,10 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 		src := t.source()
 		if info.Mounted != "" && takes {
 			err = &files.Error{Code: files.Mounted, Path: info.Mounted}
+		}
+		if seen, ok := p.spec.Seen[t.relative()]; ok && files.CodeOf(err) != files.Offline &&
+			(err != nil || seen.Source.Kind != info.Entry.Kind || seen.Tree == nil && !seen.Source.Matches(info.Entry)) {
+			err = changed(src.Path)
 		}
 		if err != nil {
 			if files.CodeOf(err) == files.Offline {

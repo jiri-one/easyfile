@@ -352,7 +352,7 @@ func TestResumeContinuesPastChangingOriginal(t *testing.T) {
 			must(t, err)
 			info, err := os.Stat(dst + "/in/a")
 			must(t, err)
-			if info.Size() != 1<<20 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Invalid {
+			if info.Size() != 1<<20 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Changed {
 				t.Fatal(info.Size(), run.errors)
 			}
 		})

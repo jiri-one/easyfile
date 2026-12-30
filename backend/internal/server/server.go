@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,6 +223,10 @@ func bodyLimit(r *http.Request) int64 {
 	if m, _ := r.Context().Value(machineKey{}).(machine); m.fs != nil {
 		return 256 << 10
 	}
+	if r.Method == http.MethodPost && (r.URL.Path == "/v1/jobs" || r.URL.Path == "/v1/tickets" ||
+		strings.HasPrefix(r.URL.Path, "/v1/jobs/") && strings.HasSuffix(r.URL.Path, "/retry")) {
+		return max(16<<20, min(64<<20, debug.SetMemoryLimit(-1)/2))
+	}
 	return 16 << 20
 }
 
@@ -237,7 +242,9 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	controller.SetReadDeadline(time.Now())
 	w.Header().Set("Connection", "close")
-	if files.CodeOf(err) != files.Offline {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		err = &files.Error{Code: files.TooLarge}
+	} else if files.CodeOf(err) != files.Offline {
 		err = invalid
 	}
 	writeError(w, err)
@@ -293,6 +300,8 @@ func writeError(w http.ResponseWriter, err error) {
 		status = 403
 	case files.NotFound:
 		status = 404
+	case files.TooLarge:
+		status = http.StatusRequestEntityTooLarge
 	case files.Unsupported:
 		status = 422
 	case files.NoSpace:

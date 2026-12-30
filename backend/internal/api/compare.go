@@ -9,6 +9,24 @@ type Compare struct {
 	LeaveOut string   `json:"leaveOut"`
 }
 
+type Seen struct {
+	Source FileVersion  `json:"source"`
+	Dest   *FileVersion `json:"dest,omitempty"`
+	Tree   *TreeSize    `json:"tree,omitempty"`
+}
+
+type FileVersion struct {
+	Kind     files.Kind `json:"kind"`
+	Size     *int64     `json:"size,omitempty"`
+	Modified *int64     `json:"modified,omitempty"`
+	Target   string     `json:"target,omitempty"`
+}
+
+func (v FileVersion) Matches(e files.Entry) bool {
+	return v.Kind == e.Kind && v.Target == e.Target && v.Size != nil && *v.Size == e.Size &&
+		v.Modified != nil && files.EqualTime(*v.Modified, e.Modified)
+}
+
 type Difference struct {
 	Path     string           `json:"path,omitempty"`
 	Left     *files.Entry     `json:"left,omitempty"`

@@ -38,16 +38,12 @@ func decodeJob(w http.ResponseWriter, r *http.Request, spec *api.JobSpec) bool {
 		*api.JobSpec
 		Name      *string         `json:"name"`
 		Conflicts *api.Resolution `json:"conflicts"`
-		Replace   map[string]struct {
-			Kind           files.Kind
-			Size, Modified *int64
-			Target         string
-		} `json:"replace"`
+		Replace   *struct{}
 	}{JobSpec: spec}
 	if !decode(w, r, &request) {
 		return false
 	}
-	if spec.Kind == api.Sync && (request.Name != nil || request.Conflicts != nil) {
+	if request.Replace != nil || spec.Kind == api.Sync && (request.Name != nil || request.Conflicts != nil) {
 		writeError(w, invalid)
 		return false
 	}
@@ -56,17 +52,6 @@ func decodeJob(w http.ResponseWriter, r *http.Request, spec *api.JobSpec) bool {
 	}
 	if request.Conflicts != nil {
 		spec.Conflicts = *request.Conflicts
-	}
-	if request.Replace != nil {
-		spec.Replace = make(map[string]files.Entry, len(request.Replace))
-	}
-	for name, seen := range request.Replace {
-		// A missing field must never authorize replacing an empty file.
-		if seen.Size == nil || seen.Modified == nil {
-			writeError(w, invalid)
-			return false
-		}
-		spec.Replace[name] = files.Entry{Kind: seen.Kind, Size: *seen.Size, Modified: *seen.Modified, Target: seen.Target}
 	}
 	return true
 }

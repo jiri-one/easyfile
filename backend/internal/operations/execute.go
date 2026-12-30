@@ -154,7 +154,7 @@ func (levels *directories) add(items []*item) {
 }
 
 func (p *plan) prepareDirectories(cancel context.CancelCauseFunc) (directories, error) {
-	if p.spec.Kind == api.Trash {
+	if p.wholeRemoval() {
 		return nil, nil
 	}
 	original := p.items
@@ -307,7 +307,7 @@ func (p *plan) schedule(pending chan<- []*item, cancel context.CancelCauseFunc) 
 			p.control.Count(current.entry.Name, 1, current.size())
 			continue
 		}
-		if current.entry.Kind == files.Dir && p.spec.Kind != api.Trash {
+		if current.entry.Kind == files.Dir && !p.wholeRemoval() {
 			continue
 		}
 		next := p.smallPeer(current)
@@ -374,6 +374,9 @@ func (p *plan) rename(task *item) (bool, error) {
 
 func (p *plan) file(task *item, result *remote.BatchResult) error {
 	if err := p.write(task, p.apply, result); err != nil {
+		if task.replace && p.spec.Kind == api.Sync && files.CodeOf(err) == files.Exists {
+			err = changed(task.target())
+		}
 		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 {
 			cancelled := errors.Is(context.Cause(p.ctx), context.Canceled)
 			if cancelled || p.ctx.Err() == nil && files.CodeOf(err) != files.Offline && !errors.Is(err, files.ErrDiskChanged) {
@@ -394,6 +397,11 @@ func (p *plan) file(task *item, result *remote.BatchResult) error {
 }
 
 func (p *plan) apply(task *item) error {
+	if p.dest == nil && p.spec.Base != nil {
+		if err := p.checkRemoval(task); err != nil {
+			return err
+		}
+	}
 	switch p.spec.Kind {
 	case api.Trash:
 		bin, ok := task.place().(TrashFS)
@@ -404,8 +412,10 @@ func (p *plan) apply(task *item) error {
 		task.paths.trashID = id
 		return err
 	case api.Delete:
-		if err := p.unchanged(task); err != nil {
-			return err
+		if p.spec.Base == nil {
+			if err := p.unchanged(task); err != nil {
+				return err
+			}
 		}
 		return task.place().Remove(p.ctx, task.source().Path)
 	}
@@ -434,7 +444,7 @@ func (p *plan) apply(task *item) error {
 }
 
 func changed(name string) error {
-	return &files.Error{Code: files.Invalid, Path: name, Err: errors.New("file changed after scan")}
+	return &files.Error{Code: files.Changed, Path: name, Err: errors.New("file changed after scan")}
 }
 
 func (p *plan) unchanged(task *item) error {

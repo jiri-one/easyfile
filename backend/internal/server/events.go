@@ -20,13 +20,22 @@ type client struct {
 	queue  chan api.Event
 	cancel context.CancelFunc
 	owner  string
+	sent   map[string]int64
 }
 
 func (c *client) brief(e api.Event) api.Event {
-	// A paired device already has the selection, which can fill a whole message.
-	if c.owner != "" && e.Job != nil {
+	if e.Type == api.JobRemoved {
+		delete(c.sent, e.ID)
+	}
+	if e.Job != nil {
 		job := *e.Job
-		job.Sources = []api.Location{}
+		if c.owner != "" {
+			job.Sources = []api.Location{}
+		} else if started, ok := c.sent[job.ID]; ok && started == job.Started {
+			job.Sources = nil
+		} else {
+			c.sent[job.ID] = job.Started
+		}
 		e.Job = &job
 	}
 	return e
@@ -34,7 +43,7 @@ func (c *client) brief(e api.Event) api.Event {
 
 func (c *client) enqueue(e api.Event) {
 	select {
-	case c.queue <- c.brief(e):
+	case c.queue <- e:
 	default:
 		c.cancel()
 	}
@@ -66,7 +75,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &client{queue: make(chan api.Event, 128), cancel: cancel, owner: Machine(ctx)}
+	c := &client{queue: make(chan api.Event, 128), cancel: cancel, owner: Machine(ctx), sent: make(map[string]int64)}
 	s.events.Lock()
 	if s.events.clients == nil {
 		s.events.clients = make(map[*client]bool)
@@ -96,7 +105,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case e := <-c.queue:
-			if wsjson.Write(ctx, ws, e) != nil {
+			if wsjson.Write(ctx, ws, c.brief(e)) != nil {
 				return
 			}
 		}

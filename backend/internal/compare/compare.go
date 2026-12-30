@@ -30,6 +30,7 @@ type scan struct {
 	content     bool
 	same, bytes atomic.Int64
 	results     chan api.Difference
+	collect     func(string, files.Entry)
 	slots       chan struct{}
 	workers     sync.WaitGroup
 }
@@ -134,7 +135,7 @@ func (s *scan) send(d api.Difference) {
 }
 
 func (s *scan) problem(rel string, i int, err error) {
-	if files.CodeOf(err) == files.Offline {
+	if s.results == nil || files.CodeOf(err) == files.Offline {
 		s.stop()
 		return
 	}

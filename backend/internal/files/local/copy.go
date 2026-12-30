@@ -86,7 +86,7 @@ func compareContents(ctx context.Context, in, out *os.File, size int64) error {
 }
 
 func changed(p string) error {
-	return &files.Error{Code: files.Invalid, Path: p, Err: errors.New("source changed during copy")}
+	return &files.Error{Code: files.Changed, Path: p, Err: errors.New("source changed during copy")}
 }
 
 func copyData(ctx context.Context, in, out *os.File, pos, size int64, sparse bool, advance func(int64) error) error {

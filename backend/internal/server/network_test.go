@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -625,7 +626,7 @@ func TestJSONBodyLimits(t *testing.T) {
 	}
 	granted := remote.New(*client.WithTicket(ticket))
 	defer granted.Close()
-	if err := granted.JSON(t.Context(), "POST", "stats", nil, body, &reply); files.CodeOf(err) != files.Invalid {
+	if err := granted.JSON(t.Context(), "POST", "stats", nil, body, &reply); files.CodeOf(err) != files.TooLarge {
 		t.Error("ticket body limit", err)
 	}
 	const empty = `{"paths":[]}`
@@ -655,7 +656,7 @@ func TestJSONBodyLimits(t *testing.T) {
 	}
 	const frame = "\x28\xb5\x2f\xfd\x00\x38\x01\x00\x00" // It holds nothing.
 	hollow := strings.Repeat(frame, 256<<10/len(frame)) + packed
-	for token, want := range map[string]int{target.Token: 200, ticket.Token: 400} {
+	for token, want := range map[string]int{target.Token: 200, ticket.Token: 413} {
 		if w := send(token, hollow, strings.NewReader(hollow)); w.Code != want {
 			t.Error("packed body limit", w.Code, want)
 		}
@@ -885,5 +886,31 @@ func TestUploadRenewsReadDeadline(t *testing.T) {
 	s.ServeHTTP(w, r)
 	if w.Code != 204 || w.renewals == 0 || !w.deadline.IsZero() {
 		t.Fatal(w.Code, w.renewals, w.deadline)
+	}
+}
+
+func TestLargePlanLimits(t *testing.T) {
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(-1))
+	for _, path := range []string{"/v1/jobs", "/v1/tickets", "/v1/jobs/id/retry", "/v1/stats"} {
+		for memory, want := range map[int64]int64{24: 16, 96: 48, 512: 64} {
+			debug.SetMemoryLimit(memory << 20)
+			if path == "/v1/stats" {
+				want = 16
+			}
+			if n := bodyLimit(httptest.NewRequest("POST", path, nil)); n != want<<20 {
+				t.Fatal(path, memory, n)
+			}
+		}
+	}
+	s := testServer(t)
+	defer s.Jobs.Close()
+	defer s.closeNetwork()
+	body := "{}" + strings.Repeat(" ", 16<<20)
+	debug.SetMemoryLimit(256 << 20)
+	call(t, s, "POST", "jobs", body, 400)
+	debug.SetMemoryLimit(32 << 20)
+	w := call(t, s, "POST", "jobs", body, 413)
+	if !strings.Contains(w.Body.String(), "too_large") {
+		t.Fatal(w.Body)
 	}
 }

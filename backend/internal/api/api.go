@@ -102,15 +102,15 @@ const (
 )
 
 type JobSpec struct {
-	Peer      *Peer                  `json:"peer,omitempty"`
-	Kind      JobKind                `json:"kind"`
-	Sources   []Location             `json:"sources"`
-	Base      *Location              `json:"base,omitempty"`
-	LeaveOut  string                 `json:"leaveOut,omitempty"`
-	Replace   map[string]files.Entry `json:"replace,omitempty"`
-	Dest      *Location              `json:"dest,omitempty"`
-	Name      string                 `json:"name,omitempty"`
-	Conflicts Resolution             `json:"conflicts,omitempty"`
+	Peer      *Peer           `json:"peer,omitempty"`
+	Kind      JobKind         `json:"kind"`
+	Sources   []Location      `json:"sources"`
+	Base      *Location       `json:"base,omitempty"`
+	LeaveOut  string          `json:"leaveOut,omitempty"`
+	Seen      map[string]Seen `json:"seen,omitempty"`
+	Dest      *Location       `json:"dest,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Conflicts Resolution      `json:"conflicts,omitempty"`
 }
 
 type Progress struct {

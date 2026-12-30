@@ -118,7 +118,7 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		return nil, &files.Error{Code: files.UpdateNeeded}
 	}
 	if resp.StatusCode == http.StatusPreconditionFailed && match != "" {
-		return nil, &files.Error{Code: files.Invalid, Path: q.Get("path"), Err: errors.New("file changed after scan")}
+		return nil, &files.Error{Code: files.Changed, Path: q.Get("path"), Err: errors.New("file changed after scan")}
 	}
 	if resp.StatusCode == 416 && offset > 0 && resp.Header.Get("Content-Range") == "bytes */"+number(offset) {
 		resp.Body = http.NoBody

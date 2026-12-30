@@ -76,6 +76,9 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		return p.destination(task.target(), info, err)
 	}
 	if files.CodeOf(err) == files.NotFound {
+		if _, seen := p.spec.Seen[task.relative()]; seen && !p.options.Resume {
+			return changed(task.target())
+		}
 		return nil
 	}
 	if err != nil {

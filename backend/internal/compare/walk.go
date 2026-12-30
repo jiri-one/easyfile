@@ -44,8 +44,10 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 	for i, err := range f.err {
 		if err != nil {
 			s.problem(f.row.Path, i, err)
-			if tree != nil {
+			if tree == &f.row {
 				tree.Tree = nil
+			} else if tree != nil {
+				tree.LeftOut = true
 			}
 			return
 		}
@@ -54,7 +56,7 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 	var hashes []api.Difference
 	a, b := f.entries[0], f.entries[1]
 	for len(a)+len(b) > 0 {
-		if s.ctx.Err() != nil || tree != nil && tree.Tree == nil {
+		if s.ctx.Err() != nil {
 			return
 		}
 		var left, right *files.Entry
@@ -81,6 +83,9 @@ func (s *scan) walk(f *folder, tree *api.Difference) {
 			s.sides[1].count.Add(1)
 		}
 		if tree != nil {
+			if s.collect != nil {
+				s.collect(path.Join(f.row.Path, e.Name), *e)
+			}
 			if e.Kind != files.Dir {
 				tree.Tree.Files++
 				tree.Tree.Bytes += e.Size

@@ -2,48 +2,16 @@ package operations
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
-	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
 func relative(spec api.JobSpec, source string) string {
 	return strings.TrimPrefix(path.Clean(source), strings.TrimSuffix(path.Clean(spec.Base.Path), "/")+"/")
-}
-
-func validateSync(spec api.JobSpec) error {
-	if spec.Name != "" || spec.Conflicts != "" || spec.Base == nil || !local.ValidPath(spec.Base.Path) ||
-		sameFS(*spec.Base, *spec.Dest) && compare.Overlap(path.Clean(spec.Base.Path), path.Clean(spec.Dest.Path)) {
-		return invalid("")
-	}
-	if _, err := compare.Parse(spec.LeaveOut); err != nil {
-		return err
-	}
-	names := make(map[string]bool, len(spec.Sources))
-	for _, src := range spec.Sources {
-		name := relative(spec, src.Path)
-		if !sameFS(src, *spec.Base) || name == "" || path.IsAbs(name) || names[name] {
-			return invalid(src.Path)
-		}
-		names[name] = true
-	}
-	for name := range names {
-		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if names[parent] {
-				return invalid(name)
-			}
-		}
-	}
-	for name, e := range spec.Replace {
-		if !names[name] || e.Size < 0 || e.Kind != files.File && e.Kind != files.Link ||
-			(e.Kind == files.Link) != (e.Target != "") || strings.ContainsRune(e.Target, 0) {
-			return invalid(name)
-		}
-	}
-	return nil
 }
 
 func (p *plan) syncParents(t *item) error {
@@ -79,12 +47,8 @@ func (p *plan) syncConflict(t *item, rel string, info files.Details) error {
 			return nil
 		}
 	} else {
-		seen, ok := p.spec.Replace[rel]
-		now := info.Entry
-		if ok && t.entry.Kind == now.Kind && seen.Kind == now.Kind && seen.Size == now.Size &&
-			seen.Target == now.Target && files.EqualTime(seen.Modified, now.Modified) {
-			t.replace = true
-		}
+		seen, ok := p.spec.Seen[rel]
+		t.replace = ok && seen.Dest.Matches(info.Entry)
 	}
 	// A refused target must not look like damaged output on the next run.
 	if p.conflicts.Targets == nil {
@@ -94,9 +58,54 @@ func (p *plan) syncConflict(t *item, rel string, info files.Details) error {
 	if t.replace {
 		approval.Identity = info.Identity()
 	} else {
-		p.problem(t, &files.Error{Code: files.Exists, Path: t.target()}, t.entry.Kind == files.Dir)
+		code := files.Exists
+		if _, seen := p.spec.Seen[rel]; seen {
+			code = files.Changed
+		}
+		p.problem(t, &files.Error{Code: code, Path: t.target()}, t.entry.Kind == files.Dir)
 		t.skip = true
 	}
 	p.conflicts.Targets[rel] = approval
+	return nil
+}
+
+func (p *plan) wholeRemoval() bool {
+	return p.spec.Kind == api.Trash || p.spec.Kind == api.Delete && p.spec.Base != nil
+}
+
+func (p *plan) checkRemoval(t *item) error {
+	name := t.source().Path
+	seen := p.spec.Seen[t.relative()]
+	if seen.Tree == nil {
+		return p.unchanged(t)
+	}
+	var children []files.Entry
+	var collect func(string, files.Entry)
+	if p.spec.Kind == api.Delete {
+		collect = func(name string, e files.Entry) {
+			e.Name = name
+			children = append(children, e)
+		}
+	}
+	if err := compare.CheckTree(p.ctx, t.place(), name, *seen.Tree, collect); err != nil {
+		return err
+	}
+	d, err := t.place().Stat(p.ctx, name)
+	if err != nil || d.Mounted != "" || d.Inode != t.paths.inode || !sameEntry(t.entry, d.Entry) {
+		return changed(name)
+	}
+	// Delete only names from the checked walk. A new child will keep its folder.
+	for _, e := range slices.Backward(children) {
+		if err := p.control.Check(); err != nil {
+			return err
+		}
+		now, err := t.place().Stat(p.ctx, e.Name)
+		if err != nil || now.Entry.Kind != e.Kind || e.Kind != files.Dir && !sameEntry(now.Entry, e) {
+			return changed(e.Name)
+		}
+		if err := t.place().Remove(p.ctx, e.Name); err != nil {
+			return err
+		}
+	}
 	return nil
 }

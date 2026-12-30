@@ -184,3 +184,50 @@ func TestConditionalReplacement(t *testing.T) {
 	}
 	call(t, s, "GET", "stat?path="+source, "", 200)
 }
+
+func TestJobEventSelection(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	defer s.closeNetwork()
+	httpServer := httptest.NewServer(s)
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	src := api.Location{FS: api.Local, Path: t.TempDir() + "/missing"}
+	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{src}, Dest: &api.Location{Path: t.TempDir()}}
+	job, err := s.Jobs.Start("", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, s, job.ID, api.Done)
+	connect := func() *websocket.Conn {
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/v1/events", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.CloseNow() })
+		return ws
+	}
+	read := func(ws *websocket.Conn, full bool) api.JobState {
+		var event api.Event
+		if err := wsjson.Read(ctx, ws, &event); err != nil {
+			t.Fatal(err)
+		}
+		got := event.Job
+		if got == nil || got.ID != job.ID || full && (len(got.Sources) != 1 || got.Sources[0] != src) || !full && got.Sources != nil {
+			t.Fatal(got)
+		}
+		return got.State
+	}
+	ws := connect()
+	read(ws, true)
+	if err := s.Jobs.Action("", job.ID, "retry", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	if read(ws, true) != api.Scanning {
+		t.Fatal("missing retry")
+	}
+	for read(ws, false) != api.Done {
+	}
+	read(connect(), true)
+}

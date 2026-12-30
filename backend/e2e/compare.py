@@ -64,9 +64,9 @@ def test_compare_and_sync(c):
     rows, done = compare(pc, left, right, content=True, **options)
     assert set(rows) == {'new', 'shared/note', 'shared/return'} and done['same'] == 1
     assert 'newer' not in rows['shared/note']
-    seen = rows['shared/note']['right']
+    seen = dict(source=rows['shared/note']['left'], dest=rows['shared/note']['right'])
     pushed = pc.clean('sync', [pc.home / 'shared/note', pc.home / 'new'], right,
-                      base=location(left), replace={'shared/note': seen}, **options)
+                      base=location(left), seen={'shared/note': seen}, **options)
     assert pushed['base'] == location(left) and not (nas.home / 'new/sub/skip.tmp').exists()
     pc.clean('sync', [('nas', nas.home / 'shared/return')], left, base=location(right))
     for content in (True, False):
@@ -127,7 +127,7 @@ def server_copy(pc, folder, fs, root):
     rows, _ = compare(pc, left, remote, content=True)
     assert set(rows) == {'dir/note', 'dir/back'}, rows
     pc.clean('sync', [left / 'dir/note'], remote, base=location(left),
-             replace={'dir/note': rows['dir/note']['right']})
+             seen={'dir/note': dict(source=rows['dir/note']['left'], dest=rows['dir/note']['right'])})
     pc.clean('sync', [(fs, root / 'dir/back')], left, base=location(remote))
     assert (folder / 'dir/note').read_text() == 'replacement'
     rows, done = compare(pc, left, remote, content=True)

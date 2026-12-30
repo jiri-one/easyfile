@@ -19,6 +19,9 @@ func TestSyncRequiresCompleteConsent(t *testing.T) {
 	defer pc.closeNetwork()
 	left, right := t.TempDir(), t.TempDir()
 	for _, field := range []string{
+		`"seen":{"file":{"source":{"kind":"file","modified":0},"dest":{"kind":"file","size":0,"modified":0}}}`,
+		`"seen":{"file":{"source":{"kind":"file","size":0,"modified":0},"dest":{"kind":"file","size":0}}}`,
+		`"seen":{"file":{"source":{"kind":"file","size":0,"modified":null},"dest":{"kind":"file","size":0,"modified":0}}}`,
 		`"replace":{"file":{"kind":"file","modified":0}}`,
 		`"replace":{"file":{"kind":"file","size":0}}`,
 		`"replace":{"file":{"kind":"file","size":null,"modified":0}}`,
@@ -52,9 +55,16 @@ func TestDirectSync(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			src, err := a.Local.Stat(t.Context(), left+"/folder/note")
+			if err != nil {
+				t.Fatal(err)
+			}
 			spec := api.JobSpec{Kind: api.Sync, Base: &api.Location{FS: from, Path: left}, Dest: &api.Location{FS: to, Path: right},
 				Sources: []api.Location{{FS: from, Path: left + "/folder/note"}, {FS: from, Path: left + "/folder/new"}},
-				Replace: map[string]files.Entry{"folder/note": info.Entry}, LeaveOut: "*.TMP"}
+				Seen: map[string]api.Seen{"folder/note": {
+					Source: api.FileVersion{Kind: files.File, Size: &src.Entry.Size, Modified: &src.Entry.Modified},
+					Dest:   &api.FileVersion{Kind: files.File, Size: &info.Entry.Size, Modified: &info.Entry.Modified},
+				}}, LeaveOut: "*.TMP"}
 			job := postJob(t, pc, "jobs", &spec)
 			done := waitJob(t, pc, job.ID, api.Done)
 			if done.ErrorCount != 0 || done.Base == nil || *done.Base != *spec.Base || (done.Machine == to) != pull ||

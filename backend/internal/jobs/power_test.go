@@ -114,14 +114,12 @@ func newTrial(t *testing.T, seed uint64) *trial {
 		x.spec.LeaveOut = "*~"
 		if x.habit != addsSources && rng.IntN(2) == 0 {
 			x.spec.Sources = nil
-			x.spec.Replace = map[string]files.Entry{}
+			x.spec.Seen = map[string]api.Seen{}
 			for _, name := range slices.Sorted(maps.Keys(x.wanted)) {
 				x.spec.Sources = append(x.spec.Sources, api.Location{Path: x.from + name})
 				check(t, os.MkdirAll(path.Dir(x.to+name), 0700))
 				if _, had := x.theirs[x.to+name]; had && rng.IntN(2) == 0 {
-					d, err := (&local.FS{}).Stat(t.Context(), x.to+name)
-					check(t, err)
-					x.spec.Replace[name[1:]] = d.Entry
+					x.spec.Seen[name[1:]] = api.Seen{Source: *version(t, x.from+name), Dest: version(t, x.to+name)}
 				}
 			}
 		}
@@ -293,7 +291,7 @@ func (x *trial) judge(retried bool) {
 		known, exists := x.reported(name)
 		replaces := x.rule == api.Overwrite || x.rule == api.Newer && !user.newer && !user.late
 		if x.spec.Kind == api.Sync {
-			_, replaces = x.spec.Replace[name[1:]]
+			_, replaces = x.spec.Seen[name[1:]]
 			if had && !replaces && (!kept || !known && !retried) {
 				x.Errorf("%s: unapproved target changed or silently skipped", name)
 			}

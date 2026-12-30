@@ -172,7 +172,7 @@ func (c *Client) OpenSnapshot(ctx context.Context, p string, e files.Entry) (io.
 	}
 	if resp.Header.Get("ETag") != match || resp.ContentLength != e.Size {
 		resp.Body.Close()
-		return nil, &files.Error{Code: files.Invalid, Path: p, Err: errors.New("file changed after scan")}
+		return nil, &files.Error{Code: files.Changed, Path: p, Err: errors.New("file changed after scan")}
 	}
 	return &stream{ReadCloser: resp.Body, ctx: ctx, client: c, path: p}, nil
 }
@@ -189,7 +189,7 @@ func (c *Client) Open(ctx context.Context, path string, offset int64) (io.ReadCl
 		strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+number(offset)+"-")
 	if offset > 0 && resp.StatusCode != 416 && !partial {
 		resp.Body.Close()
-		return nil, &files.Error{Code: files.Invalid, Path: path, Err: errors.New("source range changed")}
+		return nil, &files.Error{Code: files.Changed, Path: path, Err: errors.New("source range changed")}
 	}
 	return &stream{ReadCloser: resp.Body, ctx: ctx, client: c, path: path, offset: offset}, nil
 }

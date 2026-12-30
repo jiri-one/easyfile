@@ -21,9 +21,9 @@ func TestSyncArguments(t *testing.T) {
 		"traversal":           func(q *api.JobSpec) { q.Sources[0].Path = "/from/x/../y" },
 		"duplicate":           func(q *api.JobSpec) { q.Sources = append(q.Sources, q.Sources[0]) },
 		"overlap":             func(q *api.JobSpec) { q.Sources = append(q.Sources, api.Location{Path: "/from/a/x"}) },
-		"replacement":         func(q *api.JobSpec) { q.Replace = map[string]files.Entry{"b": {Kind: files.File}} },
-		"directory":           func(q *api.JobSpec) { q.Replace = map[string]files.Entry{"a": {Kind: files.Dir}} },
-		"missing link target": func(q *api.JobSpec) { q.Replace = map[string]files.Entry{"a": {Kind: files.Link}} },
+		"replacement":         func(q *api.JobSpec) { q.Seen = map[string]api.Seen{"b": {Source: api.FileVersion{Kind: files.File}}} },
+		"directory":           func(q *api.JobSpec) { q.Seen = map[string]api.Seen{"a": {Source: api.FileVersion{Kind: files.Dir}}} },
+		"missing link target": func(q *api.JobSpec) { q.Seen = map[string]api.Seen{"a": {Source: api.FileVersion{Kind: files.Link}}} },
 		"name":                func(q *api.JobSpec) { q.Name = "b" },
 		"conflicts":           func(q *api.JobSpec) { q.Conflicts = api.Ask },
 		"pattern":             func(q *api.JobSpec) { q.LeaveOut = `"unclosed` },
@@ -51,18 +51,24 @@ func TestSyncRoundsAndRechecksConsent(t *testing.T) {
 			must(t, os.Chtimes(b+"/item", stamp, stamp))
 			q := job(api.Sync, b, a+"/item")
 			q.Base = &api.Location{Path: a}
-			q.Replace = map[string]files.Entry{"item": {Kind: files.File, Size: 3, Modified: round.UnixNano()}}
+			d, err := (&local.FS{}).Stat(t.Context(), a+"/item")
+			must(t, err)
+			destTime := round.UnixNano()
+			q.Seen = map[string]api.Seen{"item": {
+				Source: api.FileVersion{Kind: files.File, Size: &d.Entry.Size, Modified: &d.Entry.Modified},
+				Dest:   &api.FileVersion{Kind: files.File, Size: &d.Entry.Size, Modified: &destTime},
+			}}
 			run := &testRun{disk: &local.FS{}}
 			control := watchedRun{run, func() {
 				if changed {
 					must(t, os.WriteFile(b+"/item", []byte("changed during transfer"), 0600))
 				}
 			}}
-			_, err := Run(t.Context(), run, q, control, Options{JobID: "job"})
+			_, err = Run(t.Context(), run, q, control, Options{JobID: "job"})
 			must(t, err)
 			got, err := os.ReadFile(b + "/item")
 			must(t, err)
-			if changed && (string(got) != "changed during transfer" || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists) || !changed && string(got) != "new" {
+			if changed && (string(got) != "changed during transfer" || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Changed) || !changed && string(got) != "new" {
 				t.Fatal(string(got), run.errors)
 			}
 			stamp, round = round, stamp

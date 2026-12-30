@@ -16,6 +16,8 @@ const (
 	Denied         Code = "denied"
 	NotFound       Code = "not_found"
 	Exists         Code = "exists"
+	Changed        Code = "changed"
+	TooLarge       Code = "too_large"
 	NotEmpty       Code = "not_empty"
 	Mounted        Code = "mounted"
 	NoTrash        Code = "no_trash"
