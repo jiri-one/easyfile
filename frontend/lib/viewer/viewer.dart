@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../commands/bindings.dart';
 import '../commands/command.dart';
@@ -281,8 +282,8 @@ class _ViewerState extends State<_Viewer> {
         autofocus: true,
         child: FilePage(
           title: widget.versions
-              ? '${_index == 0 ? t.panelLeft : t.panelRight} · ${_reader.file.name}'
-              : _reader.file.name,
+              ? '${_index == 0 ? t.panelLeft : t.panelRight} · ${displayName(_reader.file.name)}'
+              : displayName(_reader.file.name),
           actions: [
             if (widget.versions)
               ToolButton(

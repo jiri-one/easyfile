@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../services.dart';
@@ -282,10 +283,11 @@ class _ConflictsState extends State<_Conflicts> {
                 itemBuilder: (context, index) {
                   final c = _items[index];
                   final choice = _exceptions[c.path] ?? _all;
+                  final path = displayName(c.path);
                   final name = Tooltip(
-                    message: c.path,
+                    message: path,
                     child: Text(
-                      c.path,
+                      path,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.bold),

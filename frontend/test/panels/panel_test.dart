@@ -111,6 +111,39 @@ void main() {
     );
   });
 
+  testWidgets('the panel shows escaped bytes and renames the original file', (
+    tester,
+  ) async {
+    const name = 'item\u{10ff80}.\u{10ff81}';
+    const folder = Location('/parent\u{10fffe}');
+    final client = TestClient()..entries = [file(name)];
+    final backend = TestBackend(client);
+    final tabs = PanelTabs(backend, folder, hidden: false);
+    addTearDown(backend.dispose);
+    addTearDown(tabs.dispose);
+    await showPanel(tester, tabs, (_) {});
+    expect(find.text(r'parent\xfe'), findsWidgets);
+    expect(find.text(r'item\x80'), findsOneWidget);
+    expect(find.text(r'\x81'), findsOneWidget);
+    await tester.tap(find.text(r'item\x80'));
+    tabs.panel.edit();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      name,
+    );
+    await tester.enterText(find.byType(TextField), 'new');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(client.newPath, folder.child('new').path);
+    tabs.panel.edit(path: true);
+    await tester.pumpAndSettle();
+    expect(find.text(r'/parent\xfe'), findsWidgets);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(tabs.panel.folder, folder);
+  });
+
   testWidgets('a vanished disk leaves no numbers behind', (tester) async {
     const disk = Location('/media/disk');
     final client = TestClient()

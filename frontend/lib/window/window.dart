@@ -353,8 +353,8 @@ class _FileWindowState extends State<FileWindow> {
       final entry = current.entry;
       final formats = Formats.of(context);
       label = [
-        entry.name,
-        if (entry.target != null) '→ ${entry.target}',
+        displayName(entry.name),
+        if (entry.target case final target?) '→ ${displayName(target)}',
         if (!entry.isFolder) '(${formats.size(entry.size)})',
         formats.date(entry.modifiedTime),
         host.typeOf(entry).description,

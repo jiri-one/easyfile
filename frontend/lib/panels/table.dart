@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../ui/file_types.dart';
 import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
@@ -149,10 +150,10 @@ class _FileTableState extends State<FileTable> {
           child: Text.rich(
             TextSpan(
               children: [
-                TextSpan(text: compact ? name : row?.stem ?? name),
+                TextSpan(text: displayName(compact ? name : row?.stem ?? name)),
                 if (relative != null)
                   TextSpan(
-                    text: '  $relative',
+                    text: '  ${displayName(relative)}',
                     style: TextStyle(
                       color: dark ? const Color(0xffdedede) : secondaryInk,
                       fontWeight: FontWeight.normal,
@@ -197,7 +198,7 @@ class _FileTableState extends State<FileTable> {
         : Row(
             children: [
               SizedBox(width: widths[0], child: label),
-              _cell(row?.extension ?? '', widths[1]),
+              _cell(displayName(row?.extension ?? ''), widths[1]),
               _cell(size, widths[2], right: true),
               _cell(date, widths[3], fit: true),
             ],

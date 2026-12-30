@@ -19,7 +19,7 @@ String operation(AppLocalizations t, JobKind kind) => switch (kind) {
 };
 
 String selection(BuildContext context, List<FileRef> files) {
-  if (files.length == 1) return files.first.location.name;
+  if (files.length == 1) return displayName(files.first.location.name);
   final folders = files.where((f) => f.entry.kind == EntryKind.dir).length;
   final fmt = Formats.of(context);
   return AppLocalizations.of(context)

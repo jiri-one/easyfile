@@ -61,6 +61,28 @@ void main() {
       ];
   });
 
+  testWidgets(
+    'transfer displays the folder bytes and sends the original paths',
+    (tester) async {
+      final context = await mount(tester, backend);
+      const target = Location('/folder\u{10fffe}', fs: 'nas');
+      final item = ref('/item\u{10ff80}');
+      transferFiles(context, [item], target, move: false);
+      await tester.pumpAndSettle();
+      expect(find.text(r'Storage:/folder\xfe'), findsOneWidget);
+      expect(find.text(r'item\x80'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        item.entry.name,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(client.specs.single.sources, [item.location]);
+      expect(client.specs.single.name, isNull);
+      expect(client.specs.single.dest, target);
+    },
+  );
+
   testWidgets('copies remotely by name and allows renaming a single source', (
     tester,
   ) async {
@@ -494,6 +516,26 @@ void main() {
     expect(find.text('From  Storage:/source'), findsOneWidget);
     expect(find.text('To  /target'), findsOneWidget);
     expect(find.textContaining('Storage:/source/test.txt'), findsNothing);
+  });
+
+  testWidgets('job and conflict labels show bytes, an answer keeps the path', (
+    tester,
+  ) async {
+    const name = 'item\u{10ff80}';
+    backend.jobs = [job(JobState.asking, name: name, count: 1)];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.text(r'From  Storage:/source/item\x80'), findsOneWidget);
+    expect(find.text(r'item\x80'), findsOneWidget);
+    await tester.tap(find.text('Resolve conflicts'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(r'0/item\x80'), findsOneWidget);
+    expect(find.text(r'0/item\x80'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(client.exceptions, {'0/$name': Resolution.rename});
   });
 
   testWidgets('a job says when only the disk is still busy', (tester) async {

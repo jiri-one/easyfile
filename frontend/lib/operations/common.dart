@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../ui/ui.dart';
@@ -38,7 +39,7 @@ class ErrorDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '${AppLocalizations.of(context).dialogDetails}: $error',
+    '${AppLocalizations.of(context).dialogDetails}: ${displayName(error.toString())}',
     style: const TextStyle(color: secondaryInk),
   );
 }

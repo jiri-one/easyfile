@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart' hide ConnectionState;
 import '../l10n/app_localizations.dart';
 import '../services.dart';
@@ -32,7 +33,7 @@ class _TrashState extends State<_Trash> {
     final t = AppLocalizations.of(context);
     if (!restore) {
       final label = ids.length == 1
-          ? items.firstWhere((e) => e.id == ids.first).name
+          ? displayName(items.firstWhere((e) => e.id == ids.first).name)
           : t.jobSummary(Formats.of(context).number(ids.length));
       final ok = await confirmAction(
         context,
@@ -140,15 +141,17 @@ class _TrashState extends State<_Trash> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  item.name,
+                                  displayName(item.name),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 Text(
-                                  item.path.endsWith('/${item.name}')
-                                      ? Location(item.path).parent.path
-                                      : item.path,
+                                  displayName(
+                                    item.path.endsWith('/${item.name}')
+                                        ? Location(item.path).parent.path
+                                        : item.path,
+                                  ),
                                 ),
                                 Text(
                                   '${t.opDeleted} $deleted · ${fmt.size(item.size)}',

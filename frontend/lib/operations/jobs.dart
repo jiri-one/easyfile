@@ -262,7 +262,7 @@ class _JobView extends StatelessWidget {
     final id = job.id;
     final state = job.state;
     String address(Location place) => place.fs == peer
-        ? '${_machine(context, peer)}:${place.path}'
+        ? '${_machine(context, peer)}:${displayName(place.path)}'
         : backend.address(place);
     final status = jobStatus(context, job);
     final bytes = job.bytes;
@@ -311,7 +311,7 @@ class _JobView extends StatelessWidget {
             ],
           ],
         ),
-        if (job.current.isNotEmpty) Text(job.current),
+        if (job.current.isNotEmpty) Text(displayName(job.current)),
         if (state == JobState.waiting && job.errors.isNotEmpty)
           ErrorDetails(job.errors.last),
         Wrap(

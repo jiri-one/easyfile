@@ -172,7 +172,8 @@ class _PropertiesState extends State<_Properties> {
           if (widget.files.every((f) => f.location.parent == parent))
             _field(t.opPlace, _services.backend.address(parent)),
           if (_type != null) _field(t.opType, _type!.description),
-          if (entry?.target case final target?) _field(t.opLink, target),
+          if (entry?.target case final target?)
+            _field(t.opLink, displayName(target)),
           if (entry != null && entry.kind != EntryKind.dir)
             _field(t.panelSize, fmt.size(entry.size))
           else ...[

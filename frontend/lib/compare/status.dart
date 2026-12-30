@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
@@ -75,7 +76,7 @@ class CompareStatus extends StatelessWidget {
           code: ErrorCode.changed,
           path: final path?,
         ))
-          Text(path),
+          Text(displayName(path)),
         if (controller.busy)
           for (final job in controller.jobs) Text(status(job))
         else if (controller.running)

@@ -38,6 +38,23 @@ void main() {
     expect(backend.title(AppLocalizationsEn(), there), 'NAS: films');
   });
 
+  test('byte escapes preserve literal private characters and typed paths', () {
+    expect(displayName('část/\u{10ff80}\u{10ffff}'), r'část/\x80\xff');
+    expect(displayName('\u{10ff00}\u{10ff80}'), '\u{10ff80}');
+    expect(displayName('\u{10ff00}\u{10ff00}'), '\u{10ff00}');
+    const folder = Location('/\u{10ff80}/old', fs: 'c1');
+    expect(backend.address(folder), r'NAS:/\x80/old');
+    expect(backend.locate(backend.address(folder), folder), folder);
+    expect(
+      backend.locate(r'NAS:/\x80/new', folder),
+      folder.parent.child('new'),
+    );
+    expect(
+      backend.locate(r'NAS:/\x80', here),
+      const Location(r'/\x80', fs: 'c1'),
+    );
+  });
+
   test('a storage of Android is the top of its tree', () {
     const phone = Location('/storage/emulated/0', fs: 'c1');
     const card = Location('/storage/12AB-34CD');

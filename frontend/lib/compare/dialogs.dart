@@ -106,7 +106,7 @@ Future<void> chooseChange(
   String details(Entry e) => [
     if (e.kind == EntryKind.dir) t.panelFolder else fmt.size(e.size),
     fmt.date(e.modifiedTime),
-    if (e.target != null) '→ ${e.target}',
+    if (e.target case final target?) '→ ${displayName(target)}',
   ].join(' · ');
   Widget option(Widget sign, String label) => Row(
     spacing: 6,
@@ -128,7 +128,10 @@ Future<void> chooseChange(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 5,
         children: [
-          Text(row.path, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            displayName(row.path),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
           if (rows.selected.isNotEmpty)
             Text(t.compareSelected(fmt.number(rows.selected.length))),
           if (row.left case final entry?)

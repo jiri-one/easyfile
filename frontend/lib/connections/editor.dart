@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
@@ -34,8 +35,11 @@ class _EditorState extends State<_Editor> {
     text: widget.connection?.address.replaceFirst(RegExp(r'^ftps?://'), ''),
   );
   late final _user = TextEditingController(text: widget.connection?.user);
-  late final _key = TextEditingController(text: widget.connection?.keyFile);
-  late final _path = TextEditingController(text: widget.connection?.path);
+  late String _keyFile = widget.connection?.keyFile ?? '';
+  late final _key = TextEditingController(text: displayName(_keyFile));
+  late final _path = TextEditingController(
+    text: displayName(widget.connection?.path ?? ''),
+  );
   final _code = TextEditingController();
   late ConnectionKind _kind =
       widget.connection?.kind ?? ConnectionKind.easyfile;
@@ -86,7 +90,8 @@ class _EditorState extends State<_Editor> {
     if (_name.text.isEmpty) _name.text = selected.alias;
     _address.text = selected.address;
     _user.text = selected.user;
-    _key.text = selected.keyFile;
+    _keyFile = selected.keyFile;
+    _key.text = displayName(_keyFile);
   }
 
   Future<void> _save() async {
@@ -117,8 +122,10 @@ class _EditorState extends State<_Editor> {
       name: name,
       address: address,
       user: easy ? '' : _user.text.trim(),
-      path: _path.text,
-      keyFile: _kind == ConnectionKind.sftp ? _key.text : '',
+      path: editedPath(widget.connection?.path ?? '', _path.text),
+      keyFile: _kind == ConnectionKind.sftp
+          ? editedPath(_keyFile, _key.text)
+          : '',
     );
     setState(() => _saving = true);
     try {

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backend/address.dart';
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
 import '../ui/file_types.dart';
@@ -236,7 +237,7 @@ class CompareTableState extends State<CompareTable> {
         const SizedBox(width: 5),
         Icon(icon, size: data.font.clamp(18, 30), color: color),
         const SizedBox(width: 5),
-        Expanded(child: ComparisonPath(row.path)),
+        Expanded(child: ComparisonPath(displayName(row.path))),
       ],
     );
     final change = rows.choice(row);

@@ -505,6 +505,47 @@ void main() {
     );
   });
 
+  testWidgets(
+    'byte escapes distinguish names without changing the approved path',
+    (tester) async {
+      await open(tester, size: large);
+      const first = 'legacy-\u{10ff80}.txt';
+      const second = 'legacy-\u{10ff81}.txt';
+      client.send([
+        const Difference(
+          first,
+          right: Entry(
+            name: first,
+            kind: EntryKind.link,
+            target: 'to-\u{10ffff}',
+          ),
+        ),
+        Difference(second, right: file(second)),
+        done,
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text(r'legacy-\x80.txt'), findsOneWidget);
+      expect(find.text(r'legacy-\x81.txt'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.text(r'legacy-\x80.txt')).label,
+        contains(r'legacy-\x80.txt'),
+      );
+      await press(tester, LogicalKeyboardKey.contextMenu);
+      expect(find.text(r'legacy-\x80.txt'), findsNWidgets(2));
+      expect(find.textContaining(r'to-\xff'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.delete);
+      await press(tester, LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      final removal = client.starts.singleWhere(
+        (spec) => spec.kind == JobKind.trash,
+      );
+      expect(removal.sources, [right.child(first)]);
+      expect(removal.seen.keys, [first]);
+      expect(removal.seen[first]!.source.target, 'to-\u{10ffff}');
+    },
+  );
+
   testWidgets('a file against a folder says why it stays', (tester) async {
     await open(tester);
     client.send([

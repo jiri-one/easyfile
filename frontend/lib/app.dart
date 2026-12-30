@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
+import 'backend/address.dart';
 import 'backend/backend.dart';
 import 'backend/client.dart';
 import 'backend/models.dart' hide ConnectionState;
@@ -108,7 +109,7 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                   Text(
                     _error is BackendError
                         ? errorMessage(context, _error!)
-                        : _error.toString(),
+                        : displayName(_error.toString()),
                   ),
                   const SizedBox(height: 18),
                   FileButton(t.dialogRetry, _start, autofocus: true),

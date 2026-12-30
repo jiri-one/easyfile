@@ -136,12 +136,12 @@ class PanelView extends StatelessWidget {
                                     )
                                   : _fit(
                                       space == null
-                                          ? folder.path
+                                          ? displayName(folder.path)
                                           : t.panelSpace(
                                               formats.size(space.free),
                                               space.type.isEmpty
-                                                  ? space.mount
-                                                  : '${space.mount} [${space.type}]',
+                                                  ? displayName(space.mount)
+                                                  : '${displayName(space.mount)} [${space.type}]',
                                               percent,
                                               formats.size(space.total),
                                             ),
@@ -322,7 +322,7 @@ class PanelView extends StatelessWidget {
                                     ? panel.backend.address(item)
                                     : item.isRoot
                                     ? panel.backend.title(t, item)
-                                    : item.name,
+                                    : displayName(item.name),
                                 style: TextStyle(
                                   color: active ? ink : secondaryInk,
                                   fontWeight: item == folder
