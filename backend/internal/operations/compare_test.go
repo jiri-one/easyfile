@@ -17,7 +17,6 @@ func TestSyncArguments(t *testing.T) {
 		"other machine":       func(q *api.JobSpec) { q.Base.FS = "other" },
 		"equal":               func(q *api.JobSpec) { q.Sources[0].Path = "/from" },
 		"outside":             func(q *api.JobSpec) { q.Sources[0].Path = "/from2/a" },
-		"nested":              func(q *api.JobSpec) { q.Dest.Path = "/from/there" },
 		"traversal":           func(q *api.JobSpec) { q.Sources[0].Path = "/from/x/../y" },
 		"duplicate":           func(q *api.JobSpec) { q.Sources = append(q.Sources, q.Sources[0]) },
 		"overlap":             func(q *api.JobSpec) { q.Sources = append(q.Sources, api.Location{Path: "/from/a/x"}) },

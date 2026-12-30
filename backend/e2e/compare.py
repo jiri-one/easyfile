@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from files import big_file, digest, leftovers
-from machine import Machine, location, success, wait_for
+from machine import Machine, fails, location, success, wait_for
 from network import slow_line
 from pairing import pair
 import servers
@@ -146,5 +146,8 @@ def test_compare_sftp(c):
     assert c.pc.get('/v1/stat', fs='box', path=str(alias))['real'] == str(c.remote)
     (left / 'broken').symlink_to('absent')
     (c.remote / 'broken').symlink_to('elsewhere')
-    rows, _ = compare(c.pc, left, ('box', c.remote), content=True)
+    error = fails('invalid', c.pc.post, '/v1/compare',
+                  left=location(('box', c.remote)), right=location(('box', alias)))
+    assert 'overlap: ' in str(error), error
+    rows, _ = compare(c.pc, left, ('box', alias), content=True)
     assert set(rows) == {'broken'} and rows['broken']['right']['target'] == 'elsewhere'

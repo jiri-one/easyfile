@@ -84,16 +84,36 @@ func TestSameMachineWithTwoConnections(t *testing.T) {
 	pc, nas := testServer(t), testServer(t)
 	defer pc.Jobs.Close()
 	defer pc.closeNetwork()
-	left := api.Location{FS: connectPeer(t, pc, nas, "one", true), Path: t.TempDir()}
-	right := api.Location{FS: connectPeer(t, pc, nas, "two", true), Path: left.Path + "/other"}
-	if err := os.Mkdir(right.Path, 0700); err != nil {
+	one := connectPeer(t, pc, nas, "one", true)
+	two := connectPeer(t, pc, nas, "two", true)
+	self := connectPeer(t, pc, pc, "self", true)
+	root, alias := t.TempDir(), t.TempDir()+"/alias"
+	if err := os.Mkdir(root+"/sub", 0700); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(api.Compare{Left: left, Right: right})
-	call(t, pc, "POST", "compare", string(body), 400)
-	body, _ = json.Marshal(api.JobSpec{Kind: api.Sync, Base: &left, Dest: &right,
-		Sources: []api.Location{{FS: left.FS, Path: left.Path + "/note"}}})
-	call(t, pc, "POST", "jobs", string(body), 400)
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]api.Location{
+		{{Path: root}, {FS: api.Local, Path: root + "/sub"}},
+		{{FS: one, Path: root}, {FS: two, Path: root + "/sub"}},
+		{{FS: one, Path: root + "/sub"}, {FS: one, Path: alias + "/sub"}},
+		{{FS: one, Path: alias + "/sub"}, {FS: two, Path: root}},
+		{{Path: root}, {FS: self, Path: alias}},
+		{{FS: self, Path: root + "/sub"}, {Path: alias}},
+	} {
+		left, right := pair[0], pair[1]
+		for endpoint, request := range map[string]any{
+			"compare": api.Compare{Left: left, Right: right},
+			"jobs":    api.JobSpec{Kind: api.Sync, Base: &left, Dest: &right, Sources: []api.Location{{FS: left.FS, Path: left.Path + "/note"}}},
+		} {
+			body, _ := json.Marshal(request)
+			w := call(t, pc, "POST", endpoint, string(body), 400)
+			if !strings.Contains(w.Body.String(), `"message":"overlap: `) {
+				t.Fatal(endpoint, pair, w.Body)
+			}
+		}
+	}
 }
 
 func TestMappedSync(t *testing.T) {

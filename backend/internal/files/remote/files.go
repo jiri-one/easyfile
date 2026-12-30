@@ -70,8 +70,18 @@ func (c *Client) Space(ctx context.Context, path string) (files.Space, error) {
 }
 
 func (c *Client) Stat(ctx context.Context, path string) (files.Details, error) {
+	return c.stat(ctx, path, query(path))
+}
+
+func (c *Client) ComparisonRoot(ctx context.Context, path string) (files.Details, error) {
+	q := query(path)
+	q.Set("compare", "1")
+	return c.stat(ctx, path, q)
+}
+
+func (c *Client) stat(ctx context.Context, path string, q url.Values) (files.Details, error) {
 	var d files.Details
-	err := c.JSON(ctx, "GET", "stat", query(path), nil, &d)
+	err := c.JSON(ctx, "GET", "stat", q, nil, &d)
 	if err == nil && !validStat(path, d.Entry.Name) {
 		return files.Details{}, &files.Error{Code: files.Invalid, Path: path}
 	}

@@ -17,9 +17,6 @@ func Validate(spec api.JobSpec) error {
 	}
 	switch spec.Kind {
 	case api.Sync:
-		if samePlace(spec.Base.FS, spec.Dest.FS) && Overlap(path.Clean(spec.Base.Path), path.Clean(spec.Dest.Path)) {
-			return invalid
-		}
 		if _, err := Parse(spec.LeaveOut); err != nil {
 			return err
 		}

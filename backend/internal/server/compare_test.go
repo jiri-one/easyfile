@@ -153,3 +153,62 @@ func TestCompareProgressAndDisconnect(t *testing.T) {
 		t.Fatal("the walker did not stop")
 	}
 }
+
+func TestComparePeerLinkAndAutomount(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	id := connectPeer(t, pc, nas, "nas", true)
+	left, root, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	real, alias, table := root+"/data", root+"/alias", root+"/table"
+	if err := os.Mkdir(real, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("data", alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real+"/note", []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	probe := "#!/bin/sh\n[ \"$1\" = -f ] && [ \"$2\" = \"$ROOT\" ] && : > \"$TABLE\"\n"
+	if err := os.WriteFile(bin+"/stat", []byte(probe), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("ROOT", real)
+	t.Setenv("TABLE", table)
+	pc.Local.MountInfo, nas.Local.MountInfo = table, table
+	for _, fs := range []string{api.Local, id} {
+		for _, name := range []string{real, alias} {
+			mount := "1 0 0:1 / " + real + " rw - autofs auto rw\n"
+			if err := os.WriteFile(table, []byte(mount), 0600); err != nil {
+				t.Fatal(err)
+			}
+			q := api.Compare{Left: api.Location{Path: left}, Right: api.Location{FS: fs, Path: name}}
+			body, _ := json.Marshal(q)
+			w := call(t, pc, "POST", "compare", string(body), 200)
+			if !strings.Contains(w.Body.String(), `"path":"note"`) || !strings.Contains(w.Body.String(), `"done":`) {
+				t.Fatal(q, w.Body)
+			}
+		}
+	}
+}
+
+func TestComparePeerWithoutReal(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	old := nas.Mux
+	nas.Mux = http.NewServeMux()
+	nas.Mux.Handle("/", old)
+	nas.Mux.HandleFunc("GET /v1/stat", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, files.Details{Entry: files.Entry{Name: "data", Kind: files.Dir}})
+	})
+	id := connectPeer(t, pc, nas, "nas", true)
+	q := api.Compare{Left: api.Location{Path: t.TempDir()}, Right: api.Location{FS: id, Path: t.TempDir() + "/data"}}
+	body, _ := json.Marshal(q)
+	w := call(t, pc, "POST", "compare", string(body), 409)
+	if !strings.Contains(w.Body.String(), "update_needed") {
+		t.Fatal(w.Body)
+	}
+}

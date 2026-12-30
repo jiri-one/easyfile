@@ -223,6 +223,9 @@ func stat(ctx context.Context, req *fileRequest) (any, error) {
 		}
 		return f.probe(req.Path, name)
 	}
+	if req.request.URL.Query().Get("compare") == "1" && Machine(ctx) != "" {
+		return comparisonRoot(ctx, req.place, req.Path)
+	}
 	return req.place.Stat(ctx, req.Path)
 }
 

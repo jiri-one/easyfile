@@ -443,7 +443,7 @@ Two files are the same when their size and time match. Times that differ only by
 - `progress` comes about once a second: the files looked at and the bytes read for their contents.
 - `done` ends a complete comparison: files that are the same, and all files on each side. A stream that ends without it is not complete.
 
-An unreadable starting folder returns an HTTP error.
+Peers use `GET /v1/stat?compare=1&path=…` for each starting folder. The machine that owns it activates an idle automount there before listing the resolved path. An unreadable starting folder returns an HTTP error.
 
 For comparison and `sync`, peers request `compare=1` on `GET /v1/list` or `"compare": true` on each `batch/list` item. These listings leave links unresolved and fail the whole folder if an entry cannot be read.
 

@@ -46,18 +46,6 @@ func (s *scan) read(group []folder) {
 
 func (s *scan) readSide(group []folder, i int) {
 	side := &s.sides[i]
-	if peer, ok := side.place.(*remote.Client); ok && group[0].row.Path == "" {
-		if s.content {
-			if err := peer.Checksums(s.ctx, []string{}, nil); err != nil {
-				group[0].err[i] = err
-				return
-			}
-		}
-		if _, err := peer.Stat(s.ctx, side.root); err != nil {
-			group[0].err[i] = err
-			return
-		}
-	}
 	peer := remote.BatchPeer(side.place)
 	var dirs []remote.BatchItem
 	var selected []*folder
