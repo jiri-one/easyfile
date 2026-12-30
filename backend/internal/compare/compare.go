@@ -32,6 +32,7 @@ type scan struct {
 	results     chan api.Difference
 	collect     func(string, files.Entry)
 	slots       chan struct{}
+	buffers     Buffers
 	workers     sync.WaitGroup
 }
 
@@ -45,7 +46,7 @@ func Start(ctx context.Context, left, right files.FS, q api.Compare) (<-chan api
 	if err != nil {
 		return nil, err
 	}
-	s := &scan{filter: filter, content: q.Content, results: make(chan api.Difference, 64), slots: make(chan struct{}, 7)}
+	s := &scan{filter: filter, content: q.Content, buffers: NewBuffers(), results: make(chan api.Difference, 64), slots: make(chan struct{}, 7)}
 	s.ctx, s.stop = context.WithCancel(ctx)
 	for i, loc := range []api.Location{q.Left, q.Right} {
 		if !local.ValidPath(loc.Path) {

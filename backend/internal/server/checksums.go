@@ -31,6 +31,7 @@ func (s *Server) checksums(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enc := json.NewEncoder(w)
+	buffers := compare.NewBuffers()
 	for _, p := range req.Paths {
 		if ctx.Err() != nil {
 			return
@@ -38,7 +39,7 @@ func (s *Server) checksums(w http.ResponseWriter, r *http.Request) {
 		var d api.Checksum
 		var err error
 		if local.ValidPath(p) {
-			d.SHA256, err = compare.Checksum(ctx, s.Local, path.Clean(p), -1, nil)
+			d.SHA256, err = buffers.Checksum(ctx, s.Local, path.Clean(p), -1, nil)
 		} else {
 			err = &files.Error{Code: files.Invalid, Path: p}
 		}

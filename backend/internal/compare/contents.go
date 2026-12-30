@@ -15,18 +15,23 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
-var buffers = make(chan []byte, 2)
+type Buffers chan []byte
 
-func init() {
+func NewBuffers() Buffers {
+	buffers := make(Buffers, 2)
 	for range cap(buffers) {
-		buffers <- make([]byte, 1<<20)
+		buffers <- nil
 	}
+	return buffers
 }
 
-func Checksum(ctx context.Context, place files.FS, name string, size int64, bytes *atomic.Int64) (string, error) {
+func (buffers Buffers) Checksum(ctx context.Context, place files.FS, name string, size int64, bytes *atomic.Int64) (string, error) {
 	var block []byte
 	select {
 	case block = <-buffers:
+		if block == nil {
+			block = make([]byte, 1<<20)
+		}
 		defer func() { buffers <- block }()
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -114,7 +119,7 @@ func (s *scan) sums(i int, rows []api.Difference) <-chan digest {
 			if s.ctx.Err() != nil {
 				return
 			}
-			sum, err := Checksum(s.ctx, side.place, path.Join(side.root, row.Path), row.Left.Size, &s.bytes)
+			sum, err := s.buffers.Checksum(s.ctx, side.place, path.Join(side.root, row.Path), row.Left.Size, &s.bytes)
 			emit(sum, err)
 		}
 	})

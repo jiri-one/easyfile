@@ -190,6 +190,20 @@ func TestBoundedReadersStopOnCancel(t *testing.T) {
 		t.Fatal("more than two files open")
 	case <-time.After(20 * time.Millisecond):
 	}
+	healthy, stop := context.WithTimeout(t.Context(), 2*time.Second)
+	defer stop()
+	right := &local.FS{}
+	other, err := Start(healthy, right, right, api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}, Content: true})
+	check(t, err)
+	var done *api.CompareDone
+	for row := range other {
+		if row.Done != nil {
+			done = row.Done
+		}
+	}
+	if done == nil || done.Same != 33 {
+		t.Fatal("blocked by another comparison", done)
+	}
 	cancel()
 	select {
 	case _, ok := <-ch:
