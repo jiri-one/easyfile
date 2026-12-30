@@ -318,6 +318,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get compareExtras => 'Přebývající do koše';
 
   @override
+  String get compareFtp =>
+      'Tento FTP server neuvádí přesné časy. Zvolte jiné připojení.';
+
+  @override
   String compareHint(Object remove, Object view) {
     return '← nebo → kopíruje, $remove odstraní, $view zobrazí';
   }
@@ -327,7 +331,7 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get compareIgnored =>
-      'Některé položky byly vynechány. Tuto složku nelze odstranit.';
+      'Některé položky byly vynechány nebo je nelze přečíst. Složka zůstane na místě.';
 
   @override
   String get compareLeft => 'Doleva';
@@ -338,6 +342,10 @@ class AppLocalizationsCs extends AppLocalizations {
   @override
   String get compareOffline =>
       'Porovnání se přerušilo. Zkontrolujte připojení a zkuste to znovu.';
+
+  @override
+  String get compareOverlap =>
+      'Vyberte dvě různé složky. Jedna nesmí být uvnitř druhé.';
 
   @override
   String get comparePattern => 'Zkontrolujte názvy k vynechání.';
@@ -380,6 +388,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get compareStart => 'Spustit';
 
   @override
+  String get compareStartInterrupted =>
+      'Spojení se přerušilo. Zkontrolujte seznam úloh a zkuste to s méně soubory.';
+
+  @override
   String get compareStopped =>
       'Porovnání zastaveno. Pro pokračování porovnejte znovu.';
 
@@ -388,6 +400,10 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get compareSwitch => 'Přepnout verzi';
+
+  @override
+  String get compareTooLarge =>
+      'Příliš mnoho souborů. Porovnejte menší složky nebo vynechte více názvů.';
 
   @override
   String get compareUpdate =>
@@ -551,6 +567,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogCancel => 'Zrušit';
 
   @override
+  String get dialogChanged =>
+      'Došlo ke změně. Zkontrolujte soubor nebo složku a zkuste to znovu.';
+
+  @override
   String get dialogChangedHost =>
       'Klíč serveru se změnil. Připojení bylo zastaveno. Ověřte klíč u správce serveru.';
 
@@ -606,6 +626,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogRetry => 'Zkusit znovu';
 
   @override
+  String get dialogTooLarge =>
+      'Příliš mnoho souborů. Vyberte jich méně a zkuste to znovu.';
+
+  @override
   String get dialogUnauthorized => 'Nejprve toto zařízení spárujte.';
 
   @override
@@ -615,8 +639,7 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogUnsupported => 'Tato akce zde není dostupná.';
 
   @override
-  String get dialogUpdate =>
-      'Verze EasyFile na obou zařízeních k sobě nepasují. Aktualizujte starší z nich.';
+  String get dialogUpdate => 'Aktualizujte EasyFile a zkuste to znovu.';
 
   @override
   String get dialogWrongCode =>

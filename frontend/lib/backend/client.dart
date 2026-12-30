@@ -188,7 +188,7 @@ class BackendClient {
     Future<void>? abort,
   ) async {
     final request = await _open('POST', path);
-    _write(request, query);
+    _write(request, _encoder.convert(query));
     final response = await _close(request, abort);
     return response
         .transform(utf8.decoder)
@@ -243,8 +243,13 @@ class BackendClient {
       _send('POST', path, body);
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final bytes = body == null ? null : _encoder.convert(body);
+    // The socket can close before the client sees the rejection.
+    if (path == 'jobs' && bytes != null && bytes.length > 64 * 1024 * 1024) {
+      throw const BackendError(ErrorCode.tooLarge, '');
+    }
     final request = await _open(method, path);
-    if (body != null) _write(request, body);
+    if (bytes != null) _write(request, bytes);
     return _read(await _close(request));
   }
 
@@ -262,9 +267,12 @@ class BackendClient {
     ),
   );
 
-  void _write(HttpClientRequest request, Object body) => request
+  static final _encoder = JsonUtf8Encoder();
+
+  void _write(HttpClientRequest request, List<int> bytes) => request
     ..headers.contentType = ContentType.json
-    ..add(utf8.encode(jsonEncode(body)));
+    ..contentLength = bytes.length
+    ..add(bytes);
 
   Future<HttpClientResponse> _close(
     HttpClientRequest request, [
@@ -273,9 +281,18 @@ class BackendClient {
     unawaited(abort?.then((_) => request.abort()));
     final response = await request.close();
     if (response.statusCode < 400) return response;
-    final body = await _read(response, abort);
+    Object? body;
+    try {
+      body = await _read(response, abort);
+    } on FormatException {
+      if (response.statusCode != HttpStatus.notFound) rethrow;
+    }
     throw switch (body) {
       {'error': final Json error} => BackendError.fromJson(error),
+      _ when response.statusCode == HttpStatus.notFound => const BackendError(
+        ErrorCode.updateNeeded,
+        '',
+      ),
       _ => BackendError(ErrorCode.internal, 'HTTP ${response.statusCode}'),
     };
   }

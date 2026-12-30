@@ -318,6 +318,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compareExtras => 'Extra files to the trash';
 
   @override
+  String get compareFtp =>
+      'This FTP server does not give exact times. Choose another connection.';
+
+  @override
   String compareHint(Object remove, Object view) {
     return '← or → to copy, $remove to remove, $view to view';
   }
@@ -327,7 +331,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compareIgnored =>
-      'Some items were left out. This folder cannot be removed.';
+      'Some items were left out or could not be read. This folder will stay.';
 
   @override
   String get compareLeft => 'To the left';
@@ -338,6 +342,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compareOffline =>
       'Comparison interrupted. Check the connection and try again.';
+
+  @override
+  String get compareOverlap =>
+      'Choose two different folders. Neither can be inside the other.';
 
   @override
   String get comparePattern => 'Check the names to leave out.';
@@ -380,6 +388,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compareStart => 'Start';
 
   @override
+  String get compareStartInterrupted =>
+      'Connection lost. Check Jobs before trying again with fewer files.';
+
+  @override
   String get compareStopped => 'Comparison stopped. Compare again to continue.';
 
   @override
@@ -387,6 +399,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compareSwitch => 'Switch versions';
+
+  @override
+  String get compareTooLarge =>
+      'Too many files. Compare smaller folders or leave out more names.';
 
   @override
   String get compareUpdate =>
@@ -551,6 +567,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogCancel => 'Cancel';
 
   @override
+  String get dialogChanged =>
+      'The file or folder changed. Check it before trying again.';
+
+  @override
   String get dialogChangedHost =>
       'The server key has changed. The connection was stopped. Check the key with the server administrator.';
 
@@ -606,6 +626,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogRetry => 'Try again';
 
   @override
+  String get dialogTooLarge => 'Too many files. Select fewer and try again.';
+
+  @override
   String get dialogUnauthorized => 'Pair this machine before connecting.';
 
   @override
@@ -616,8 +639,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogUnsupported => 'This operation is unavailable here.';
 
   @override
-  String get dialogUpdate =>
-      'The machines need compatible versions of EasyFile.';
+  String get dialogUpdate => 'Update EasyFile and try again.';
 
   @override
   String get dialogWrongCode =>

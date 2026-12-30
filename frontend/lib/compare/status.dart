@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/models.dart';
@@ -12,11 +14,27 @@ import 'plan.dart';
 String amount(Formats fmt, Batch batch) =>
     '${fmt.number(batch.files)} · ${fmt.size(batch.bytes)}';
 
-String compareError(BuildContext context, Object problem) {
+String compareError(
+  BuildContext context,
+  Object problem,
+  CompareController controller,
+) {
   final t = AppLocalizations.of(context);
   return switch (problem) {
+    IOException() => t.compareStartInterrupted,
     BackendError(code: ErrorCode.offline) => t.compareOffline,
     BackendError(code: ErrorCode.updateNeeded) => t.compareUpdate,
+    BackendError(code: ErrorCode.tooLarge) => t.compareTooLarge,
+    BackendError(code: ErrorCode.unsupported)
+        when [controller.query.left, controller.query.right].any(
+          (folder) =>
+              controller.backend.connection(folder.fs)?.kind ==
+              ConnectionKind.ftp,
+        ) =>
+      t.compareFtp,
+    BackendError(code: ErrorCode.invalid, :final message)
+        when message.startsWith('overlap: ') =>
+      t.compareOverlap,
     BackendError(code: ErrorCode.invalid, :final message)
         when message.startsWith('leaveOut: ') =>
       t.comparePattern,
@@ -50,9 +68,14 @@ class CompareStatus extends StatelessWidget {
       children: [
         if (problem != null)
           Text(
-            compareError(context, problem),
+            compareError(context, problem, controller),
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
+        if (problem case BackendError(
+          code: ErrorCode.changed,
+          path: final path?,
+        ))
+          Text(path),
         if (controller.busy)
           for (final job in controller.jobs) Text(status(job))
         else if (controller.running)

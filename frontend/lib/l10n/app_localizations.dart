@@ -707,6 +707,12 @@ abstract class AppLocalizations {
   /// **'Extra files to the trash'**
   String get compareExtras;
 
+  /// No description provided for @compareFtp.
+  ///
+  /// In en, this message translates to:
+  /// **'This FTP server does not give exact times. Choose another connection.'**
+  String get compareFtp;
+
   /// No description provided for @compareHint.
   ///
   /// In en, this message translates to:
@@ -722,7 +728,7 @@ abstract class AppLocalizations {
   /// No description provided for @compareIgnored.
   ///
   /// In en, this message translates to:
-  /// **'Some items were left out. This folder cannot be removed.'**
+  /// **'Some items were left out or could not be read. This folder will stay.'**
   String get compareIgnored;
 
   /// No description provided for @compareLeft.
@@ -742,6 +748,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Comparison interrupted. Check the connection and try again.'**
   String get compareOffline;
+
+  /// No description provided for @compareOverlap.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose two different folders. Neither can be inside the other.'**
+  String get compareOverlap;
 
   /// No description provided for @comparePattern.
   ///
@@ -803,6 +815,12 @@ abstract class AppLocalizations {
   /// **'Start'**
   String get compareStart;
 
+  /// No description provided for @compareStartInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection lost. Check Jobs before trying again with fewer files.'**
+  String get compareStartInterrupted;
+
   /// No description provided for @compareStopped.
   ///
   /// In en, this message translates to:
@@ -820,6 +838,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Switch versions'**
   String get compareSwitch;
+
+  /// No description provided for @compareTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many files. Compare smaller folders or leave out more names.'**
+  String get compareTooLarge;
 
   /// No description provided for @compareUpdate.
   ///
@@ -1115,6 +1139,12 @@ abstract class AppLocalizations {
   /// **'Cancel'**
   String get dialogCancel;
 
+  /// No description provided for @dialogChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The file or folder changed. Check it before trying again.'**
+  String get dialogChanged;
+
   /// No description provided for @dialogChangedHost.
   ///
   /// In en, this message translates to:
@@ -1223,6 +1253,12 @@ abstract class AppLocalizations {
   /// **'Try again'**
   String get dialogRetry;
 
+  /// No description provided for @dialogTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many files. Select fewer and try again.'**
+  String get dialogTooLarge;
+
   /// No description provided for @dialogUnauthorized.
   ///
   /// In en, this message translates to:
@@ -1244,7 +1280,7 @@ abstract class AppLocalizations {
   /// No description provided for @dialogUpdate.
   ///
   /// In en, this message translates to:
-  /// **'The machines need compatible versions of EasyFile.'**
+  /// **'Update EasyFile and try again.'**
   String get dialogUpdate;
 
   /// No description provided for @dialogWrongCode.

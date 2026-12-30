@@ -275,7 +275,7 @@ class CompareTableState extends State<CompareTable> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${row.side == Side.left ? t.panelLeft : t.panelRight} · ${compareError(context, row.error!)}',
+                  '${row.side == Side.left ? t.panelLeft : t.panelRight} · ${compareError(context, row.error!, widget.controller)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

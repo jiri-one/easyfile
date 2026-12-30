@@ -141,7 +141,10 @@ Future<void> chooseChange(
             ),
           if (row.leftOut) Text(t.compareIgnored),
           if (row.error case final error?)
-            ErrorMessage(error, reason: compareError(context, error)),
+            ErrorMessage(
+              error,
+              reason: compareError(context, error, controller),
+            ),
           if (row.mismatched) Text(t.compareMismatch),
           const Divider(),
           for (final (action, sign, label) in [

@@ -8,6 +8,7 @@ import 'backend/backend.dart';
 import 'backend/client.dart';
 import 'backend/models.dart' hide ConnectionState;
 import 'l10n/app_localizations.dart';
+import 'operations/common.dart';
 import 'platform/host.dart';
 import 'services.dart';
 import 'settings/settings.dart';
@@ -104,7 +105,11 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                     primary: true,
                   ),
                 ] else if (_error != null) ...[
-                  Text(_error.toString()),
+                  Text(
+                    _error is BackendError
+                        ? errorMessage(context, _error!)
+                        : _error.toString(),
+                  ),
                   const SizedBox(height: 18),
                   FileButton(t.dialogRetry, _start, autofocus: true),
                 ] else

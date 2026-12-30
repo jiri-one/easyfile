@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/compare/page.dart';
 import 'package:easyfile/compare/table.dart';
@@ -55,6 +57,98 @@ void main() {
   }
 
   for (final language in ['en', 'cs']) {
+    final en = language == 'en';
+    testWidgets('comparison errors explain how to proceed ($language)', (
+      tester,
+    ) async {
+      backend.connections = [
+        const Connection(
+          id: 'nas',
+          name: 'Server',
+          kind: ConnectionKind.ftp,
+          address: 'server',
+        ),
+      ];
+      client.failure = const BackendError(ErrorCode.unsupported, '');
+      await open(tester, language: language);
+      expect(
+        find.textContaining(en ? 'exact times' : 'přesné časy'),
+        findsOneWidget,
+      );
+      client.failure = const BackendError(
+        ErrorCode.invalid,
+        'overlap: linked folders',
+      );
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      expect(
+        find.textContaining(en ? 'inside the other' : 'uvnitř druhé'),
+        findsOneWidget,
+      );
+      client.failure = null;
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      client.send([b, done]);
+      await tester.pumpAndSettle();
+      client.startError = BackendError.fromJson({
+        'code': 'too_large',
+        'message': '',
+      });
+      await press(tester, LogicalKeyboardKey.f5);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(
+        find.textContaining(en ? 'smaller folders' : 'menší složky'),
+        findsOneWidget,
+      );
+      client.startError = const SocketException('reset');
+      await press(tester, LogicalKeyboardKey.f5);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(
+        find.textContaining(en ? 'Check Jobs' : 'seznam úloh'),
+        findsOneWidget,
+      );
+      client.startError = null;
+      await press(tester, LogicalKeyboardKey.f5);
+      await press(tester, LogicalKeyboardKey.enter);
+      backend.jobs = [job(JobState.done, id: '3', error: 'changed')];
+      backend.update();
+      await tester.pumpAndSettle();
+      expect(client.comparisons, hasLength(4));
+      expect(find.textContaining(en ? 'changed' : 'změn'), findsOneWidget);
+      expect(find.textContaining('/source/test.txt'), findsOneWidget);
+    });
+
+    testWidgets(
+      'an unreadable child protects its folder from removal ($language)',
+      (tester) async {
+        await open(tester, language: language);
+        client.send([
+          Difference(
+            'part',
+            right: dir('part'),
+            tree: TreeSize.fromJson({'files': 3, 'dirs': 1, 'bytes': 10}),
+            leftOut: true,
+          ),
+          const Difference(
+            'part/private',
+            side: Side.right,
+            error: BackendError(ErrorCode.denied, ''),
+          ),
+          done,
+        ]);
+        await tester.pumpAndSettle();
+        await press(tester, LogicalKeyboardKey.digit2, alt: true);
+        await press(tester, LogicalKeyboardKey.keyT, alt: true);
+        await press(tester, LogicalKeyboardKey.delete);
+        await press(tester, LogicalKeyboardKey.f5);
+        expect(find.text(en ? 'Start' : 'Spustit'), findsNothing);
+        await press(tester, LogicalKeyboardKey.contextMenu);
+        expect(
+          find.textContaining(en ? 'could not be read' : 'nelze přečíst'),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.delete_outline), findsNothing);
+      },
+    );
+
     for (final size in [small, large]) {
       testWidgets('keyboard decisions and approval at $size ($language)', (
         tester,

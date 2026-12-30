@@ -9,22 +9,84 @@ import '../operations/harness.dart';
 import 'fake.dart';
 
 void main() {
+  late HttpServer server;
+  late BackendClient client;
+
+  setUp(() async {
+    final parent = await Directory(
+      '${Directory.current.parent.path}/.ai/compare',
+    ).create(recursive: true);
+    final dir = await parent.createTemp('socket-');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/sock';
+    server = await HttpServer.bind(
+      InternetAddress(path, type: InternetAddressType.unix),
+      0,
+    );
+    addTearDown(() => server.close(force: true));
+    client = BackendClient(path);
+    addTearDown(client.close);
+  });
+
+  test('a job exceeding the byte limit fails before upload', () async {
+    final source = left.child('ž' * 2048);
+    final spec = JobSpec(
+      kind: JobKind.sync,
+      base: left,
+      dest: right,
+      sources: List.filled(16384, source),
+    );
+    client.close();
+    await expectLater(
+      client.start(spec),
+      throwsA(
+        isA<BackendError>().having((e) => e.code, 'code', ErrorCode.tooLarge),
+      ),
+    );
+  });
+
+  for (final (name, request, body, code) in [
+    (
+      'compare',
+      () => client.compare(const CompareQuery(left, right)),
+      '404 page not found\n',
+      ErrorCode.updateNeeded,
+    ),
+    (
+      'info',
+      () => client.info(),
+      '404 page not found\n',
+      ErrorCode.updateNeeded,
+    ),
+    ('read', () => client.read(left), '', ErrorCode.updateNeeded),
+    (
+      'stat',
+      () => client.stat(left),
+      '{"error":{"code":"not_found","message":"gone"}}',
+      ErrorCode.notFound,
+    ),
+  ]) {
+    test(
+      'a 404 on $name distinguishes a missing endpoint from a missing file',
+      () async {
+        final result = expectLater(
+          request(),
+          throwsA(isA<BackendError>().having((e) => e.code, 'code', code)),
+        );
+        final incoming = await server.first;
+        await incoming.drain<void>();
+        incoming.response
+          ..statusCode = 404
+          ..write(body);
+        await incoming.response.close();
+        await result;
+      },
+    );
+  }
+
   test(
     'compare streams differences, unreadable paths, progress and counts',
     () async {
-      final parent = await Directory(
-        '${Directory.current.parent.path}/.ai/compare',
-      ).create(recursive: true);
-      final dir = await parent.createTemp('socket-');
-      addTearDown(() => dir.delete(recursive: true));
-      final path = '${dir.path}/sock';
-      final server = await HttpServer.bind(
-        InternetAddress(path, type: InternetAddressType.unix),
-        0,
-      );
-      addTearDown(() => server.close(force: true));
-      final client = BackendClient(path);
-      addTearDown(client.close);
       final stream = client.compare(
         const CompareQuery(left, right, content: true, leaveOut: '*.tmp'),
       );

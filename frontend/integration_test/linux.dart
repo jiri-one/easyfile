@@ -324,6 +324,28 @@ Future<void> compareFolders() async {
   await contents(pc.file('.data/Trash/files/extra.txt'), 'old');
   check(!extra.existsSync(), 'extra moved to trash');
   await see('The folders are the same.');
+  final extraFolder = pc.folder('mirror/extra');
+  final listed = pc.file('mirror/extra/listed.txt')
+    ..writeAsStringSync('listed');
+  a.writeAsStringSync('latest');
+  a.setLastModifiedSync(DateTime.utc(2032));
+  await press('Ctrl+R');
+  await see('extra');
+  await press('Alt+2 Alt+T Enter');
+  await see('Files to replace: 1');
+  await see('Move to trash');
+  final added = pc.file('mirror/extra/added.txt')..writeAsStringSync('added');
+  a.writeAsStringSync('older');
+  a.setLastModifiedSync(DateTime.utc(2020));
+  await press('Enter');
+  await see('The file or folder changed.');
+  await see('Same: 1');
+  await contents(target, 'newer left');
+  await contents(listed, 'listed');
+  await contents(added, 'added');
+  extraFolder.deleteSync(recursive: true);
+  a.writeAsStringSync('newer left');
+  a.setLastModifiedSync(target.lastModifiedSync());
   b.writeAsStringSync('newer right');
   b.setLastModifiedSync(DateTime.utc(2031));
   await press('Ctrl+R');
@@ -348,7 +370,7 @@ Future<void> compareFolders() async {
   await see('Files to replace: 1');
   target.writeAsStringSync('changed during review');
   await press('Enter');
-  await see('An item with that name already exists.');
+  await see('The file or folder changed.');
   await contents(target, 'changed during review');
   await press('Escape Tab');
   await ready('original');
