@@ -42,9 +42,11 @@ func (p *plan) roots(resolver Resolver) error {
 		groups := map[string]*sourceGroup{}
 		for _, src := range block {
 			src.Path = path.Clean(src.Path)
-			name := used.reserve(path.Base(src.Path))
-			if p.spec.Name != "" {
-				name = p.spec.Name
+			name := p.spec.Name
+			if p.spec.Kind == api.Sync {
+				name = relative(p.spec, src.Path)
+			} else if name == "" {
+				name = used.reserve(path.Base(src.Path))
 			}
 			if _, wanted := p.options.Retry[retryKey(src)]; len(p.options.Retry) > 0 && !wanted {
 				continue
@@ -109,6 +111,16 @@ func (p *plan) addRoots(roots []*item, input []files.StatResult) error {
 			}
 		}
 		t.entry, t.paths.inode = info.Entry, info.Inode
+		if p.spec.Kind == api.Sync {
+			if err := p.syncParents(t); err != nil {
+				if files.CodeOf(err) == files.Offline {
+					return err
+				}
+				p.lose(t)
+				p.problem(t, err, true)
+				continue
+			}
+		}
 		if p.options.Resume && (t.entry.Kind == files.File || t.entry.Kind == files.Link) {
 			t.stamps().source = info.Identity()
 		}

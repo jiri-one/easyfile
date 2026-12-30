@@ -254,6 +254,13 @@ func (p *plan) prepare(t *item, cancel context.CancelCauseFunc, result *remote.B
 		return
 	}
 	if err := p.write(t, p.directory, result); err != nil {
+		if p.spec.Kind == api.Sync && files.CodeOf(err) == files.Exists {
+			info, e := p.dest.Stat(p.ctx, t.target())
+			if e == nil && info.Entry.Kind == files.Dir {
+				t.existing = &info
+				return
+			}
+		}
 		if files.CodeOf(err) == files.NoSpace || p.lostAccess(err) {
 			cancel(err)
 			return
@@ -613,12 +620,15 @@ func (p *plan) undo() Undo {
 		return Undo{}
 	}
 	result := Undo{Kind: string(p.spec.Kind)}
+	if p.spec.Kind == api.Sync {
+		result.Kind = string(api.Copy)
+	}
 	for _, task := range p.items {
 		if task.parent != nil && task.parent.covered {
 			task.covered = true
 			continue
 		}
-		if task.replace && !task.repair && p.spec.Kind == api.Copy {
+		if task.replace && !task.repair && p.spec.Kind.IsCopy() {
 			return Undo{}
 		}
 		if task.skip || !task.complete || task.incomplete {
@@ -650,7 +660,7 @@ func (p *plan) undo() Undo {
 
 func (p *plan) writeContext(task *item) context.Context {
 	if task.replace {
-		return files.WithReplacement(p.ctx, task.existing.ETag)
+		return files.WithReplacement(p.ctx, task.existing.Identity())
 	}
 	return p.ctx
 }
@@ -675,7 +685,7 @@ func (p *plan) openDisks() error {
 	}
 	switch p.dest.(type) {
 	case *local.FS, *remote.Client:
-		p.syncEach = !p.lowSpace && len(p.items) <= 16 && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move)
+		p.syncEach = !p.lowSpace && len(p.items) <= 16 && (p.spec.Kind.IsCopy() || p.spec.Kind == api.Move)
 	}
 	required := false
 	for _, t := range p.items {

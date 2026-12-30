@@ -70,7 +70,7 @@ func (p *plan) problem(task *item, err error, tree bool) {
 // Without a word the user would not learn that a file or a mounted disk has left the source of a resumed copy.
 func (p *plan) reportGone() {
 	gone := p.options.Items + p.options.Gone - len(p.items)
-	if !p.options.Resume || p.spec.Kind != api.Copy || gone <= 0 || len(p.lost) > 0 {
+	if !p.options.Resume || !p.spec.Kind.IsCopy() || gone <= 0 || len(p.lost) > 0 {
 		return
 	}
 	for _, t := range p.items {
@@ -127,8 +127,11 @@ func Validate(spec api.JobSpec) error {
 	if spec.Conflicts != "" && spec.Conflicts != api.Ask && !ResolutionValid(spec.Conflicts) {
 		return invalid("")
 	}
+	if spec.Kind != api.Sync && (spec.Base != nil || spec.LeaveOut != "" || spec.Replace != nil) {
+		return invalid("")
+	}
 	switch spec.Kind {
-	case api.Copy, api.Move, api.Pack, api.Unpack:
+	case api.Copy, api.Sync, api.Move, api.Pack, api.Unpack:
 		if spec.Kind == api.Unpack && (len(spec.Sources) != 1 || !canUnpack(spec.Sources[0].Path)) {
 			return invalid("")
 		}
@@ -157,6 +160,9 @@ func Validate(spec api.JobSpec) error {
 	}
 	if usesPeer != (spec.Peer != nil) {
 		return invalid("")
+	}
+	if spec.Kind == api.Sync {
+		return validateSync(spec)
 	}
 	return nil
 }

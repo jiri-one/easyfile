@@ -98,6 +98,9 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		return nil
 	}
 	rel := task.relative()
+	if p.spec.Kind == api.Sync {
+		return p.syncConflict(task, rel, info)
+	}
 	if p.options.Resume {
 		handled, err := p.resumeConflict(task, rel, info)
 		if handled || err != nil {
@@ -162,8 +165,11 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	var same bool
 	var err error
 	switch p.spec.Kind {
-	case api.Move, api.Copy:
+	case api.Move, api.Copy, api.Sync:
 		same, err = p.matches(task, info.Entry)
+		if p.spec.Kind == api.Sync && known {
+			choice = api.Overwrite
+		}
 	case api.Unpack:
 		same = task.unpacked(info.Entry)
 	}

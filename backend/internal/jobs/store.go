@@ -211,12 +211,12 @@ func (t *task) rememberUndo(undo operations.Undo) {
 		return
 	}
 	switch t.Spec.Kind {
-	case api.Copy, api.Move, api.Trash:
+	case api.Copy, api.Sync, api.Move, api.Trash:
 	default:
 		return
 	}
 	// After a ticket expires only a pulled copy can be undone entirely here.
-	if t.Spec.Peer != nil && (t.Spec.Kind != api.Copy || t.Spec.Dest == nil || t.Spec.Dest.FS == api.PeerFS) {
+	if t.Spec.Peer != nil && (!t.Spec.Kind.IsCopy() || t.Spec.Dest == nil || t.Spec.Dest.FS == api.PeerFS) {
 		return
 	}
 	entry := undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID, Started: t.Job.Started}
@@ -229,6 +229,9 @@ func (t *task) rememberUndo(undo operations.Undo) {
 			return
 		}
 		entry.Kind, entry.Count = string(t.Spec.Kind), len(t.Spec.Sources)
+		if t.Spec.Kind == api.Sync {
+			entry.Kind = string(api.Copy)
+		}
 	}
 	t.manager.remember(entry)
 }

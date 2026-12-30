@@ -32,9 +32,19 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	_, durable := p.dest.(files.Syncer)
 	repairable := durable && (!p.options.Confirmed.Complete || task.failed)
 	dated := source.Modified == dest.Modified
-	if p.spec.Kind == api.Copy || !durable || p.spec.Dest.FS == api.PeerFS {
+	if p.spec.Kind.IsCopy() || !durable || p.spec.Dest.FS == api.PeerFS {
 		// A move deletes the originals, so where it can it reads both files instead.
 		dated = files.SameTime(source.Modified, dest.Modified)
+	}
+	if p.spec.Kind == api.Sync && !dated {
+		return false, nil
+	}
+	if p.spec.Kind == api.Sync && source.Size == dest.Size && dest.Size > 0 && repairable && p.spec.Dest.FS != api.PeerFS {
+		// A new file can have the same size and rounded date as an interrupted copy.
+		if p.compare == nil {
+			p.compare = make([]byte, 256<<10)
+		}
+		return p.compareOutput(task, dest, true, p.compare)
 	}
 	if source.Size == dest.Size && (source.Size == 0 || dated) {
 		return true, nil

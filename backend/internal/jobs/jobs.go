@@ -125,6 +125,10 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	for _, source := range spec.Sources {
 		job.Sources = append(job.Sources, publicLocation(source))
 	}
+	if spec.Base != nil {
+		base := publicLocation(*spec.Base)
+		job.Base = &base
+	}
 	if spec.Dest != nil {
 		dest := publicLocation(*spec.Dest)
 		job.Dest = &dest
@@ -403,7 +407,7 @@ func (t *task) retry(next record) error {
 		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}
 	next.Failed, next.Overflow = nil, failureLog{}
-	if done && next.Spec.Conflicts != api.Overwrite {
+	if done && next.Spec.Kind != api.Sync && next.Spec.Conflicts != api.Overwrite {
 		// What the job left there must not pass for the user's file.
 		next.Spec.Conflicts = api.Ask
 	}

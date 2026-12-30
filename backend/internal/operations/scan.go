@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -38,11 +39,15 @@ type plan struct {
 	lowSpace  bool
 	compare   []byte
 	lost      map[string]bool
+	filter    compare.Filter
 }
 
 func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 	control Control, options Options) (*plan, error) {
 	p := &plan{ctx: ctx, control: control, spec: spec, options: options, workers: 6}
+	if spec.Kind == api.Sync {
+		p.filter, _ = compare.Parse(spec.LeaveOut)
+	}
 	if spec.Dest != nil {
 		dest, err := resolver.Resolve(ctx, *spec.Dest)
 		if err != nil {
@@ -285,6 +290,9 @@ func (p *walk) inspectChildren(group []folderScan) error {
 		nodes := make([]item, len(f.entries))
 		p.children[parent] = nodes
 		for i, entry := range f.entries {
+			if p.spec.Kind == api.Sync && p.filter.Skip(&entry) {
+				continue
+			}
 			if !validName(entry.Name) {
 				parent.incomplete = true
 				p.problem(parent, invalid(entry.Name), false)
@@ -323,7 +331,7 @@ func (p *walk) collect(t *item) {
 	}
 	p.items = append(p.items, t)
 	p.bytes += t.size()
-	if t.existing != nil && len(p.conflicts.Sample) < 1000 && len(p.conflicts.Targets) > 0 {
+	if p.spec.Kind != api.Sync && t.existing != nil && len(p.conflicts.Sample) < 1000 && len(p.conflicts.Targets) > 0 {
 		if _, ok := p.conflicts.Targets[t.relative()]; ok {
 			p.sample(t)
 		}
@@ -447,7 +455,7 @@ func (p *plan) checkSpace(parts []int64) error {
 	}
 	err := p.space(needed)
 	if parts == nil && files.CodeOf(err) == files.NoSpace && (p.options.Resume || len(p.options.Retry) > 0) &&
-		(p.spec.Kind == api.Copy || p.spec.Kind == api.Move) {
+		(p.spec.Kind.IsCopy() || p.spec.Kind == api.Move) {
 		// Only a tight disk needs to count the space occupied by unfinished files.
 		parts = make([]int64, len(p.items))
 		var once sync.Once
@@ -479,7 +487,7 @@ func (p *plan) checkSpace(parts []int64) error {
 		}
 		return p.checkSpace(parts)
 	}
-	if files.CodeOf(err) == files.NoSpace && base < needed && (p.spec.Kind == api.Copy || p.spec.Kind == api.Move) && p.spec.Dest.FS != api.PeerFS {
+	if files.CodeOf(err) == files.NoSpace && base < needed && (p.spec.Kind.IsCopy() || p.spec.Kind == api.Move) && p.spec.Dest.FS != api.PeerFS {
 		p.lowSpace = true
 		return p.space(base)
 	}

@@ -58,7 +58,11 @@ func (p *walk) readFolders(ctx context.Context, group []folderScan) {
 			f := &chunk[i]
 			t := f.parent
 			if reply == nil || reply[i].Separate {
-				f.entries, f.err = local.ListTree(ctx, t.place(), t.source().Path)
+				if disk, ok := t.place().(*local.FS); ok && p.spec.Kind == api.Sync {
+					f.entries, f.err = disk.ListCompare(ctx, t.source().Path)
+				} else {
+					f.entries, f.err = local.ListTree(ctx, t.place(), t.source().Path)
+				}
 			} else {
 				f.entries, f.err = reply[i].Entries, reply[i].Err()
 				if f.err == nil {
@@ -153,7 +157,7 @@ func (p *plan) folders(tasks []*item, action string, done func(*item, *remote.Ba
 }
 
 func (p *plan) smallPeer(t *item) *remote.Client {
-	if p.lowSpace || p.spec.Kind != api.Copy || t.parent == nil || t.entry.Kind != files.File || t.size() < 0 || t.size() > remote.SmallFile {
+	if p.lowSpace || !p.spec.Kind.IsCopy() || t.parent == nil || t.entry.Kind != files.File || t.size() < 0 || t.size() > remote.SmallFile {
 		return nil
 	}
 	if _, localTarget := p.dest.(*local.FS); localTarget {

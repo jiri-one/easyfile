@@ -68,12 +68,15 @@ type JobKind string
 
 const (
 	Copy   JobKind = "copy"
+	Sync   JobKind = "sync"
 	Move   JobKind = "move"
 	Trash  JobKind = "trash"
 	Delete JobKind = "delete"
 	Pack   JobKind = "pack"
 	Unpack JobKind = "unpack"
 )
+
+func (k JobKind) IsCopy() bool { return k == Copy || k == Sync }
 
 type JobState string
 
@@ -99,12 +102,15 @@ const (
 )
 
 type JobSpec struct {
-	Peer      *Peer      `json:"peer,omitempty"`
-	Kind      JobKind    `json:"kind"`
-	Sources   []Location `json:"sources"`
-	Dest      *Location  `json:"dest,omitempty"`
-	Name      string     `json:"name,omitempty"`
-	Conflicts Resolution `json:"conflicts,omitempty"`
+	Peer      *Peer                  `json:"peer,omitempty"`
+	Kind      JobKind                `json:"kind"`
+	Sources   []Location             `json:"sources"`
+	Base      *Location              `json:"base,omitempty"`
+	LeaveOut  string                 `json:"leaveOut,omitempty"`
+	Replace   map[string]files.Entry `json:"replace,omitempty"`
+	Dest      *Location              `json:"dest,omitempty"`
+	Name      string                 `json:"name,omitempty"`
+	Conflicts Resolution             `json:"conflicts,omitempty"`
 }
 
 type Progress struct {
@@ -131,6 +137,7 @@ type Job struct {
 	State         JobState   `json:"state"`
 	Machine       string     `json:"machine"`
 	Sources       []Location `json:"sources"`
+	Base          *Location  `json:"base,omitempty"`
 	Dest          *Location  `json:"dest,omitempty"`
 	Files         Progress   `json:"files"`
 	Bytes         Progress   `json:"bytes"`

@@ -124,7 +124,7 @@ func (p *plan) position(point Checkpoint) int {
 		// Originals can disappear in any order after the last flush.
 		return len(p.items)
 	}
-	if p.spec.Kind == api.Unpack {
+	if p.spec.Kind == api.Unpack || p.spec.Kind == api.Sync {
 		return max(0, slices.IndexFunc(p.items, func(t *item) bool { return t.relative() == point.Next }))
 	}
 	// A temporary file can be gone, but its place in a sorted scan stays.
