@@ -76,6 +76,10 @@ class Rows {
   final List<FileItem> items;
   final int bytes;
 
+  bool matches(Rows other) =>
+      items.length == other.items.length &&
+      items.indexed.every((row) => row.$2.entry == other.items[row.$1].entry);
+
   static Future<Rows> prepare(
     List<Entry> entries,
     bool hidden,

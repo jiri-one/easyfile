@@ -24,7 +24,7 @@ func (f *FS) Watch(ctx context.Context, dir string, changed func()) error {
 	}
 	stop := context.AfterFunc(ctx, func() { events.Close() })
 	defer stop()
-	buf := make([]byte, 16<<10)
+	buf := make([]byte, 256<<10)
 	for {
 		if _, err := events.Read(buf); err != nil {
 			return err

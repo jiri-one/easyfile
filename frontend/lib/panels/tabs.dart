@@ -40,7 +40,7 @@ class PanelTabs extends ChangeNotifier {
       this.widths = widths.cast<num>().map((n) => n.toDouble()).toList();
     }
     _changes = backend.changes.listen((location) {
-      if (location == panel.folder) panel.changed();
+      if (location == panel.folder) panel.changed(quiet: true);
     });
     _jobs = backend.finishedJobs.listen(_completed);
     _connections = backend.connections;

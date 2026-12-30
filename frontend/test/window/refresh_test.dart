@@ -153,6 +153,27 @@ void main() {
     expect(s.client.renamed, home.child('alpha.txt'));
   });
 
+  testWidgets('a name that is being typed survives a slow refresh', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.client.entries = [file('bravo.txt')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    final slow = s.client.delayed[home] = Completer<Listing>();
+    s.backend.refresh(home);
+    await tester.pump();
+    await press(tester, LogicalKeyboardKey.f2);
+    tester.testTextInput.enterText('draft.txt');
+    await tester.pump();
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    slow.complete(Listing(path: home.path, entries: s.client.entries));
+    await tester.pumpAndSettle();
+    expect(find.text('draft.txt'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('alpha'), findsWidgets);
+  });
+
   testWidgets('a shortcut confirms the files shown in its dialog', (
     tester,
   ) async {

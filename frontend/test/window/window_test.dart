@@ -100,6 +100,24 @@ void main() {
     expect(s.backend.folders, contains(const Location('/srv/data')));
   });
 
+  testWidgets('a tab is on the screen before its folder is read again', (
+    tester,
+  ) async {
+    const first = Location('/first'), second = Location('/second');
+    final s = Screen();
+    s.settings.panels = [
+      {
+        'tabs': [first.toJson(), second.toJson()],
+      },
+    ];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.pageDown, ctrl: true);
+    expect(find.text('/second>'), findsOneWidget);
+    s.client.delayed[first] = Completer<Listing>();
+    await press(tester, LogicalKeyboardKey.pageUp, ctrl: true);
+    expect(find.text('/first>'), findsOneWidget);
+  });
+
   testWidgets('slow disk can be cancelled while the other panel works', (
     tester,
   ) async {

@@ -79,7 +79,9 @@ class PanelController extends ChangeNotifier {
       _results!.renamed(row, value);
     } else {
       _focusAfterRename = value;
-      _dirty = false;
+      _pending = null;
+      _pause?.cancel();
+      _pause = null;
     }
     endEdit();
   }
@@ -87,7 +89,9 @@ class PanelController extends ChangeNotifier {
   Rows _rows = Rows(const [], 0);
   Completer<void>? _request;
   final _counting = <String, Completer<void>>{};
-  bool _dirty = false;
+  bool _quiet = false;
+  bool? _pending;
+  Timer? _pause;
   bool _disposed = false;
   Object? error;
   final position = ValueNotifier(0);
@@ -112,7 +116,7 @@ class PanelController extends ChangeNotifier {
   bool get offline =>
       !folder.isLocal &&
       backend.connection(folder.fs)?.state != ConnectionState.online;
-  bool get loading => _request != null;
+  bool get loading => _request != null && !_quiet;
   bool get ready => !offline && error == null && (results || _listing != null);
   Space? get space => _listing?.space;
   List<FileItem> get items => _rows.items;
@@ -139,7 +143,12 @@ class PanelController extends ChangeNotifier {
   void _stop() {
     _request?.complete();
     _request = null;
-    _dirty = false;
+    _quiet = false;
+    _pending = null;
+    _stopCounting();
+  }
+
+  void _stopCounting() {
     for (final c in _counting.values) {
       c.complete();
     }
@@ -192,12 +201,26 @@ class PanelController extends ChangeNotifier {
     return reload(focus: focus);
   }
 
-  void changed() {
+  /// A [quiet] change draws only a visible difference, once a second at most, because an e-ink
+  /// screen flickers with every drawing and an arriving film changes its folder all the time.
+  void changed({bool quiet = false}) {
     if (results) return;
-    if (editing != null || loading) {
-      _dirty = true;
-    } else {
-      reload(connectAgain: false);
+    if (editing != null || _request != null || quiet && _pause != null) {
+      _pending = quiet && (_pending ?? true);
+      return;
+    }
+    if (quiet) {
+      _pause = Timer(const Duration(seconds: 1), () {
+        _pause = null;
+        _resume();
+      });
+    }
+    _reload(connectAgain: false, quiet: quiet);
+  }
+
+  void _resume() {
+    if (_pending case final quiet? when editing == null && _request == null) {
+      changed(quiet: quiet);
     }
   }
 
@@ -216,13 +239,23 @@ class PanelController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reload({String? focus, bool connectAgain = true}) async {
+  Future<void> reload({String? focus, bool connectAgain = true}) =>
+      _reload(focus: focus, connectAgain: connectAgain);
+
+  Future<void> _reload({
+    String? focus,
+    required bool connectAgain,
+    bool quiet = false,
+  }) async {
     if (_disposed) return;
     if (results) {
       _showResults();
       return;
     }
-    _stop();
+    quiet = quiet && ready;
+    if (!quiet) _stop();
+    _quiet = quiet;
+    _pending = null;
     error = null;
     if (offline) {
       _reset();
@@ -231,7 +264,7 @@ class PanelController extends ChangeNotifier {
       return;
     }
     final request = _request = Completer<void>();
-    notifyListeners();
+    if (!quiet) notifyListeners();
     try {
       final listing = await backend.client.list(folder, abort: request.future);
       while (request == _request) {
@@ -239,19 +272,34 @@ class PanelController extends ChangeNotifier {
         final rows = await _prepare(listing);
         if (request != _request) return;
         if (order != _order) continue;
+        if (editing != null) {
+          // A row that moves loses the name that is being typed.
+          _pending = quiet && (_pending ?? true);
+          break;
+        }
+        quiet = quiet && rows.matches(_rows);
+        final space = _listing?.space;
         _listing = listing;
+        if (quiet) {
+          quiet = listing.space == space;
+          break;
+        }
+        _stopCounting();
         sizes.clear();
         _install(rows, focus ?? _focusAfterRename ?? current?.id);
         _focusAfterRename = null;
         break;
       }
     } catch (e) {
-      if (request == _request) error = e;
+      if (request == _request) {
+        error = e;
+        quiet = false;
+      }
     } finally {
       if (request == _request) {
         _request = null;
-        notifyListeners();
-        if (_dirty && editing == null) changed();
+        if (!quiet) notifyListeners();
+        _resume();
       }
     }
   }
@@ -307,7 +355,7 @@ class PanelController extends ChangeNotifier {
       _stop();
       _results!.stop();
     } else {
-      _stop();
+      loading ? _stop() : _stopCounting();
       if (_listing == null && canBack) {
         travel(-1);
         return;
@@ -327,7 +375,7 @@ class PanelController extends ChangeNotifier {
     editingPath = false;
     editing = null;
     notifyListeners();
-    if (_dirty) changed();
+    _resume();
   }
 
   int _size(FileItem row) => sizes[row.id] ?? row.bytes;
@@ -443,6 +491,7 @@ class PanelController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _pause?.cancel();
     position.dispose();
     _results?.dispose();
     _stop();

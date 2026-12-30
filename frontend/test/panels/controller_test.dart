@@ -156,6 +156,79 @@ void main() {
     expect(panel.items.map((row) => row.id), ['c', 'b', 'a']);
   });
 
+  testWidgets('a change of the folder draws only what looks different', (
+    tester,
+  ) async {
+    Space space(int free) =>
+        Space(mount: '/', type: 'ext4', free: free, total: 9);
+    final tabs = PanelTabs(backend, home, hidden: false);
+    addTearDown(tabs.dispose);
+    final panel = tabs.panel;
+    client.space = space(5);
+    client.entries = [dir('Films'), file('notes.txt')];
+    await panel.reload();
+    panel.move(1);
+    panel.toggle(count: true);
+    await tester.pump();
+    expect(panel.selectedBytes, 123);
+    var drawings = 0;
+    panel.addListener(() => drawings++);
+    Future<int> change() async {
+      drawings = 0;
+      backend.refresh(home);
+      await tester.pump(const Duration(seconds: 1));
+      return drawings;
+    }
+
+    client.entries = [dir('Films'), file('notes.txt'), file('.film.part')];
+    expect(await change(), 0);
+    expect(panel.selectedBytes, 123);
+    client.space = space(4);
+    expect(await change(), 1);
+    expect(panel.space!.free, 4);
+    client.entries = [dir('Films'), file('film'), file('notes.txt', size: 1)];
+    expect(await change(), 1);
+    expect(panel.items.map((row) => row.bytes), [0, 10, 1]);
+    expect(panel.sizes, isEmpty);
+    client.errors[home] = const BackendError(ErrorCode.notFound, '');
+    expect(await change(), 1);
+    expect(panel.ready, isFalse);
+  });
+
+  testWidgets('a busy folder is read again once a second', (tester) async {
+    client.entries = [dir('Films')];
+    final tabs = PanelTabs(backend, home, hidden: false);
+    addTearDown(tabs.dispose);
+    await tester.pump();
+    tabs.panel.move(1);
+    tabs.panel.toggle(count: true);
+    await tester.pump();
+    client.requests.clear();
+    for (var i = 0; i < 30; i++) {
+      backend.refresh(home);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(client.requests, hasLength(4));
+    expect(tabs.panel.selectedBytes, 123);
+    backend.refresh(home);
+    client.entries = [dir('Films'), file('last')];
+    await tester.pump(const Duration(seconds: 1));
+    expect(tabs.panel.items.last.id, 'last');
+  });
+
+  test('Escape stops only the refresh that the user asked for', () async {
+    await panel.reload();
+    for (final quiet in [false, true]) {
+      final pending = client.delayed[home] = Completer<Listing>();
+      quiet ? panel.changed(quiet: true) : unawaited(panel.reload());
+      expect(panel.loading, !quiet);
+      panel.cancel();
+      pending.complete(Listing(path: home.path, entries: [file('new')]));
+      await pumpEventQueue();
+      expect(panel.items.any((row) => row.id == 'new'), quiet);
+    }
+  });
+
   test(
     'late reply cannot replace a new folder, Escape aborts a slow request',
     () async {

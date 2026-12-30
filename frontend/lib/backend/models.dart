@@ -57,6 +57,7 @@ typedef FileRef = ({Location location, Entry entry});
 
 enum EntryKind { file, dir, link, other }
 
+@immutable
 class Entry {
   const Entry({
     required this.name,
@@ -90,12 +91,19 @@ class Entry {
   /// What a link points at, null when it is broken.
   final EntryKind? targetKind;
 
+  Object get _fields => (name, kind, size, modified, mode, target, targetKind);
+  @override
+  bool operator ==(Object other) => other is Entry && other._fields == _fields;
+  @override
+  int get hashCode => _fields.hashCode;
+
   bool get isFolder => (targetKind ?? kind) == EntryKind.dir;
   bool get isHidden => name.startsWith('.');
   DateTime get modifiedTime =>
       DateTime.fromMicrosecondsSinceEpoch(modified ~/ 1000);
 }
 
+@immutable
 class Space {
   const Space({
     required this.mount,
@@ -114,6 +122,12 @@ class Space {
   final String type;
   final int free;
   final int total;
+
+  Object get _fields => (mount, type, free, total);
+  @override
+  bool operator ==(Object other) => other is Space && other._fields == _fields;
+  @override
+  int get hashCode => _fields.hashCode;
 }
 
 class Listing {
