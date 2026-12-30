@@ -137,7 +137,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if Machine(r.Context()) != "" {
 		switch strings.SplitN(strings.TrimPrefix(r.URL.Path, "/v1/"), "/", 2)[0] {
-		case "settings", "localpath", "connections", "ssh-hosts", "pairing", "devices", "undo":
+		case "compare", "settings", "localpath", "connections", "ssh-hosts", "pairing", "devices", "undo":
 			writeError(w, &files.Error{Code: files.Unauthorized})
 			return
 		}

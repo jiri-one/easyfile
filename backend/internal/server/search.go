@@ -44,6 +44,10 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	streamResults(ctx, w, results, func(r search.Result) bool { return r.Done != nil })
+}
+
+func streamResults[T any](ctx context.Context, w http.ResponseWriter, results <-chan T, done func(T) bool) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	controller := http.NewResponseController(w)
 	if controller.Flush() != nil {
@@ -68,10 +72,10 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 				if ctx.Err() != nil {
 					return
 				}
-				// A broken peer stream must not look like a completed search.
+				// A broken peer stream must not look like a completed scan.
 				panic(http.ErrAbortHandler)
 			}
-			if encoder.Encode(result) != nil || result.Done != nil {
+			if encoder.Encode(result) != nil || done(result) {
 				return
 			}
 			pending = true

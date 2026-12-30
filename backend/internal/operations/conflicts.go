@@ -147,7 +147,7 @@ func (task *item) unpacked(now files.Entry) bool {
 	if now.Kind != member.Kind || member.Kind == files.Link {
 		return now.Kind == member.Kind && now.Target == member.Target
 	}
-	dated := sameTime(member.Modified, now.Modified)
+	dated := files.SameTime(member.Modified, now.Modified)
 	task.damaged = now.Size < member.Size && (dated || now.Size == 0)
 	return task.damaged || now.Size == member.Size && (dated || now.Size == 0)
 }
@@ -185,7 +185,7 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	}
 	rule := p.spec.Conflicts
 	// After a power cut a file of this job can hold old data of the disk, and only its date gives it away.
-	suspect := info.Entry.Kind == files.File && info.Entry.Size <= task.entry.Size && sameTime(task.entry.Modified, info.Entry.Modified)
+	suspect := info.Entry.Kind == files.File && info.Entry.Size <= task.entry.Size && files.SameTime(task.entry.Modified, info.Entry.Modified)
 	if !renamed && (rule == api.Overwrite || !suspect && (known && ResolutionValid(rule) || rule == api.Rename)) {
 		return false, nil
 	}

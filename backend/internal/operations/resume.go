@@ -3,31 +3,14 @@ package operations
 import (
 	"bytes"
 	"io"
-	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
-// Disks round times down: NTFS to 100 ns, UDF to 1 µs, exFAT to 10 ms, servers and old ext to 1 s and FAT to 2 s.
-// FAT and exFAT begin in 1980, FAT in local time.
-func sameTime(source, target int64) bool {
-	first := time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
-	if source < target && time.Unix(0, target).Sub(first).Abs() <= 14*time.Hour {
-		return true
-	}
-	stamp := time.Unix(0, source)
-	for _, unit := range []time.Duration{1, 100, time.Microsecond, 10 * time.Millisecond, time.Second, 2 * time.Second} {
-		if stamp.Truncate(unit).UnixNano() == target {
-			return true
-		}
-	}
-	return false
-}
-
 func alike(source, target files.Entry) bool {
-	return source.Kind == target.Kind && source.Size == target.Size && sameTime(source.Modified, target.Modified)
+	return source.Kind == target.Kind && source.Size == target.Size && files.SameTime(source.Modified, target.Modified)
 }
 
 func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
@@ -51,7 +34,7 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 	dated := source.Modified == dest.Modified
 	if p.spec.Kind == api.Copy || !durable || p.spec.Dest.FS == api.PeerFS {
 		// A move deletes the originals, so where it can it reads both files instead.
-		dated = sameTime(source.Modified, dest.Modified)
+		dated = files.SameTime(source.Modified, dest.Modified)
 	}
 	if source.Size == dest.Size && (source.Size == 0 || dated) {
 		return true, nil

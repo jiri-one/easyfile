@@ -40,6 +40,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("POST /v1/attributes", s.file(attributes))
 	s.Mux.HandleFunc("POST /v1/localpath", s.file(s.localPath))
 	s.Mux.HandleFunc("POST /v1/search", s.search)
+	s.Mux.HandleFunc("POST /v1/compare", s.compare)
 }
 
 type replacement string

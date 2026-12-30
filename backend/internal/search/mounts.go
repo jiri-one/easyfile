@@ -1,10 +1,6 @@
 package search
 
 import (
-	"context"
-	"os/exec"
-	"time"
-
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
@@ -41,10 +37,7 @@ func (s *scan) canEnter(p string) bool {
 	case kernel:
 		return false
 	case network:
-		// A blocked statfs on a hard NFS mount cannot be cancelled in a goroutine.
-		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
-		defer cancel()
-		if exec.CommandContext(ctx, "stat", "-f", local.Decode(p)).Run() == nil {
+		if local.ProbeMount(s.ctx, local.Decode(p)) == nil {
 			return true
 		}
 		fallthrough

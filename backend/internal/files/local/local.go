@@ -58,7 +58,7 @@ func (f *FS) Entry(info fs.FileInfo) files.Entry {
 	return e
 }
 
-func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
+func (f *FS) entry(name string, info fs.FileInfo, dir string, follow bool) (files.Entry, error) {
 	e := f.Entry(info)
 	e.Name = Encode(name)
 	if e.Kind == files.Link {
@@ -68,20 +68,22 @@ func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, erro
 			return e, err
 		}
 		e.Target = Encode(target)
-		if dst, err := os.Stat(p); err == nil {
-			e.TargetKind = kind(dst.Mode())
+		if follow {
+			if dst, err := os.Stat(p); err == nil {
+				e.TargetKind = kind(dst.Mode())
+			}
 		}
 	}
 	return e, nil
 }
 
 func (f *FS) List(ctx context.Context, dir string) ([]files.Entry, error) {
-	return f.list(ctx, dir, 0)
+	return f.list(ctx, dir, 0, nil)
 }
 
 func ListTree(ctx context.Context, place files.FS, dir string) ([]files.Entry, error) {
 	if disk, ok := place.(*FS); ok {
-		return disk.list(ctx, dir, unix.O_NOFOLLOW)
+		return disk.list(ctx, dir, unix.O_NOFOLLOW, nil)
 	}
 	entries, err := place.List(ctx, dir)
 	if err != nil {
@@ -114,7 +116,7 @@ func (f *FS) NetworkMounts(ctx context.Context, folder string) map[string]bool {
 	return network
 }
 
-func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, error) {
+func (f *FS) list(ctx context.Context, dir string, flags int, skip map[string]bool) ([]files.Entry, error) {
 	if err := check(dir); err != nil {
 		return nil, err
 	}
@@ -142,6 +144,10 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+			if skip[name] {
+				out = append(out, files.Entry{Name: Encode(name), Kind: files.Other})
+				continue
+			}
 			if network[name] {
 				out = append(out, files.Entry{Name: Encode(name), Kind: files.Dir})
 				continue
@@ -153,7 +159,10 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 				if card {
 					info = Kept(info, nil, p)
 				}
-				e, err = f.entry(name, info, folder)
+				e, err = f.entry(name, info, folder, skip == nil)
+			}
+			if err != nil && skip != nil {
+				return nil, files.Wrap(Encode(p), err)
 			}
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -184,7 +193,7 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	} else if f.OnCard(p) {
 		i = Kept(i, nil, p)
 	}
-	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p))
+	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p), true)
 	stat := i.Sys().(*syscall.Stat_t)
 	Identify(&d, i, nil, p)
 	d.Owner = accountName(account{id: stat.Uid})
@@ -216,10 +225,18 @@ func accountName(key account) string {
 }
 
 func (f *FS) Open(ctx context.Context, path string, offset int64) (io.ReadCloser, error) {
+	return openFile(path, offset, 0)
+}
+
+func OpenRegular(path string) (io.ReadCloser, error) {
+	return openFile(path, 0, unix.O_NOFOLLOW)
+}
+
+func openFile(path string, offset int64, flags int) (io.ReadCloser, error) {
 	if err := check(path); err != nil {
 		return nil, err
 	}
-	in, err := os.OpenFile(Decode(path), os.O_RDONLY|unix.O_NONBLOCK, 0)
+	in, err := os.OpenFile(Decode(path), os.O_RDONLY|unix.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, files.Wrap(path, err)
 	}
