@@ -140,7 +140,6 @@ class CompareController extends ChangeNotifier {
   }
 
   final _jobs = <String, Job>{};
-  final _early = <String, Job>{};
   final _forgotten = <String>{};
   StreamSubscription<String>? _removed;
   bool _starting = false;
@@ -166,14 +165,13 @@ class CompareController extends ChangeNotifier {
     try {
       for (final spec in approved.jobs) {
         final job = await backend.client.start(spec);
-        _jobs[job.id] = _early.remove(job.id) ?? job;
+        _jobs[job.id] = job;
         if (!_closed) _updated();
       }
     } catch (error) {
       jobError = error;
     } finally {
       _starting = false;
-      _early.clear();
       if (!_closed) {
         if (_jobs.isEmpty) _unfollow();
         _updated(initial: true);
@@ -185,12 +183,11 @@ class CompareController extends ChangeNotifier {
     var changed = initial;
     for (final job in backend.jobs) {
       final previous = _jobs[job.id];
-      if (previous == null) {
-        // The job can finish and disappear before the POST tells us its id.
-        if (_starting && job.state.isFinished) _early[job.id] = job;
+      if (previous == null ||
+          previous.state.isFinished ||
+          identical(previous, job)) {
         continue;
       }
-      if (previous.state.isFinished || identical(previous, job)) continue;
       _jobs[job.id] = job;
       changed = true;
     }

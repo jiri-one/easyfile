@@ -9,26 +9,6 @@ import '../operations/choose.dart';
 import '../services.dart';
 import '../ui/ui.dart';
 
-class CommandText extends TextEditingController {
-  String _command = '';
-  String get command => _command;
-
-  void show(String command, {int? cursor}) {
-    _command = command;
-    final visible = displayName(command);
-    super.value = TextEditingValue(
-      text: visible,
-      selection: TextSelection.collapsed(offset: cursor ?? visible.length),
-    );
-  }
-
-  @override
-  set value(TextEditingValue next) {
-    if (text != next.text) _command = editedCommand(_command, next.text);
-    super.value = next;
-  }
-}
-
 class CommandLine extends StatefulWidget {
   const CommandLine({
     super.key,
@@ -39,7 +19,7 @@ class CommandLine extends StatefulWidget {
     required this.dismiss,
     required this.enabled,
   });
-  final CommandText controller;
+  final TextEditingController controller;
   final FocusNode focus;
   final Location folder;
   final ValueChanged<String> run;
@@ -51,6 +31,12 @@ class CommandLine extends StatefulWidget {
 
 class _CommandLineState extends State<CommandLine> {
   int _position = -1;
+  void _replace(String value) {
+    widget.controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +45,7 @@ class _CommandLineState extends State<CommandLine> {
     final t = AppLocalizations.of(context);
     void step(int direction) {
       _position = (_position + direction).clamp(-1, history.length - 1);
-      widget.controller.show(_position == -1 ? '' : history[_position]);
+      _replace(_position == -1 ? '' : history[_position]);
     }
 
     return ColoredBox(
@@ -106,9 +92,9 @@ class _CommandLineState extends State<CommandLine> {
                   ),
                 ),
                 onChanged: (_) => _position = -1,
-                onSubmitted: (_) {
+                onSubmitted: (value) {
                   _position = -1;
-                  widget.run(widget.controller.command);
+                  widget.run(value);
                 },
               ),
             ),
@@ -127,7 +113,7 @@ class _CommandLineState extends State<CommandLine> {
                     );
                     if (mounted && value != null) {
                       _position = history.indexOf(value);
-                      widget.controller.show(value);
+                      _replace(value);
                       widget.focus.requestFocus();
                     }
                   },
@@ -135,7 +121,7 @@ class _CommandLineState extends State<CommandLine> {
           ToolButton(
             Icons.terminal,
             Command.commandLine.tooltip(context, settings),
-            widget.enabled ? () => widget.run(widget.controller.command) : null,
+            widget.enabled ? () => widget.run(widget.controller.text) : null,
           ),
         ],
       ),

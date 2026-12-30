@@ -55,22 +55,6 @@ void main() {
     );
   });
 
-  test('edits keep whole command escapes on either side of the change', () {
-    const raw = 'cat \u{10ff80} and \u{10ff81}';
-    expect(
-      editedCommand(raw, r'cat \x80 or \x81'),
-      'cat \u{10ff80} or \u{10ff81}',
-    );
-    expect(
-      editedCommand(raw, r'cat \x88 and \x81'),
-      'cat \\x88 and \u{10ff81}',
-    );
-    expect(
-      editedCommand(raw, r'echo \x80 and \x81'),
-      'echo \u{10ff80} and \u{10ff81}',
-    );
-  });
-
   test('a storage of Android is the top of its tree', () {
     const phone = Location('/storage/emulated/0', fs: 'c1');
     const card = Location('/storage/12AB-34CD');

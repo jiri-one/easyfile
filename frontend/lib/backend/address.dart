@@ -35,38 +35,6 @@ String editedPath(String original, String text) {
   return parts.join('/');
 }
 
-String editedCommand(String original, String text) {
-  if (!original.contains('\udbff')) return text;
-  final shown = displayName(original);
-  if (shown == text) return original;
-  // Only restore whole escapes outside the edit, never a typed shell escape.
-  var prefix = 0;
-  var suffix = 0;
-  final limit = shown.length < text.length ? shown.length : text.length;
-  while (prefix < limit && shown[prefix] == text[prefix]) {
-    prefix++;
-  }
-  while (prefix + suffix < limit &&
-      shown[shown.length - 1 - suffix] == text[text.length - 1 - suffix]) {
-    suffix++;
-  }
-  final command = StringBuffer();
-  var copied = 0;
-  var shift = 0;
-  for (final match in _nameEscapes.allMatches(original)) {
-    final start = match.start + shift;
-    final length = displayName(match[0]!).length;
-    shift = start + length - match.end;
-    if (start + length > prefix && start < shown.length - suffix) continue;
-    final offset = start < prefix ? start : text.length - shown.length + start;
-    command.write(text.substring(copied, offset));
-    command.write(match[0]);
-    copied = offset + length;
-  }
-  command.write(text.substring(copied));
-  return command.toString();
-}
-
 String folderName(AppLocalizations t, Location folder) =>
     folder.isRoot && folder.path.startsWith('/storage/emulated/')
     ? t.panelStorage

@@ -86,7 +86,6 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
   final _opened = DateTime.now().microsecondsSinceEpoch * 1000;
   final _shown = <(String, int)>{};
   bool _prompting = false;
-  bool _reportedError = false;
 
   @override
   void initState() {
@@ -103,15 +102,6 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
 
   void _prompt() {
     if (_prompting) return;
-    if (backend.eventError case final error?) {
-      if (_reportedError) return;
-      _reportedError = true;
-      scheduleMicrotask(() {
-        if (mounted) showProblem(context, error);
-      });
-      return;
-    }
-    _reportedError = false;
     final next = backend.jobs
         .where(
           (j) =>

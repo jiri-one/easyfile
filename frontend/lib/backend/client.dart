@@ -219,17 +219,8 @@ class BackendClient {
         );
   }
 
-  Future<WebSocket> events() async {
-    try {
-      return await WebSocket.connect(
-        'ws://backend/v1/events',
-        customClient: _http,
-      );
-    } on WebSocketException catch (error) {
-      if (error.httpStatusCode != HttpStatus.notFound) rethrow;
-      throw const BackendError(ErrorCode.updateNeeded, '');
-    }
-  }
+  Future<WebSocket> events() =>
+      WebSocket.connect('ws://backend/v1/events', customClient: _http);
 
   Future<dynamic> _get(
     String path, [
