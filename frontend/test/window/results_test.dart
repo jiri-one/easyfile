@@ -4,6 +4,7 @@ import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/operations/common.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/panels/tabs.dart';
+import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
@@ -44,6 +45,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(left(tester).count, 1);
     expect(find.text('Operation failed'), findsNothing);
+  });
+
+  testWidgets('deleting a found file shows where it is', (tester) async {
+    final s = Screen();
+    await s.show(tester);
+    left(tester).addResults(
+      const SearchQuery(Location('/home')),
+      Stream.fromIterable([
+        for (final folder in ['a', 'b']) found('/home/$folder/notes.txt'),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.delete, shift: true);
+    expect(
+      find.descendant(
+        of: find.byType(FileDialog),
+        matching: find.textContaining('/home/b/notes.txt'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

@@ -122,17 +122,22 @@ Future<void> deleteFiles(
   BuildContext context,
   List<FileRef> files, {
   required bool permanently,
+  bool withPath = false,
 }) async {
   if (files.isEmpty) return;
   final t = AppLocalizations.of(context);
   final kind = permanently ? JobKind.delete : JobKind.trash;
-  if (permanently || Services.of(context).settings.confirmTrash) {
+  final Services(:backend, :settings) = Services.of(context);
+  if (permanently || settings.confirmTrash) {
+    final what = withPath && files.length == 1
+        ? backend.address(files.single.location)
+        : selection(context, files);
     final label = operation(t, kind);
     final prompt = permanently ? t.opDeletePrompt : t.opTrashPrompt;
     if (!await confirmAction(
       context,
       label,
-      '${selection(context, files)}\n\n$prompt',
+      '$what\n\n$prompt',
       label,
       confirmOnEnter: !permanently,
     )) {

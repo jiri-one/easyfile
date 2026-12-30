@@ -105,6 +105,29 @@ void main() {
     expect(s.client.lastJob, isNull);
   });
 
+  testWidgets('a file menu cannot trash a folder that replaced a file', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.confirmTrash = false;
+    s.client.entries = [file('alpha.txt'), file('bravo.txt')];
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.keyA, ctrl: true);
+    await press(tester, LogicalKeyboardKey.end);
+    await press(tester, LogicalKeyboardKey.f10, shift: true);
+    final trash = find.descendant(
+      of: find.byType(FileDialog),
+      matching: find.text('Move to trash'),
+    );
+    await tester.ensureVisible(trash);
+    s.client.entries = [dir('alpha.txt'), file('bravo.txt')];
+    s.backend.refresh(home);
+    await tester.pumpAndSettle();
+    await tester.tap(trash);
+    await tester.pumpAndSettle();
+    expect(s.client.lastJob, isNull);
+  });
+
   testWidgets('Open with stays available when focus moves to a folder', (
     tester,
   ) async {

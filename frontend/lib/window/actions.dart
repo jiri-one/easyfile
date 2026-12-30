@@ -97,8 +97,12 @@ extension _Actions on _FileWindowState {
     if (command == Command.menu || command == Command.fileMenu) {
       final results = p.results;
       final available = Command.values.where(enabled).toSet();
-      final items = p.items;
       final ids = {...p.selected, ?row?.id};
+      Map<String, bool> folders() => {
+        for (final item in p.items)
+          if (ids.contains(item.id)) item.id: item.entry.isFolder,
+      };
+      final shown = folders();
       menuFiles = p.files;
       do {
         final choice = await commandMenu(
@@ -115,17 +119,7 @@ extension _Actions on _FileWindowState {
             (command == Command.fileMenu ? !p.ready : !enabled(choice))) {
           return;
         }
-        if (command == Command.fileMenu && items != p.items && ids.isNotEmpty) {
-          for (final item in p.items) {
-            if (item.id == row?.id &&
-                item.entry.isFolder != row?.entry.isFolder) {
-              return;
-            }
-            ids.remove(item.id);
-            if (ids.isEmpty) break;
-          }
-          if (ids.isNotEmpty) return;
-        }
+        if (command == Command.fileMenu && !mapEquals(folders(), shown)) return;
         command = choice;
       } while (command == Command.fileMenu);
     }
@@ -260,6 +254,7 @@ extension _Actions on _FileWindowState {
           permanently:
               command == Command.permanent ||
               command == Command.delete && settings.deletePermanently,
+          withPath: p.results,
         );
       case Command.terminal:
         await terminal();
