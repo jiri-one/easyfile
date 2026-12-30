@@ -232,21 +232,24 @@ class _FileTableState extends State<FileTable> {
           );
         }
       },
-      child: ColoredBox(
-        color: dark
-            ? ink
-            : cursor
-            ? const Color(0xffbdbdbd)
-            : Colors.white,
-        child: panel.editing == id
-            ? InlineEdit(panel, row: row, key: ValueKey(location))
-            : DefaultTextStyle(
-                style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                  color: color,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+      child: Semantics(
+        selected: row == null ? null : selected,
+        child: ColoredBox(
+          color: dark
+              ? ink
+              : cursor
+              ? const Color(0xffbdbdbd)
+              : Colors.white,
+          child: panel.editing == id
+              ? InlineEdit(panel, row: row, key: ValueKey(location))
+              : DefaultTextStyle(
+                  style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                    color: color,
+                    fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                  child: data,
                 ),
-                child: data,
-              ),
+        ),
       ),
     );
   }

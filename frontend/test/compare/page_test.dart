@@ -377,6 +377,40 @@ void main() {
     expect(client.starts.single.sources, [left.child(b.path)]);
   });
 
+  testWidgets('a screen reader knows both switches and selected differences', (
+    tester,
+  ) async {
+    await open(tester, size: phone);
+    void checked(String name, bool value) {
+      expect(
+        tester.getSemantics(find.text(name)),
+        isSemantics(hasCheckedState: true, isChecked: value),
+      );
+    }
+
+    checked('Compare contents', false);
+    await tester.tap(find.text('Compare contents'));
+    await tester.pumpAndSettle();
+    checked('Compare contents', true);
+    client.send([b, c, done]);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.digit2, alt: true);
+    checked('Extra files to the trash', false);
+    await tester.tap(find.text('Extra files to the trash'));
+    await tester.pumpAndSettle();
+    checked('Extra files to the trash', true);
+    await tester.longPress(find.text(b.path));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text(b.path)),
+      isSemantics(isSelected: true),
+    );
+    expect(
+      tester.getSemantics(find.text(c.path)),
+      isSemantics(hasSelectedState: true, isSelected: false),
+    );
+  });
+
   testWidgets('a file against a folder says why it stays', (tester) async {
     await open(tester);
     client.send([

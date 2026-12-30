@@ -310,28 +310,31 @@ class CompareTableState extends State<CompareTable> {
       onTap: () => _tap(index, row),
       onLongPress: () => _tap(index, row, toggle: true),
       onSecondaryTap: () => _tap(index, row, menu: true),
-      child: ColoredBox(
-        color: dark
-            ? ink
-            : current
-            ? rule
-            : Colors.white,
-        child: DefaultTextStyle(
-          style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-            color: color,
-            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+      child: Semantics(
+        selected: selected,
+        child: ColoredBox(
+          color: dark
+              ? ink
+              : current
+              ? rule
+              : Colors.white,
+          child: DefaultTextStyle(
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+              color: color,
+              fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+            ),
+            child: data.compact
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [label, details],
+                  )
+                : Row(
+                    children: [
+                      SizedBox(width: data.pathWidth, child: label),
+                      Expanded(child: details),
+                    ],
+                  ),
           ),
-          child: data.compact
-              ? Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [label, details],
-                )
-              : Row(
-                  children: [
-                    SizedBox(width: data.pathWidth, child: label),
-                    Expanded(child: details),
-                  ],
-                ),
         ),
       ),
     );

@@ -89,6 +89,28 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a screen reader distinguishes marked rows from the cursor', (
+    tester,
+  ) async {
+    final backend = TestBackend(TestClient());
+    final tabs = PanelTabs(backend, const Location('/home'), hidden: false);
+    addTearDown(backend.dispose);
+    addTearDown(tabs.dispose);
+    await showPanel(tester, tabs, (_) {});
+    await tester.longPress(find.text('notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('data'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('notes')),
+      isSemantics(isSelected: true),
+    );
+    expect(
+      tester.getSemantics(find.text('data')),
+      isSemantics(hasSelectedState: true, isSelected: false),
+    );
+  });
+
   testWidgets('a vanished disk leaves no numbers behind', (tester) async {
     const disk = Location('/media/disk');
     final client = TestClient()

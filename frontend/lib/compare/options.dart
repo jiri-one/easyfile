@@ -114,7 +114,7 @@ class CompareOptions extends StatelessWidget {
         ),
         onPressed: onPressed,
         icon: checkIcon(value),
-        label: Text(label),
+        label: Semantics(checked: value, child: Text(label)),
       ),
     );
     final checks = [
