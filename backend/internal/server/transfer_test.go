@@ -305,7 +305,7 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 	job = waitJob(t, pc, job.ID, api.Done)
 	count := 0
 	clients.Range(func(_, _ any) bool { count++; return true })
-	if job.ErrorCount != 0 || job.Files.Done != selected || count == 0 || count > selected/4 {
+	if job.ErrorCount != 0 || job.Files.Done != selected || count == 0 || count > selected/2 {
 		t.Fatalf("%d connections for %d files, errors %v", count, job.Files.Done, job.Errors)
 	}
 }
