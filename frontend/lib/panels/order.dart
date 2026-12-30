@@ -7,7 +7,7 @@ enum ColumnId { name, ext, size, modified }
 final _parts = RegExp(r'ch|[áčďéěíňóřšťúůýž]|\d+');
 final _zeroes = RegExp(r'^0+');
 
-String _key(String name) {
+String nameKeyFor(String name) {
   const special = {
     'á': 'a',
     'č': 'c{',
@@ -47,7 +47,7 @@ String fold(String name) =>
 
 class FileItem {
   FileItem(this.entry, [this.match])
-    : nameKey = _key(entry.name),
+    : nameKey = nameKeyFor(entry.name),
       searchKey = fold(entry.name) {
     final name = entry.name;
     final dot = entry.isFolder ? -1 : name.lastIndexOf('.');
@@ -66,7 +66,7 @@ class FileItem {
   final String nameKey;
   late final String stem;
   late final String extension;
-  late final String extensionKey = _key(extension);
+  late final String extensionKey = nameKeyFor(extension);
   final String searchKey;
   int get bytes => entry.isFolder ? 0 : entry.size;
 }
