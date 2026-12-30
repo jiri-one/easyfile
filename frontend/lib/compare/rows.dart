@@ -12,6 +12,7 @@ class Differences {
   final selected = <Difference>{};
   var items = <Difference>[];
   int cursor = 0;
+  int page = 1;
   Difference? _anchor;
   SortBy sort = SortBy.path;
   bool descending = false;

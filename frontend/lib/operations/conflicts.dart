@@ -333,12 +333,8 @@ class _ConflictsState extends State<_Conflicts> {
     Formats fmt,
     bool compact,
   ) {
-    Widget mark(String value, bool larger) => Text(
-      larger ? '▲ $value' : value,
-      style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
-    );
-    final size = mark(fmt.size(file.size), file.size > other.size);
-    final date = mark(
+    final size = markedValue(fmt.size(file.size), file.size > other.size);
+    final date = markedValue(
       fmt.date(file.modifiedTime),
       file.modified > other.modified,
     );

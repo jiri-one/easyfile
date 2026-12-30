@@ -40,6 +40,7 @@ class WindowHeader extends StatelessWidget {
     Command.home,
     Command.reload,
     Command.search,
+    Command.compare,
     Command.connections,
     Command.bin,
     Command.undo,

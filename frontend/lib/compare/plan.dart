@@ -51,12 +51,14 @@ class Batch {
   final sources = <Location>[];
   final replace = <String, Entry>{};
   int files = 0;
+  int folders = 0;
   int bytes = 0;
 
   void add(Difference row, Entry source, [Entry? target]) {
     sources.add(folder.child(row.path));
     if (target != null) replace[row.path] = target;
     files += row.tree?.files ?? 1;
+    if (source.kind == EntryKind.dir) folders += 1 + (row.tree?.dirs ?? 0);
     bytes += row.tree?.bytes ?? source.size;
   }
 

@@ -11,6 +11,7 @@ import '../backend/models.dart';
 import '../commands/bindings.dart';
 import '../commands/command.dart';
 import '../commands/keys.dart';
+import '../compare/page.dart';
 import '../connections/connections.dart';
 import '../connections/places.dart';
 import '../l10n/app_localizations.dart';

@@ -1,0 +1,233 @@
+import 'package:easyfile/backend/models.dart';
+import 'package:easyfile/compare/page.dart';
+import 'package:easyfile/compare/table.dart';
+import 'package:easyfile/settings/settings.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../operations/harness.dart';
+import '../panels/fakes.dart';
+import '../window/screen.dart';
+import 'fake.dart';
+
+const large = Size(1600, 900);
+const small = Size(1100, 825);
+const phone = Size(392, 785);
+
+void main() {
+  late CompareClient client;
+  late Live backend;
+  late Settings settings;
+  final a = Difference(
+    'first.txt',
+    left: file('first.txt'),
+    right: file('first.txt', size: 15),
+  );
+  final b = Difference('second.txt', left: file('second.txt'));
+  final c = Difference('third.txt', right: file('third.txt'));
+  setUp(() {
+    client = CompareClient();
+    backend = Live(client);
+    settings = Settings();
+    addTearDown(backend.dispose);
+    addTearDown(settings.dispose);
+  });
+
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = small,
+    String language = 'en',
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final context = await mount(
+      tester,
+      backend,
+      settings: settings,
+      language: language,
+      scale: size == phone ? 1.8 : 1.71,
+    );
+    compareFolders(context, left, right);
+    await tester.pumpAndSettle();
+  }
+
+  for (final language in ['en', 'cs']) {
+    for (final size in [small, large]) {
+      testWidgets('keyboard decisions and approval at $size ($language)', (
+        tester,
+      ) async {
+        await open(tester, size: size, language: language);
+        client.send([c, a, b, done]);
+        await tester.pumpAndSettle();
+        expect(find.text('≠'), findsOneWidget);
+        await press(tester, LogicalKeyboardKey.insert);
+        await press(tester, LogicalKeyboardKey.space);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(find.text('≠'), findsOneWidget);
+        await press(tester, LogicalKeyboardKey.keyA, ctrl: true, shift: true);
+        await press(tester, LogicalKeyboardKey.end);
+        await press(tester, LogicalKeyboardKey.delete);
+        await press(tester, LogicalKeyboardKey.f5);
+        expect(
+          find.text(
+            language == 'en' ? 'Files to replace: 1' : 'Souborů k nahrazení: 1',
+          ),
+          findsOneWidget,
+        );
+        expect(client.starts, isEmpty);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(client.starts.map((s) => s.kind), [JobKind.sync, JobKind.trash]);
+        expect(client.starts.first.sources, [left.child(a.path)]);
+        expect(client.starts.first.replace[a.path], same(a.right));
+        expect(client.starts.last.sources, [right.child(c.path)]);
+        expect(find.textContaining('50%'), findsNWidgets(2));
+        await press(tester, LogicalKeyboardKey.keyJ, ctrl: true);
+        backend.jobs = [job(JobState.done), job(JobState.done, id: '2')];
+        backend.update();
+        await tester.pumpAndSettle();
+        expect(client.comparisons, hasLength(1));
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(client.comparisons, hasLength(2));
+        client.send([done]);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            language == 'en'
+                ? 'The folders are the same.'
+                : 'Složky jsou stejné.',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+    testWidgets(
+      'touch choices, comparison options and a safe default on an empty source ($language)',
+      (tester) async {
+        await open(tester, size: phone, language: language);
+        client.send([a, b, c, done]);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(a.path));
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('←  ').last);
+        await tester.pumpAndSettle();
+        expect(find.text('←'), findsNWidgets(2));
+        await tester.tap(
+          find.text(language == 'en' ? 'Compare contents' : 'Porovnat obsah'),
+        );
+        await tester.pumpAndSettle();
+        expect(client.comparisons.last.content, isTrue);
+        await tester.enterText(find.byType(TextField), '.git *.tmp');
+        await tester.pump(const Duration(milliseconds: 510));
+        expect(settings.leaveOut, '.git *.tmp');
+        expect(client.comparisons.last.leaveOut, '.git *.tmp');
+        client.send([c, const CompareDone(same: 0, left: 0, right: 1)]);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byTooltip(
+            language == 'en' ? 'To the right (Alt+2)' : 'Doprava (Alt+2)',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(
+            language == 'en'
+                ? 'Extra files to the trash'
+                : 'Přebývající do koše',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(language == 'en' ? 'Synchronize' : 'Synchronizovat'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(language == 'en' ? 'disconnected' : 'připojený'),
+          findsOneWidget,
+        );
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(client.starts, isEmpty);
+        expect(find.byType(CompareTable), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('permanent removal is explicit and Enter cancels', (
+    tester,
+  ) async {
+    backend.connections = [
+      const Connection(
+        id: 'nas',
+        name: 'Server',
+        kind: ConnectionKind.sftp,
+        address: 'server',
+      ),
+    ];
+    await open(tester);
+    client.send([c, done]);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.digit2, alt: true);
+    expect(find.text('Delete extras permanently'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.keyT, alt: true);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(find.textContaining('Delete for good'), findsWidgets);
+    expect(find.textContaining('cannot be undone'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(client.starts, isEmpty);
+    await press(tester, LogicalKeyboardKey.f5);
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(client.starts.single.kind, JobKind.delete);
+    await press(tester, LogicalKeyboardKey.escape);
+    backend.jobs = [job(JobState.done)];
+    backend.update();
+    await tester.pumpAndSettle();
+    expect(client.comparisons, hasLength(1));
+  });
+
+  testWidgets(
+    'F3 opens left, Tab switches versions, Escape returns to the table',
+    (tester) async {
+      await open(tester);
+      client.send([a, done]);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.f3);
+      expect(client.viewed.first, left.child(a.path));
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(client.viewed.last, right.child(a.path));
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(client.viewed.last, left.child(a.path));
+      await press(tester, LogicalKeyboardKey.escape);
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(client.starts.single.replace[a.path], same(a.left));
+    },
+  );
+
+  testWidgets(
+    'an interrupted stream cannot start jobs and Esc stops before closing',
+    (tester) async {
+      await open(tester);
+      client.streams.last.add(b);
+      await tester.pump(const Duration(milliseconds: 250));
+      await press(tester, LogicalKeyboardKey.f5);
+      expect(find.text('Start'), findsNothing);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.textContaining('Comparison stopped'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      client.send([b]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Check the connection'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.text('Start'), findsNothing);
+      client.failure = const BackendError(ErrorCode.updateNeeded, '');
+      await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+      expect(find.textContaining('Update EasyFile'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(CompareTable), findsNothing);
+      expect(client.starts, isEmpty);
+    },
+  );
+}

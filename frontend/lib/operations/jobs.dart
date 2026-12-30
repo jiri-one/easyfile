@@ -220,6 +220,28 @@ String _time(int seconds) {
   return '${seconds ~/ 3600}:${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}';
 }
 
+String jobStatus(BuildContext context, Job job) {
+  final t = AppLocalizations.of(context);
+  final backend = Services.of(context).backend;
+  final other = [
+    if (job.dest != null) job.dest!.fs,
+    for (final f in job.sources) f.fs,
+  ].where((fs) => fs != job.machine && fs != local).firstOrNull;
+  return switch (job.state) {
+    JobState.scanning => t.jobScanning,
+    JobState.running when job.flushing => t.jobFlushing,
+    JobState.running => t.jobRunning,
+    JobState.asking => t.jobAsking,
+    JobState.paused => t.jobPaused,
+    JobState.waiting when other == null && job.machine == local =>
+      t.jobWaitingDisk,
+    JobState.waiting => t.jobWaiting(backend.machine(other ?? job.machine)),
+    JobState.done => t.jobDone,
+    JobState.failed => t.jobFailed,
+    JobState.cancelled => t.jobCancelled,
+  };
+}
+
 class _JobView extends StatelessWidget {
   const _JobView(this.job);
   final Job job;
@@ -240,23 +262,7 @@ class _JobView extends StatelessWidget {
     String address(Location place) => place.fs == peer
         ? '${machine(peer)}:${place.path}'
         : backend.address(place);
-    final other = [
-      if (job.dest != null) job.dest!.fs,
-      for (final f in job.sources) f.fs,
-    ].where((fs) => fs != job.machine && fs != local).firstOrNull;
-    final status = switch (state) {
-      JobState.scanning => t.jobScanning,
-      JobState.running when job.flushing => t.jobFlushing,
-      JobState.running => t.jobRunning,
-      JobState.asking => t.jobAsking,
-      JobState.paused => t.jobPaused,
-      JobState.waiting when other == null && job.machine == local =>
-        t.jobWaitingDisk,
-      JobState.waiting => t.jobWaiting(machine(other ?? job.machine)),
-      JobState.done => t.jobDone,
-      JobState.failed => t.jobFailed,
-      JobState.cancelled => t.jobCancelled,
-    };
+    final status = jobStatus(context, job);
     final bytes = job.bytes;
     final rate = job.speed;
     final files = job.files;

@@ -44,6 +44,7 @@ Future<Command?> commandMenu(
     Command.settings,
     Command.keys,
     Command.search,
+    Command.compare,
     Command.undo,
     Command.pin,
     Command.bookmark,

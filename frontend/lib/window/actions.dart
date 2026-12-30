@@ -299,6 +299,22 @@ extension _Actions on _FileWindowState {
         } else {
           p.reload();
         }
+      case Command.compare:
+        final left = sides.first.panel;
+        final right = sides.last.panel;
+        if (left.results || right.results || left.folder == right.folder) {
+          await showNotice(
+            context,
+            t.cmdCompare,
+            Text(
+              left.results || right.results
+                  ? t.compareResults
+                  : t.compareSameFolder,
+            ),
+          );
+        } else {
+          await compareFolders(context, left.folder, right.folder);
+        }
       case Command.search:
         final last = p.query ?? lastQuery;
         final query = SearchQuery(

@@ -62,6 +62,11 @@ double boldWidth(BuildContext context, String text) => TextPainter.computeWidth(
   textDirection: Directionality.of(context),
 ).ceilToDouble();
 
+Widget markedValue(String value, bool larger) => Text(
+  larger ? '▲ $value' : value,
+  style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
+);
+
 class ToolButton extends StatelessWidget {
   const ToolButton(this.icon, this.tooltip, this.onPressed, {super.key});
   final IconData icon;
