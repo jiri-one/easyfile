@@ -354,15 +354,8 @@ func renameCase(src, dst string) error {
 func caseChange(src, dst string) bool {
 	dir, name := filepath.Split(src)
 	parent, target := filepath.Split(dst)
-	if dir != parent || name == target || !strings.EqualFold(name, target) {
-		return false
-	}
-	a, err := os.Lstat(src)
-	if err != nil {
-		return false
-	}
-	b, err := os.Lstat(dst)
-	return err == nil && os.SameFile(a, b) && singleName(dir, name, target)
+	// Asking for the target itself can make Android's storage show it even after the file moves away.
+	return dir == parent && name != target && strings.EqualFold(name, target) && singleName(dir, name, target)
 }
 
 func singleName(dir, name, target string) bool {
