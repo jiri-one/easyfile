@@ -67,9 +67,10 @@ Future<void> localFiles() async {
   await tap('Rename', icon: true);
   await type('Memo.txt');
   await keyboard.receiveAction(TextInputAction.done);
+  await see('0 out of 2');
+  await see('Memo.txt');
   final renamed = File('$root/right/Memo.txt');
   await contents(renamed, 'first');
-  await see('0 out of 2');
   await tap('Memo.txt', hold: true);
   await see('1 out of 2');
   await tap('Delete', icon: true);
@@ -84,6 +85,19 @@ Future<void> localFiles() async {
   await contents(renamed, 'first');
   await see('Memo.txt');
   check(!trashed.existsSync(), 'empty trash after undo');
+}
+
+Future<void> compareFolders() async {
+  File('$root/right/Memo.txt').renameSync('$root/right/draft.txt');
+  await menu('Compare folders');
+  await see('Same:');
+  await tap('Synchronize');
+  await see('Review changes');
+  await tap('Start');
+  await contents(File('$root/right/box/message.txt'), 'phone');
+  await contents(File('$root/left/draft.txt'), 'first');
+  await see('The folders are the same.');
+  await tap('Close', icon: true);
 }
 
 Future<void> computer(List<String> link) async {
@@ -145,6 +159,7 @@ void main() {
     try {
       await tester.pumpWidget(EasyFile(host));
       await localFiles();
+      await compareFolders();
       await computer(link);
     } catch (_) {
       await screenshot('$root/failure.png');

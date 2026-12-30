@@ -291,6 +291,69 @@ Future<void> everyday() async {
   await contents(report, 'edited');
 }
 
+Future<void> compareFolders() async {
+  stdout.writeln('Compare folders, synchronize and check changes at start');
+  final left = pc.folder('original'), right = pc.folder('mirror');
+  pc.folder('original/sub');
+  pc.folder('mirror/sub');
+  final a = pc.file('original/sub/a.txt')..writeAsStringSync('from left');
+  final b = pc.file('mirror/sub/b.txt')..writeAsStringSync('from right');
+  await go(left);
+  await press('Tab');
+  await go(right);
+  await press('Ctrl+Y');
+  await see('sub/a.txt');
+  await see('sub/b.txt');
+  await press('F5');
+  await see('Review changes');
+  await press('Enter');
+  final target = pc.file('mirror/sub/a.txt');
+  await contents(target, 'from left');
+  await contents(pc.file('original/sub/b.txt'), 'from right');
+  await see('The folders are the same.');
+  final extra = pc.file('mirror/extra.txt')..writeAsStringSync('old');
+  a.writeAsStringSync('newer left');
+  a.setLastModifiedSync(DateTime.utc(2030));
+  await press('Ctrl+R');
+  await see('extra.txt');
+  await press('Alt+2 Alt+T Enter');
+  await see('Files to replace: 1');
+  await see('Move to trash');
+  await press('Enter');
+  await contents(target, 'newer left');
+  await contents(pc.file('.data/Trash/files/extra.txt'), 'old');
+  check(!extra.existsSync(), 'extra moved to trash');
+  await see('The folders are the same.');
+  b.writeAsStringSync('newer right');
+  b.setLastModifiedSync(DateTime.utc(2031));
+  await press('Ctrl+R');
+  await see('sub/b.txt');
+  await press('Alt+3 F5');
+  await see('Files to replace: 1');
+  await press('Enter');
+  await contents(pc.file('original/sub/b.txt'), 'newer right');
+  await see('The folders are the same.');
+  target.writeAsStringSync('same size!');
+  target.setLastModifiedSync(a.lastModifiedSync());
+  await press('Alt+C');
+  await see('sub/a.txt');
+  await press('F3');
+  await see('newer left');
+  await press('Tab');
+  await see('same size!');
+  await press('Escape');
+  await screen.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+  await screen.pump();
+  await press('F5');
+  await see('Files to replace: 1');
+  target.writeAsStringSync('changed during review');
+  await press('Enter');
+  await see('An item with that name already exists.');
+  await contents(target, 'changed during review');
+  await press('Escape Tab');
+  await ready('original');
+}
+
 Future<void> network() async {
   stdout.writeln('A NAS');
   await go(pc.folder('local'));
@@ -335,6 +398,20 @@ Future<void> network() async {
   await press('Alt+1');
   await ready('nas: inbox');
   await row('send.txt');
+  nas.signal(ProcessSignal.sigstop);
+  await press('Ctrl+Y');
+  await see('Files checked');
+  nas.signal(ProcessSignal.sigkill);
+  await see('Check the connection');
+  await press('F5');
+  check(
+    find.text('Start').evaluate().isEmpty,
+    'offline comparison stays read-only',
+  );
+  await nas.start();
+  await press('Ctrl+R');
+  await see('Same: 1');
+  await press('Escape');
 }
 
 Future<void> interrupt(
@@ -642,6 +719,7 @@ Future<void> main() async {
     switch (phase) {
       case 'start':
         await everyday();
+        await compareFolders();
         await network();
         await direct();
       case 'resume':
