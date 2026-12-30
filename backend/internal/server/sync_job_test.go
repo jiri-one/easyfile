@@ -159,6 +159,12 @@ func TestNestedTicket(t *testing.T) {
 	}
 	req := api.TicketRequest{Paths: []string{base}, Rights: api.Write, Names: []string{"dir/sub/note", "dir/sub/tree", "dir/link/new", "dir/missing/missing"}}
 	ctx := t.Context()
+	for _, name := range []string{"dir/link", "dir/link/tree"} {
+		d, err := client.Stat(ctx, base+"/"+name)
+		if err != nil || d.Real != strings.Replace(base+"/"+name, "/dir/link", "/dir/sub", 1) {
+			t.Fatal(name, d, err)
+		}
+	}
 	var ticket api.Ticket
 	for _, name := range []string{".", "dir/../x", "dir/./x", "/x", "dir//file", "dir/"} {
 		bad := req
@@ -186,8 +192,8 @@ func TestNestedTicket(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	if _, err := push.Stat(ctx, base+"/dir/sub"); err != nil {
-		t.Fatal(err)
+	if d, err := push.Stat(ctx, base+"/dir/sub"); err != nil || d.Real != "" {
+		t.Fatal(d, err)
 	}
 	if _, err := push.List(ctx, base+"/dir/sub"); files.CodeOf(err) != files.Unauthorized {
 		t.Fatal(err)

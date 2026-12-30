@@ -188,15 +188,22 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	if err != nil {
 		return d, files.Wrap(path, err)
 	}
-	if i.IsDir() {
-		err = f.FolderMount(ctx, path, &d)
-		if err != nil {
-			return d, err
-		}
-	} else if f.OnCard(p) {
+	if !i.IsDir() && f.OnCard(p) {
 		i = Kept(i, nil, p)
 	}
 	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p), true)
+	if d.Entry.Kind == files.Dir || d.Entry.TargetKind == files.Dir {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return d, files.Wrap(path, err)
+		}
+		d.Real = Encode(real)
+		if i.IsDir() {
+			if err := f.FolderMount(ctx, path, &d); err != nil {
+				return d, err
+			}
+		}
+	}
 	stat := i.Sys().(*syscall.Stat_t)
 	Identify(&d, i, nil, p)
 	d.Owner = accountName(account{id: stat.Uid})

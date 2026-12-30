@@ -112,7 +112,9 @@ func (f *FS) FolderMount(ctx context.Context, path string, d *files.Details) err
 		return files.Wrap(path, err)
 	}
 	p := filepath.Clean(Decode(path))
-	if p != "/" {
+	if d.Real != "" {
+		p = Decode(d.Real)
+	} else if p != "/" {
 		parent, err := filepath.EvalSymlinks(filepath.Dir(p))
 		if err != nil {
 			return files.Wrap(path, err)

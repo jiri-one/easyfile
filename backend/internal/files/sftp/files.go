@@ -154,8 +154,15 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 	}
 	s := i.Sys().(*sftp.FileStat)
 	entry, _ := f.entry(local.Decode(p), i, false)
+	var real string
+	if entry.Kind == files.Dir || entry.TargetKind == files.Dir {
+		real, err = f.client.RealPath(local.Decode(p))
+		if err != nil {
+			return files.Details{}, wrap(p, err)
+		}
+	}
 	return files.Details{
-		Entry: entry,
+		Real: local.Encode(real), Entry: entry,
 		Owner: strconv.FormatUint(uint64(s.UID), 10), Group: strconv.FormatUint(uint64(s.GID), 10),
 	}, nil
 }

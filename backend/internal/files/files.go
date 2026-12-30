@@ -29,6 +29,7 @@ type Entry struct {
 }
 
 type Details struct {
+	Real    string `json:"real,omitempty"`
 	Mount   string `json:"mount,omitempty"`
 	FSType  string `json:"fsType,omitempty"`
 	Entry   Entry  `json:"entry"`
