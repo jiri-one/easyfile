@@ -86,6 +86,10 @@ class CompareController extends ChangeNotifier {
       case CompareDone():
         _summary = event;
     }
+    _schedule();
+  }
+
+  void _schedule() {
     _timer ??= Timer(const Duration(milliseconds: 250), _flush);
   }
 
@@ -160,16 +164,24 @@ class CompareController extends ChangeNotifier {
       _starting = false;
       if (!_closed) {
         if (_jobs.isNotEmpty) backend.addListener(_updated);
-        _updated();
+        _updated(initial: true);
       }
     }
   }
 
-  void _updated() {
+  void _updated({bool initial = false}) {
+    var changed = initial;
     for (final job in backend.jobs) {
-      if (_jobs.containsKey(job.id)) _jobs[job.id] = job;
+      if (!_jobs.containsKey(job.id) || identical(_jobs[job.id], job)) continue;
+      _jobs[job.id] = job;
+      changed = true;
     }
-    notifyListeners();
+    if (!changed) return;
+    if (initial || finished) {
+      _flush();
+    } else {
+      _schedule();
+    }
   }
 
   void refresh() {

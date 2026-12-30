@@ -220,10 +220,15 @@ String _time(int seconds) {
   return '${seconds ~/ 3600}:${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}';
 }
 
+String _machine(BuildContext context, String fs) => switch (fs) {
+  local => AppLocalizations.of(context).opLocal,
+  peer => AppLocalizations.of(context).jobPeer,
+  _ => Services.of(context).backend.machine(fs),
+};
+
 String jobStatus(BuildContext context, Job job) {
   final t = AppLocalizations.of(context);
-  final backend = Services.of(context).backend;
-  final other = [
+  late final other = [
     if (job.dest != null) job.dest!.fs,
     for (final f in job.sources) f.fs,
   ].where((fs) => fs != job.machine && fs != local).firstOrNull;
@@ -235,7 +240,7 @@ String jobStatus(BuildContext context, Job job) {
     JobState.paused => t.jobPaused,
     JobState.waiting when other == null && job.machine == local =>
       t.jobWaitingDisk,
-    JobState.waiting => t.jobWaiting(backend.machine(other ?? job.machine)),
+    JobState.waiting => t.jobWaiting(_machine(context, other ?? job.machine)),
     JobState.done => t.jobDone,
     JobState.failed => t.jobFailed,
     JobState.cancelled => t.jobCancelled,
@@ -254,13 +259,8 @@ class _JobView extends StatelessWidget {
     final fmt = Formats.of(context);
     final id = job.id;
     final state = job.state;
-    String machine(String fs) => switch (fs) {
-      local => t.opLocal,
-      peer => t.jobPeer,
-      _ => backend.machine(fs),
-    };
     String address(Location place) => place.fs == peer
-        ? '${machine(peer)}:${place.path}'
+        ? '${_machine(context, peer)}:${place.path}'
         : backend.address(place);
     final status = jobStatus(context, job);
     final bytes = job.bytes;
@@ -284,7 +284,7 @@ class _JobView extends StatelessWidget {
           ),
         if (job.dest case final dest?) Text('${t.jobTo}  ${address(dest)}'),
         if (!state.isFinished || first == null)
-          Text('${t.jobMachine}  ${machine(job.machine)}'),
+          Text('${t.jobMachine}  ${_machine(context, job.machine)}'),
         if (!state.isFinished && bytes.total > 0)
           LinearProgressIndicator(
             value: (bytes.done / bytes.total).clamp(0, 1),

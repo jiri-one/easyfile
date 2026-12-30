@@ -105,6 +105,26 @@ void main() {
     },
   );
 
+  testWidgets('only changes to the current jobs redraw progress in batches', (
+    tester,
+  ) async {
+    await controller.compare();
+    client.send([item('x'), done]);
+    await tester.pump();
+    await controller.start(controller.plan!);
+    var updates = 0;
+    controller.addListener(() => updates++);
+    for (var i = 0; i < 5; i++) {
+      backend.jobs = [job(JobState.running)];
+      backend.update();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(updates, 1);
+    backend.update();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(updates, 1);
+  });
+
   testWidgets(
     'wait for every job, including one that finished before its POST returned',
     (tester) async {
