@@ -75,3 +75,53 @@ func TestSyncRoundsAndRechecksConsent(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncRestartsLikeCopy(t *testing.T) {
+	for _, target := range []string{api.Local, api.PeerFS} {
+		t.Run(target, func(t *testing.T) {
+			from, to := t.TempDir(), t.TempDir()
+			spec := job(api.Sync, to, from+"/conflict", from+"/done", from+"/pending")
+			spec.Base = &api.Location{Path: from, FS: "other"}
+			spec.Dest.FS = target
+			if target == api.PeerFS {
+				spec.Peer = &api.Peer{Key: "nas"}
+			}
+			stamp := time.Unix(1735459201, 0)
+			put := func(p, body string) {
+				must(t, os.WriteFile(p, []byte(body), 0600))
+				must(t, os.Chtimes(p, stamp, stamp))
+			}
+			for i := range spec.Sources {
+				spec.Sources[i].FS = "other"
+				put(spec.Sources[i].Path, "data")
+			}
+			put(to+"/conflict", "keep")
+			disk := &local.FS{}
+			input := &interrupted{FS: disk}
+			run := &testRun{disk: disk, other: input}
+			p, err := scan(t.Context(), run, spec, run, Options{})
+			must(t, err)
+			put(to+"/done", "data")
+			put(to+"/pending", "xxxx")
+			run.errors = nil
+			opts := Options{Resume: true, Approved: p.conflicts.Targets, Confirmed: Checkpoint{Next: "pending", Count: 1}}
+			p, err = scan(t.Context(), run, spec, run, opts)
+			must(t, err)
+			must(t, p.restoreCheckpoint())
+			if len(input.offsets) != 0 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
+				t.Fatal(input.offsets, run.errors)
+			}
+			run.other = disk
+			run.errors = nil
+			_, err = Run(t.Context(), run, spec, run, opts)
+			must(t, err)
+			kept, err := os.ReadFile(to + "/conflict")
+			must(t, err)
+			written, err := os.ReadFile(to + "/pending")
+			must(t, err)
+			if string(kept) != "keep" || string(written) != "data" || len(run.errors) != 1 || run.moved.Load() != 4 {
+				t.Fatal(string(kept), string(written), run.errors, run.moved.Load())
+			}
+		})
+	}
+}

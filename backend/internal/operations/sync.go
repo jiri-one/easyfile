@@ -35,40 +35,6 @@ func (p *plan) syncParents(t *item) error {
 	return nil
 }
 
-func (p *plan) syncConflict(t *item, rel string, info files.Details) error {
-	previous, known := p.options.Approved[rel]
-	if p.options.Resume {
-		if !known || previous.Identity != "" && t.entry.Kind == info.Entry.Kind {
-			handled, err := p.resumeConflict(t, rel, info)
-			if handled || err != nil {
-				return err
-			}
-			t.replace = true
-			return nil
-		}
-	} else {
-		seen, ok := p.spec.Seen[rel]
-		t.replace = ok && seen.Dest.Matches(info.Entry)
-	}
-	// A refused target must not look like damaged output on the next run.
-	if p.conflicts.Targets == nil {
-		p.conflicts.Targets = make(map[string]Approval)
-	}
-	var approval Approval
-	if t.replace {
-		approval.Identity = info.Identity()
-	} else {
-		code := files.Exists
-		if _, seen := p.spec.Seen[rel]; seen {
-			code = files.Changed
-		}
-		p.problem(t, &files.Error{Code: code, Path: t.target()}, t.entry.Kind == files.Dir)
-		t.skip = true
-	}
-	p.conflicts.Targets[rel] = approval
-	return nil
-}
-
 func (p *plan) wholeRemoval() bool {
 	return p.spec.Kind == api.Trash || p.spec.Kind == api.Delete && p.spec.Base != nil
 }

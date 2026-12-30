@@ -130,7 +130,7 @@ func TestSyncCheckpointPastConflict(t *testing.T) {
 		check(t, os.Chtimes(file, stamp, stamp))
 	}
 	rec := record{Job: api.Job{ID: "sync", Kind: api.Sync, State: api.Running}, Spec: spec, Planned: true,
-		Confirmed: operations.Checkpoint{Complete: true, Count: 1}}
+		Approved: map[string]operations.Approval{"conflict": {Refused: true}}, Confirmed: operations.Checkpoint{Complete: true, Count: 1}}
 	check(t, config.Save(state+"/jobs/sync.json", rec))
 	m := manager(t, state)
 	m.Restart()
@@ -143,7 +143,8 @@ func TestSyncCheckpointPastConflict(t *testing.T) {
 func TestSyncRestart(t *testing.T) {
 	a, b, state := t.TempDir(), t.TempDir(), t.TempDir()
 	spec := syncSpec(a, b, "old", "approved", "damaged", "refused", "late", "coincidence", "finished")
-	seen := map[string]operations.Approval{"refused": {}}
+	spec.Seen = map[string]api.Seen{}
+	approved := map[string]operations.Approval{"refused": {Refused: true}, "late": {Refused: true}, "coincidence": {Refused: true}}
 	date := time.Unix(1735459201, 123456789)
 	rounded := date.Truncate(2 * time.Second)
 	for _, src := range spec.Sources {
@@ -158,7 +159,8 @@ func TestSyncRestart(t *testing.T) {
 		check(t, err)
 		switch name {
 		case "approved", "old":
-			seen[name] = operations.Approval{Identity: d.Identity()}
+			spec.Seen[name] = api.Seen{Source: *version(t, src.Path), Dest: version(t, p)}
+			approved[name] = operations.Approval{Identity: d.Identity()}
 			if name == "approved" {
 				check(t, os.WriteFile(p, []byte("a later version"), 0600))
 			}
@@ -170,7 +172,7 @@ func TestSyncRestart(t *testing.T) {
 			check(t, os.Chtimes(p, rounded, rounded))
 		}
 	}
-	rec := record{Job: api.Job{ID: "sync", Kind: api.Sync, State: api.Running}, Spec: spec, Planned: true, Approved: seen}
+	rec := record{Job: api.Job{ID: "sync", Kind: api.Sync, State: api.Running}, Spec: spec, Planned: true, Approved: approved}
 	check(t, config.Save(state+"/jobs/sync.json", rec))
 	m := manager(t, state)
 	m.Restart()

@@ -83,7 +83,7 @@ func (p *plan) restoreCheckpoint() error {
 	}
 	end, found := p.position(point), 0
 	for _, t := range p.items[:end] {
-		if t.resumed && !t.failed && (!t.damaged || p.spec.Kind == api.Sync) && t.hasData() {
+		if t.resumed && !t.failed && !t.damaged && t.hasData() {
 			found++
 		}
 	}

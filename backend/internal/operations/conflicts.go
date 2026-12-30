@@ -12,6 +12,7 @@ import (
 type Approval struct {
 	Identity string
 	Newer    bool
+	Refused  bool `json:",omitempty"`
 }
 
 type Conflicts struct {
@@ -55,7 +56,15 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 	if p.options.Resume && len(p.options.Confirmed.Except) > 0 {
 		task.failed = p.options.Confirmed.Except[task.relative()] || task.parent != nil && task.parent.failed
 	}
-	if p.options.Resume && len(p.options.Approved) > 0 {
+	if p.options.Resume && p.spec.Kind == api.Sync {
+		rel := task.relative()
+		approved, known := p.options.Approved[rel]
+		_, seen := p.spec.Seen[rel]
+		if approved.Refused || seen != known {
+			p.refuse(task)
+			return nil
+		}
+	} else if p.options.Resume && len(p.options.Approved) > 0 {
 		if p.previous(task.relative()) == api.Skip {
 			task.skip = true
 			return nil
@@ -101,9 +110,6 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		return nil
 	}
 	rel := task.relative()
-	if p.spec.Kind == api.Sync {
-		return p.syncConflict(task, rel, info)
-	}
 	if p.options.Resume {
 		handled, err := p.resumeConflict(task, rel, info)
 		if handled || err != nil {
@@ -112,6 +118,15 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 	}
 	if p.conflicts.Targets == nil {
 		p.conflicts.Targets = make(map[string]Approval)
+	}
+	if p.spec.Kind == api.Sync {
+		seen, ok := p.spec.Seen[rel]
+		task.replace = ok && seen.Dest.Matches(info.Entry)
+		if !task.replace {
+			p.conflicts.Targets[rel] = Approval{Refused: true}
+			p.refuse(task)
+			return nil
+		}
 	}
 	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: newer(task.entry, info.Entry)}
 	if p.spec.Kind == api.Unpack || p.spec.Kind == api.Pack {
@@ -129,6 +144,9 @@ func (p *plan) sample(task *item) {
 
 func (p *plan) previous(rel string) api.Resolution {
 	if approved, known := p.options.Approved[rel]; known {
+		if p.spec.Kind == api.Sync {
+			return api.Overwrite
+		}
 		return approved.choice(p.options.Answer, rel)
 	}
 	return ""
@@ -170,9 +188,6 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 	switch p.spec.Kind {
 	case api.Move, api.Copy, api.Sync:
 		same, err = p.matches(task, info.Entry)
-		if p.spec.Kind == api.Sync && known {
-			choice = api.Overwrite
-		}
 	case api.Unpack:
 		same = task.unpacked(info.Entry)
 	}
@@ -199,9 +214,17 @@ func (p *plan) resumeConflict(task *item, rel string, info files.Details) (bool,
 		return false, nil
 	}
 	// The other rules would leave a damaged file of this job there without a word.
-	p.problem(task, &files.Error{Code: files.Exists, Path: task.target()}, task.entry.Kind == files.Dir)
-	task.skip = true
+	p.refuse(task)
 	return true, nil
+}
+
+func (p *plan) refuse(task *item) {
+	code := files.Exists
+	if _, seen := p.spec.Seen[task.relative()]; seen {
+		code = files.Changed
+	}
+	p.problem(task, &files.Error{Code: code, Path: task.target()}, task.entry.Kind == files.Dir)
+	task.skip = true
 }
 
 func (p *plan) freeName(target string) (string, error) {
