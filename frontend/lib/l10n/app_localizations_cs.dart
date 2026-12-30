@@ -587,6 +587,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get jobPaused => 'Pozastaveno';
 
   @override
+  String get jobPeer => 'druhé zařízení';
+
+  @override
   String get jobReset => 'Zrušit vlastní volby';
 
   @override

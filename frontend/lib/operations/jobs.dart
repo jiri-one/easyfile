@@ -232,7 +232,14 @@ class _JobView extends StatelessWidget {
     final fmt = Formats.of(context);
     final id = job.id;
     final state = job.state;
-    String machine(String fs) => fs == local ? t.opLocal : backend.machine(fs);
+    String machine(String fs) => switch (fs) {
+      local => t.opLocal,
+      peer => t.jobPeer,
+      _ => backend.machine(fs),
+    };
+    String address(Location place) => place.fs == peer
+        ? '${machine(peer)}:${place.path}'
+        : backend.address(place);
     final other = [
       if (job.dest != null) job.dest!.fs,
       for (final f in job.sources) f.fs,
@@ -267,10 +274,9 @@ class _JobView extends StatelessWidget {
         ),
         if (first != null)
           Text(
-            '${t.jobFrom}  ${backend.address(first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
+            '${t.jobFrom}  ${address(first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
           ),
-        if (job.dest case final dest?)
-          Text('${t.jobTo}  ${backend.address(dest)}'),
+        if (job.dest case final dest?) Text('${t.jobTo}  ${address(dest)}'),
         if (!state.isFinished || first == null)
           Text('${t.jobMachine}  ${machine(job.machine)}'),
         if (!state.isFinished && bytes.total > 0)

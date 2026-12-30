@@ -510,6 +510,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('other machine'), findsNothing);
+      backend.jobs = [job(JobState.waiting, error: 'offline', from: peer)];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('Waiting for the other machine'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('From  the other machine:/source/test.txt'),
+        findsOneWidget,
+      );
       backend.jobs = [job(JobState.failed, error: 'denied')];
       backend.update();
       await tester.pump(const Duration(seconds: 1));

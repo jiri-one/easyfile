@@ -186,6 +186,7 @@
   "jobOverwrite": "Replace",
   "jobPause": "Pause",
   "jobPaused": "Paused",
+  "jobPeer": "the other machine",
   "jobReset": "Reset choices",
   "jobResume": "Resume",
   "jobRunning": "Running",

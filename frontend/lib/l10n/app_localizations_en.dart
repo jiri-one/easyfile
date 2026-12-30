@@ -589,6 +589,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get jobPaused => 'Paused';
 
   @override
+  String get jobPeer => 'the other machine';
+
+  @override
   String get jobReset => 'Reset choices';
 
   @override

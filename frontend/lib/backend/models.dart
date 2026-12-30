@@ -7,6 +7,7 @@ List<T> _list<T>(Object? values, T Function(Json) read) => [
 ];
 
 const local = 'local';
+const peer = 'peer';
 
 @immutable
 class Location {

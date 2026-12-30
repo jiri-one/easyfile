@@ -1211,6 +1211,12 @@ abstract class AppLocalizations {
   /// **'Paused'**
   String get jobPaused;
 
+  /// No description provided for @jobPeer.
+  ///
+  /// In en, this message translates to:
+  /// **'the other machine'**
+  String get jobPeer;
+
   /// No description provided for @jobReset.
   ///
   /// In en, this message translates to:
