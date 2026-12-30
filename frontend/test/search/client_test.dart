@@ -14,10 +14,7 @@ void main() {
   late BackendClient client;
 
   setUp(() async {
-    final parent = await Directory(
-      '${Directory.current.parent.path}/.ai/search',
-    ).create(recursive: true);
-    final dir = await parent.createTemp('socket-');
+    final dir = await Directory.systemTemp.createTemp('easyfile-');
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/sock';
     server = await HttpServer.bind(

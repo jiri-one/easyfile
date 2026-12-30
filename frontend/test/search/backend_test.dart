@@ -4,50 +4,18 @@ import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../backend/service.dart';
+
 void main() {
-  final binary = Platform.environment['EASYFILE_TEST_BACKEND'];
   test(
     'the Go backend accepts the dialog query and reports the original offset',
     () async {
-      final parent = await Directory(
-        '${Directory.current.parent.path}/.ai/search',
-      ).create(recursive: true);
-      final dir = await parent.createTemp('live-');
-      addTearDown(() => dir.delete(recursive: true));
-      final root = dir.path;
-      final socket = '$root/sock';
-      final server = await Process.start(
-        binary!,
-        [
-          'serve',
-          '--socket',
-          socket,
-          '--state',
-          '$root/state',
-          '--config',
-          '$root/config',
-        ],
-        environment: {
-          'HOME': root,
-          'XDG_RUNTIME_DIR': root,
-          'XDG_DATA_HOME': root,
-        },
-        includeParentEnvironment: false,
-      );
-      addTearDown(() async {
-        server.kill();
-        await server.exitCode;
-      });
-      for (var i = 0; i < 200; i++) {
-        if (await FileSystemEntity.type(socket) !=
-            FileSystemEntityType.notFound) {
-          break;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
-      final client = BackendClient(socket);
+      final service = Service();
+      addTearDown(service.dispose);
+      await service.start();
+      final client = BackendClient(service.socket);
       addTearDown(client.close);
-      final folder = Location('$root/data');
+      final folder = Location('${service.home.path}/data');
       final file = folder.child('nested').child('Přehled.txt');
       await File(file.path).create(recursive: true);
       await File(file.path).writeAsString('čtení\nfirst ŘEKA here\n');
@@ -79,8 +47,6 @@ void main() {
         ),
       );
     },
-    skip: binary == null
-        ? 'Set EASYFILE_TEST_BACKEND to a local test binary.'
-        : false,
+    skip: Service.skip,
   );
 }

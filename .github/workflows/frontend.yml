@@ -47,9 +47,7 @@ jobs:
         run: |
           go build -C ../backend -mod=readonly -trimpath -buildvcs=false \
             -o "$PWD/build/easyfile-backend" ./cmd/easyfile-backend
-      - run: |
-          EASYFILE_TEST_BACKEND="$PWD/build/easyfile-backend" \
-            flutter test --no-pub --dart-define="EASYFILE_BACKEND=$PWD/build/easyfile-backend"
+      - run: EASYFILE_TEST_BACKEND="$PWD/build/easyfile-backend" flutter test --no-pub
       - run: desktop-file-validate linux/one.jiri.easyfile.desktop
       - run: python3 -B -m unittest discover -s scripts
         working-directory: .

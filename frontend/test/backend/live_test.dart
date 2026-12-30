@@ -6,6 +6,8 @@ import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'service.dart';
+
 Future<void> _until(bool Function() condition) async {
   for (var i = 0; i < 200; i++) {
     if (condition()) return;
@@ -47,54 +49,14 @@ void main() {
     });
   }
 
-  final binary = Platform.environment['EASYFILE_TEST_BACKEND'];
   test(
     'Unix socket file operations, folder watches and reconnect after restart',
     () async {
-      final home = await Directory.systemTemp.createTemp('easyfile-');
-      final root = home.path;
-      final socket = '$root/backend.sock';
-      Process? server;
-      Future<void> start() async {
-        server = await Process.start(
-          binary!,
-          [
-            'serve',
-            '--socket',
-            socket,
-            '--config',
-            '$root/config',
-            '--state',
-            '$root/state',
-          ],
-          includeParentEnvironment: false,
-          environment: {
-            'HOME': root,
-            'XDG_DATA_HOME': '$root/data',
-            'XDG_RUNTIME_DIR': root,
-          },
-        );
-        await _until(
-          () =>
-              FileSystemEntity.typeSync(socket) !=
-              FileSystemEntityType.notFound,
-        );
-      }
-
-      Future<void> stop() async {
-        final process = server;
-        if (process == null) return;
-        process.kill();
-        await process.exitCode;
-        server = null;
-      }
-
-      addTearDown(() async {
-        await stop();
-        await home.delete(recursive: true);
-      });
-      await start();
-      final client = BackendClient(socket);
+      final service = Service();
+      addTearDown(service.dispose);
+      await service.start();
+      final root = service.home.path;
+      final client = BackendClient(service.socket);
       final backend = Backend(client);
       addTearDown(backend.dispose);
       expect((await client.info()).home, root);
@@ -126,9 +88,9 @@ void main() {
       final changed = backend.changes.first.timeout(const Duration(seconds: 4));
       await client.rename(file, folder.child('renamed').path);
       expect(await changed, folder);
-      await stop();
+      await service.stop();
       await _until(() => !backend.online);
-      await start();
+      await service.start();
       await _until(() => backend.online && backend.connection(peer.id) != null);
       await client.removeConnection(peer.id);
       await _until(() => backend.connections.isEmpty);
@@ -165,9 +127,9 @@ void main() {
       expect((match.path, match.line, match.offset), (sample.path, 2, 6));
       final replayed = <Job>[];
       final finished = backend.finishedJobs.listen(replayed.add);
-      await stop();
+      await service.stop();
       await _until(() => !backend.online);
-      await start();
+      await service.start();
       await _until(
         () => backend.online && backend.jobs.any((value) => value.id == job.id),
       );
@@ -177,8 +139,6 @@ void main() {
       await client.forget(job.id);
       await _until(() => backend.jobs.every((value) => value.id != job.id));
     },
-    skip: binary == null
-        ? 'Set EASYFILE_TEST_BACKEND to a local test binary.'
-        : false,
+    skip: Service.skip,
   );
 }
