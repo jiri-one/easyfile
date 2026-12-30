@@ -61,15 +61,6 @@ class Batch {
     if (source.kind == EntryKind.dir) folders += 1 + (row.tree?.dirs ?? 0);
     bytes += row.tree?.bytes ?? source.size;
   }
-
-  JobSpec spec(String leaveOut) => JobSpec(
-    kind: kind,
-    sources: sources,
-    base: destination == null ? null : folder,
-    dest: destination,
-    leaveOut: leaveOut,
-    replace: replace,
-  );
 }
 
 class Plan {
@@ -121,9 +112,24 @@ class Plan {
 
   bool get dangerous =>
       empty.isNotEmpty || removals.any((b) => b.kind == JobKind.delete);
-  Iterable<JobSpec> get jobs => [
-    if (right.sources.isNotEmpty) right,
-    if (left.sources.isNotEmpty) left,
-    ...removals,
-  ].map((batch) => batch.spec(query.leaveOut));
+  late final jobs = <JobSpec>[
+    for (final batch in [right, left])
+      if (batch.sources.isNotEmpty)
+        JobSpec(
+          kind: JobKind.sync,
+          sources: batch.sources,
+          base: batch.folder,
+          dest: batch.destination,
+          leaveOut: query.leaveOut,
+          replace: batch.replace,
+        ),
+    for (final kind in removals.map((batch) => batch.kind).toSet())
+      JobSpec(
+        kind: kind,
+        sources: [
+          for (final batch in removals)
+            if (batch.kind == kind) ...batch.sources,
+        ],
+      ),
+  ];
 }

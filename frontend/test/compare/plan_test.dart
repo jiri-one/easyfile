@@ -92,6 +92,33 @@ void main() {
   });
 
   test(
+    'both sides share one trash job and permanent deletions stay separate',
+    () {
+      Plan remove(bool permanent) => Plan(
+        const CompareQuery(left, right),
+        done,
+        [onlyLeft, onlyRight],
+        (_) => d,
+        (folder) => folder == right && permanent,
+      );
+      final both = remove(false).jobs.single;
+      expect(both.kind, JobKind.trash);
+      expect(both.toJson(), {
+        'kind': 'trash',
+        'sources': [left.child('x').toJson(), right.child('y').toJson()],
+      });
+      final mixed = remove(true);
+      expect(mixed.dangerous, isTrue);
+      expect(mixed.jobs.map((spec) => spec.kind), [
+        JobKind.trash,
+        JobKind.delete,
+      ]);
+      expect(mixed.jobs.first.sources, [left.child('x')]);
+      expect(mixed.jobs.last.sources, [right.child('y')]);
+    },
+  );
+
+  test(
     'an empty opposite side or permanent removal requires a deliberate start',
     () {
       Plan removal(CompareDone counts, bool permanent) => Plan(

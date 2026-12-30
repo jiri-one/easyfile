@@ -296,7 +296,7 @@ class JobSpec {
             'target': ?entry.target,
           },
       },
-    } else ...{
+    } else if (dest != null) ...{
       'name': ?name,
       'conflicts': conflicts.name,
     },
