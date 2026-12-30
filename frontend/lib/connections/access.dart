@@ -36,8 +36,9 @@ class _AccessState extends State<_Access> {
 
   Future<void> _checkBackground() async {
     final restricted = await Services.of(context).host.backgroundRestricted();
-    if (mounted && restricted != _restricted)
+    if (mounted && restricted != _restricted) {
       setState(() => _restricted = restricted);
+    }
   }
 
   @override
