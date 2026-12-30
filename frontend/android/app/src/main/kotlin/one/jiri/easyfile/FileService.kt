@@ -31,8 +31,8 @@ class FileService : Service() {
             service?.let { it.show(state); return }
             if (!state.active || starting) return
             try {
-                context.startForegroundService(Intent(context, FileService::class.java))
-                starting = true
+                // Android 11 refuses a restricted app in the background without an exception.
+                starting = context.startForegroundService(Intent(context, FileService::class.java)) != null
             } catch (_: IllegalStateException) {
                 // Android may defer a new foreground service until the app resumes.
             }
