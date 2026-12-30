@@ -33,9 +33,47 @@ func (s *Server) registerJobs() error {
 	return nil
 }
 
+func decodeJob(w http.ResponseWriter, r *http.Request, spec *api.JobSpec) bool {
+	request := struct {
+		*api.JobSpec
+		Name      *string         `json:"name"`
+		Conflicts *api.Resolution `json:"conflicts"`
+		Replace   map[string]struct {
+			Kind           files.Kind
+			Size, Modified *int64
+			Target         string
+		} `json:"replace"`
+	}{JobSpec: spec}
+	if !decode(w, r, &request) {
+		return false
+	}
+	if spec.Kind == api.Sync && (request.Name != nil || request.Conflicts != nil) {
+		writeError(w, invalid)
+		return false
+	}
+	if request.Name != nil {
+		spec.Name = *request.Name
+	}
+	if request.Conflicts != nil {
+		spec.Conflicts = *request.Conflicts
+	}
+	if request.Replace != nil {
+		spec.Replace = make(map[string]files.Entry, len(request.Replace))
+	}
+	for name, seen := range request.Replace {
+		// A missing field must never authorize replacing an empty file.
+		if seen.Size == nil || seen.Modified == nil {
+			writeError(w, invalid)
+			return false
+		}
+		spec.Replace[name] = files.Entry{Kind: seen.Kind, Size: *seen.Size, Modified: *seen.Modified, Target: seen.Target}
+	}
+	return true
+}
+
 func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 	var spec api.JobSpec
-	if !decode(w, r, &spec) {
+	if !decodeJob(w, r, &spec) {
 		return
 	}
 	if spec.Kind == api.Sync {
@@ -47,6 +85,10 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 	owner := Machine(r.Context())
 	if owner == "" {
 		s.mapJob(r.Context(), &spec)
+		if spec.Kind == api.Sync && s.overlappingPeers(*spec.Base, *spec.Dest) {
+			writeError(w, invalid)
+			return
+		}
 	}
 	if owner != "" {
 		if err := jobs.CheckPeer(r.Context(), spec); err != nil {

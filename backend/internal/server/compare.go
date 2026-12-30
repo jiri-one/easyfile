@@ -24,6 +24,10 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 	q.Left.Path, q.Right.Path = path.Clean(q.Left.Path), path.Clean(q.Right.Path)
 	q.Left = s.MapNFS(ctx, q.Left)
 	q.Right = s.MapNFS(ctx, q.Right)
+	if s.overlappingPeers(q.Left, q.Right) {
+		writeError(w, invalid)
+		return
+	}
 	left, err := s.Resolve(ctx, q.Left)
 	if err != nil {
 		writeError(w, err)
@@ -40,4 +44,16 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	streamResults(ctx, w, results, func(d api.Difference) bool { return d.Done != nil })
+}
+
+func (s *Server) overlappingPeers(a, b api.Location) bool {
+	if a.FS == b.FS || !compare.Overlap(path.Clean(a.Path), path.Clean(b.Path)) {
+		return false
+	}
+	left, ok := s.net.connections.Peer(a.FS)
+	if !ok || left.Key == "" {
+		return false
+	}
+	right, ok := s.net.connections.Peer(b.FS)
+	return ok && left.Key == right.Key
 }

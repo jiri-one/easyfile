@@ -13,6 +13,22 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
+func TestSyncRequiresCompleteConsent(t *testing.T) {
+	pc := testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	left, right := t.TempDir(), t.TempDir()
+	for _, field := range []string{
+		`"replace":{"file":{"kind":"file","modified":0}}`,
+		`"replace":{"file":{"kind":"file","size":0}}`,
+		`"replace":{"file":{"kind":"file","size":null,"modified":0}}`,
+		`"conflicts":""`, `"name":""`,
+	} {
+		body := fmt.Sprintf(`{"kind":"sync","base":{"path":%q},"sources":[{"path":%q}],"dest":{"path":%q},%s}`, left, left+"/file", right, field)
+		call(t, pc, "POST", "jobs", body, 400)
+	}
+}
+
 func TestDirectSync(t *testing.T) {
 	for _, pull := range []bool{true, false} {
 		t.Run(fmt.Sprint("pull=", pull), func(t *testing.T) {
@@ -52,6 +68,22 @@ func TestDirectSync(t *testing.T) {
 			waitForRevocation(t, b)
 		})
 	}
+}
+
+func TestSameMachineWithTwoConnections(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	left := api.Location{FS: connectPeer(t, pc, nas, "one", true), Path: t.TempDir()}
+	right := api.Location{FS: connectPeer(t, pc, nas, "two", true), Path: left.Path + "/other"}
+	if err := os.Mkdir(right.Path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(api.Compare{Left: left, Right: right})
+	call(t, pc, "POST", "compare", string(body), 400)
+	body, _ = json.Marshal(api.JobSpec{Kind: api.Sync, Base: &left, Dest: &right,
+		Sources: []api.Location{{FS: left.FS, Path: left.Path + "/note"}}})
+	call(t, pc, "POST", "jobs", string(body), 400)
 }
 
 func TestMappedSync(t *testing.T) {
