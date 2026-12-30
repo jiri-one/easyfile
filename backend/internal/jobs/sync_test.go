@@ -96,6 +96,44 @@ func TestSyncUndo(t *testing.T) {
 	}
 }
 
+func TestSyncUnconfirmedBeforeMarker(t *testing.T) {
+	a, b, state := t.TempDir(), t.TempDir(), t.TempDir()
+	spec := syncSpec(a, b, "back", "next")
+	stamp := time.Unix(1735459201, 0)
+	for file, body := range map[string]string{a + "/back": "good", b + "/back": "\x00\x00\x00\x00", a + "/next": "next"} {
+		check(t, os.WriteFile(file, []byte(body), 0600))
+		check(t, os.Chtimes(file, stamp, stamp))
+	}
+	rec := record{Job: api.Job{ID: "sync", Kind: api.Sync, State: api.Running}, Spec: spec, Planned: true,
+		Confirmed: operations.Checkpoint{Next: "next", Count: 0}}
+	check(t, config.Save(state+"/jobs/sync.json", rec))
+	m := manager(t, state)
+	m.Restart()
+	done := wait(t, m, "sync", api.Done)
+	if done.ErrorCount != 0 || read(b+"/back") != "good" || read(b+"/next") != "next" {
+		t.Fatal(done)
+	}
+}
+
+func TestSyncCheckpointPastConflict(t *testing.T) {
+	a, b, state := t.TempDir(), t.TempDir(), t.TempDir()
+	spec := syncSpec(a, b, "conflict", "done")
+	stamp := time.Unix(1735459201, 0)
+	for file, body := range map[string]string{a + "/conflict": "original", b + "/conflict": "stranger", a + "/done": "good", b + "/done": "good"} {
+		check(t, os.WriteFile(file, []byte(body), 0600))
+		check(t, os.Chtimes(file, stamp, stamp))
+	}
+	rec := record{Job: api.Job{ID: "sync", Kind: api.Sync, State: api.Running}, Spec: spec, Planned: true,
+		Confirmed: operations.Checkpoint{Complete: true, Count: 1}}
+	check(t, config.Save(state+"/jobs/sync.json", rec))
+	m := manager(t, state)
+	m.Restart()
+	done := wait(t, m, "sync", api.Done)
+	if done.ErrorCount != 1 || done.Errors[0].Code != files.Exists || read(b+"/conflict") != "stranger" {
+		t.Fatal(done)
+	}
+}
+
 func TestSyncRestart(t *testing.T) {
 	a, b, state := t.TempDir(), t.TempDir(), t.TempDir()
 	spec := syncSpec(a, b, "old", "approved", "damaged", "refused", "late", "coincidence", "finished")

@@ -36,12 +36,15 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 		// A move deletes the originals, so where it can it reads both files instead.
 		dated = files.SameTime(source.Modified, dest.Modified)
 	}
-	if p.spec.Kind == api.Sync && (!dated || repairable && p.spec.Dest.FS == api.PeerFS && source.Size > 0) {
-		// A write ticket cannot verify an unconfirmed file before replacing it.
+	if p.spec.Kind == api.Sync && !dated {
 		return false, nil
 	}
-	// A new file can have the same size and rounded date as an interrupted copy.
-	verify := p.spec.Kind == api.Sync && repairable
+	// A write ticket cannot verify an unconfirmed file before replacing it.
+	if p.spec.Kind == api.Sync && repairable && p.spec.Dest.FS == api.PeerFS && source.Size > 0 {
+		return false, nil
+	}
+	// A checkpoint can have passed a refused file with our size and date.
+	verify := p.spec.Kind == api.Sync && durable && p.spec.Dest.FS != api.PeerFS
 	if source.Size == dest.Size && (source.Size == 0 || dated && !verify) {
 		return true, nil
 	}

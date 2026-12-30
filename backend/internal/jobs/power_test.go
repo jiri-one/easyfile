@@ -42,6 +42,7 @@ type trial struct {
 	rng                   *rand.Rand
 	from, to, away, state string
 	wanted                map[string]string
+	beforeRetry           map[string]bool
 	theirs                map[string]userFile
 	gone                  map[string]bool
 	temporary             string
@@ -92,7 +93,7 @@ func newTrial(t *testing.T, seed uint64) *trial {
 		answer: api.Answer{Conflicts: rules[1+rng.IntN(len(rules)-1)]}, rule: rules[rng.IntN(len(rules))],
 	}
 	check(t, os.MkdirAll(x.to, 0700))
-	kind := []api.JobKind{api.Copy, api.Move, api.Unpack, api.Pack}[rng.IntN(4)]
+	kind := []api.JobKind{api.Copy, api.Move, api.Unpack, api.Pack, api.Sync}[rng.IntN(5)]
 	for range 3 + rng.IntN(25) {
 		name := x.addSource()
 		if kind != api.Pack && rng.IntN(6) == 0 {
@@ -107,6 +108,23 @@ func newTrial(t *testing.T, seed uint64) *trial {
 		x.rule = x.answer.Conflicts
 	}
 	switch kind {
+	case api.Sync:
+		x.rule, x.spec.Conflicts = api.Skip, ""
+		x.spec.Base = &api.Location{Path: x.from}
+		x.spec.LeaveOut = "*~"
+		if x.habit != addsSources && rng.IntN(2) == 0 {
+			x.spec.Sources = nil
+			x.spec.Replace = map[string]files.Entry{}
+			for _, name := range slices.Sorted(maps.Keys(x.wanted)) {
+				x.spec.Sources = append(x.spec.Sources, api.Location{Path: x.from + name})
+				check(t, os.MkdirAll(path.Dir(x.to+name), 0700))
+				if _, had := x.theirs[x.to+name]; had && rng.IntN(2) == 0 {
+					d, err := (&local.FS{}).Stat(t.Context(), x.to+name)
+					check(t, err)
+					x.spec.Replace[name[1:]] = d.Entry
+				}
+			}
+		}
 	case api.Unpack:
 		x.spec.Sources[0].Path = x.from + "/tree.zip"
 		packTree(t, x.spec.Sources[0].Path, x.from, x.wanted)
@@ -154,6 +172,14 @@ func (x *trial) addTarget(target string, late bool) {
 }
 
 func (x *trial) run(retried bool) {
+	if retried && x.spec.Kind == api.Sync && x.job.State == api.Done {
+		// Retrying a finished sync gives no consent to replace its earlier output.
+		x.beforeRetry = make(map[string]bool)
+		for name := range x.wanted {
+			_, err := os.Lstat(x.to + name)
+			x.beforeRetry[name] = err == nil
+		}
+	}
 	for cuts, again := 1+x.rng.IntN(4), retried; x.job.Finished == 0 || again; cuts-- {
 		x.live(cuts, again)
 		again = false
@@ -229,7 +255,7 @@ func (x *trial) meanwhile() {
 		os.Remove(x.temporary)
 		x.temporary = x.from + []string{"/tree/", "/tree/a/", "/tree/a/b/", "/tree/c/"}[x.rng.IntN(4)] + strconv.Itoa(x.rng.IntN(30)) + "~"
 		x.write(x.temporary, "temporary", time.Now())
-	case x.habit == takesSources && (x.spec.Kind == api.Copy || x.spec.Kind == api.Move) && saved.Planned:
+	case x.habit == takesSources && (x.spec.Kind.IsCopy() || x.spec.Kind == api.Move) && saved.Planned:
 		for name = range x.gone {
 			// The backend only counts files, so another one must not leave when the first comes back.
 		}
@@ -266,6 +292,12 @@ func (x *trial) judge(retried bool) {
 		kept := had && now == user.data
 		known, exists := x.reported(name)
 		replaces := x.rule == api.Overwrite || x.rule == api.Newer && !user.newer && !user.late
+		if x.spec.Kind == api.Sync {
+			_, replaces = x.spec.Replace[name[1:]]
+			if had && !replaces && (!kept || !known && !retried) {
+				x.Errorf("%s: unapproved target changed or silently skipped", name)
+			}
+		}
 		for what, wrong := range map[string]bool{
 			"lost":                              !arrived && read(x.from+name) != data && !x.gone[name],
 			"damaged without a word":            now != none && now != data && !kept && !known,
@@ -273,7 +305,7 @@ func (x *trial) judge(retried bool) {
 			"missing without a word":            !arrived && !had && !known,
 			"skipped without a word":            !arrived && had && !known && !retried && (replaces || x.rule == api.Rename),
 			"changed although it is the user's": had && !kept && !retried && !replaces,
-			"taken for a file of the user":      exists && !had && !x.disk.used && x.habit != takesSources,
+			"taken for a file of the user":      exists && !had && !x.beforeRetry[name] && !x.disk.used && x.habit != takesSources,
 			"copied twice":                      !had && second != none,
 		} {
 			if wrong {
