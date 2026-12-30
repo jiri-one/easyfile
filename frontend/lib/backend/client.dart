@@ -182,14 +182,31 @@ class BackendClient {
 
   Future<void> emptyTrash(String fs) => _post('trash/delete', {'fs': fs});
 
-  Future<Stream<Found>> search(SearchQuery query, {Future<void>? abort}) async {
-    final request = await _open('POST', 'search');
-    _write(request, query.toJson());
+  Future<Stream<Json>> _lines(
+    String path,
+    Json query,
+    Future<void>? abort,
+  ) async {
+    final request = await _open('POST', path);
+    _write(request, query);
     final response = await _close(request, abort);
     return response
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .map((line) => jsonDecode(line) as Json)
+        .map((line) => jsonDecode(line) as Json);
+  }
+
+  Future<Stream<CompareEvent>> compare(
+    CompareQuery query, {
+    Future<void>? abort,
+  }) async => (await _lines(
+    'compare',
+    query.toJson(),
+    abort,
+  )).map(CompareEvent.fromJson);
+
+  Future<Stream<Found>> search(SearchQuery query, {Future<void>? abort}) async {
+    return (await _lines('search', query.toJson(), abort))
         .where((json) => !json.containsKey('done'))
         .map(
           (json) => (

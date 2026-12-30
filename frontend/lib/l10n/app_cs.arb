@@ -195,6 +195,7 @@
   "jobSource": "Zdroj",
   "jobStop": "Zrušit úlohu",
   "jobSummary": "Položek: {count}",
+  "jobSync": "Synchronizovat",
   "jobTime": "Zbývá {time}",
   "jobTo": "Kam",
   "jobUndo": "Vrácení: {operation}",

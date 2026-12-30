@@ -15,6 +15,7 @@ String operation(AppLocalizations t, JobKind kind) => switch (kind) {
   JobKind.delete => t.cmdPermanent,
   JobKind.pack => t.cmdPack,
   JobKind.unpack => t.cmdUnpack,
+  JobKind.sync => t.jobSync,
 };
 
 String selection(BuildContext context, List<FileRef> files) {

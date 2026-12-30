@@ -11,6 +11,7 @@
     <string name="scanning">Counting files</string>
     <string name="service_error">Check the jobs and access settings in EasyFile.</string>
     <string name="stop">Stop all</string>
+    <string name="syncing">Synchronizing folders</string>
     <string name="trash">Moving files to trash</string>
     <string name="unpacking">Extracting files</string>
     <string name="waiting">Waiting for a connection</string>

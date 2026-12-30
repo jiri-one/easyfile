@@ -618,6 +618,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get jobSync => 'Synchronize';
+
+  @override
   String jobTime(Object time) {
     return '$time left';
   }

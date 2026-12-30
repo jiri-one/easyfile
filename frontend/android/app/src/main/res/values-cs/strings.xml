@@ -11,6 +11,7 @@
     <string name="scanning">Počítání souborů</string>
     <string name="service_error">Zkontrolujte operace a nastavení přístupu v EasyFile.</string>
     <string name="stop">Zastavit vše</string>
+    <string name="syncing">Synchronizace složek</string>
     <string name="trash">Přesouvání souborů do koše</string>
     <string name="unpacking">Rozbalování souborů</string>
     <string name="waiting">Čeká se na připojení</string>

@@ -133,6 +133,7 @@ class FileService : Service() {
                 "trash" -> R.string.trash
                 "delete" -> R.string.deleting
                 "pack" -> R.string.packing
+                "sync" -> R.string.syncing
                 "unpack" -> R.string.unpacking
                 else -> R.string.copying
             })

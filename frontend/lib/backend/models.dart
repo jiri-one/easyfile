@@ -242,7 +242,7 @@ class BackendError implements Exception {
   String toString() => path == null ? message : '$path: $message';
 }
 
-enum JobKind { copy, move, trash, delete, pack, unpack }
+enum JobKind { copy, move, trash, delete, pack, unpack, sync }
 
 enum JobState {
   scanning,
@@ -266,6 +266,9 @@ class JobSpec {
     this.dest,
     this.name,
     this.conflicts = Resolution.ask,
+    this.base,
+    this.leaveOut = '',
+    this.replace = const {},
   });
 
   final JobKind kind;
@@ -273,13 +276,30 @@ class JobSpec {
   final Location? dest;
   final String? name;
   final Resolution conflicts;
+  final Location? base;
+  final String leaveOut;
+  final Map<String, Entry> replace;
 
   Json toJson() => {
     'kind': kind.name,
     'sources': [for (final source in sources) source.toJson()],
     'dest': ?dest?.toJson(),
-    'name': ?name,
-    'conflicts': conflicts.name,
+    if (kind == JobKind.sync) ...{
+      'base': base!.toJson(),
+      'leaveOut': leaveOut,
+      'replace': {
+        for (final MapEntry(key: path, value: entry) in replace.entries)
+          path: {
+            'kind': entry.kind.name,
+            'size': entry.size,
+            'modified': entry.modified,
+            'target': ?entry.target,
+          },
+      },
+    } else ...{
+      'name': ?name,
+      'conflicts': conflicts.name,
+    },
   };
 }
 
@@ -311,6 +331,9 @@ class Job {
       undo = json['undo'] as String?,
       state = JobState.values.byName(json['state'] as String),
       machine = json['machine'] as String,
+      base = json['base'] == null
+          ? null
+          : Location.fromJson(json['base'] as Json),
       sources = _list(json['sources'], Location.fromJson),
       dest = switch (json['dest']) {
         final Json dest => Location.fromJson(dest),
@@ -333,6 +356,7 @@ class Job {
   final String? undo;
   final JobState state;
   final String machine;
+  final Location? base;
   final List<Location> sources;
   final Location? dest;
   final Progress files;
@@ -516,6 +540,105 @@ class SearchQuery {
     'hidden': hidden,
     'subfolders': subfolders,
   };
+}
+
+class CompareQuery {
+  const CompareQuery(
+    this.left,
+    this.right, {
+    this.content = false,
+    this.leaveOut = '',
+  });
+
+  final Location left;
+  final Location right;
+  final bool content;
+  final String leaveOut;
+
+  Json toJson() => {
+    'left': left.toJson(),
+    'right': right.toJson(),
+    'content': content,
+    'leaveOut': leaveOut,
+  };
+}
+
+enum Side { left, right }
+
+sealed class CompareEvent {
+  const CompareEvent();
+
+  factory CompareEvent.fromJson(Json json) => switch (json) {
+    {
+      'done': {
+        'same': final int same,
+        'left': final int left,
+        'right': final int right,
+      },
+    } =>
+      CompareDone(same: same, left: left, right: right),
+    {'progress': {'files': final int files, 'bytes': final int bytes}} =>
+      CompareProgress(files, bytes),
+    {'path': final String path} => Difference(
+      path,
+      left: json['left'] == null ? null : Entry.fromJson(json['left'] as Json),
+      right: json['right'] == null
+          ? null
+          : Entry.fromJson(json['right'] as Json),
+      tree: json['tree'] == null
+          ? null
+          : TreeSize.fromJson(json['tree'] as Json),
+      newer: json['newer'] == null
+          ? null
+          : Side.values.byName(json['newer'] as String),
+      leftOut: json['leftOut'] == true,
+      side: json['side'] == null
+          ? null
+          : Side.values.byName(json['side'] as String),
+      error: json['error'] == null
+          ? null
+          : BackendError.fromJson(json['error'] as Json),
+    ),
+    _ => throw const FormatException('Invalid comparison'),
+  };
+}
+
+class Difference extends CompareEvent {
+  const Difference(
+    this.path, {
+    this.left,
+    this.right,
+    this.tree,
+    this.newer,
+    this.leftOut = false,
+    this.side,
+    this.error,
+  });
+  final String path;
+  final Entry? left;
+  final Entry? right;
+  final TreeSize? tree;
+  final Side? newer;
+  final bool leftOut;
+  final Side? side;
+  final BackendError? error;
+}
+
+class CompareProgress extends CompareEvent {
+  const CompareProgress(this.files, this.bytes);
+  final int files;
+  final int bytes;
+}
+
+class CompareDone extends CompareEvent {
+  const CompareDone({
+    required this.same,
+    required this.left,
+    required this.right,
+  });
+  final int same;
+  final int left;
+  final int right;
 }
 
 sealed class BackendEvent {

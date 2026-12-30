@@ -1265,6 +1265,12 @@ abstract class AppLocalizations {
   /// **'Items: {count}'**
   String jobSummary(Object count);
 
+  /// No description provided for @jobSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Synchronize'**
+  String get jobSync;
+
   /// No description provided for @jobTime.
   ///
   /// In en, this message translates to:

@@ -195,6 +195,7 @@
   "jobSource": "Source",
   "jobStop": "Cancel job",
   "jobSummary": "Items: {count}",
+  "jobSync": "Synchronize",
   "jobTime": "{time} left",
   "jobTo": "To",
   "jobUndo": "Undo: {operation}",
