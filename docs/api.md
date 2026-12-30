@@ -270,6 +270,7 @@ A backend following a job reports `invalid` for unknown kinds, states or error c
 
 - `read` allows reading the selected paths and their contents. `move` also allows deleting them.
 - `write` allows writing under the selected paths. A push restricts this further, for example `{"paths": ["/srv/incoming"], "rights": "write", "names": ["a", "b"]}`. Only those immediate children, their numbered “keep both” variants and their descendants are writable. The runner may check the parent’s metadata and free space and sync it. It cannot list or modify the parent. For pack, `names` holds the archive name.
+- For a `sync` push, `names` can include relative paths such as `2026/plan.md`. Only the named item and its descendants are writable there. The same limits on the parent apply to every intermediate folder. None can be a link.
 
 Before moving onto an existing target through another connection, the runner checks once per folder pair whether both views show the same files. It creates a marker in the target folder with an `easyfile-probe-` prefix and a 26-character base32 suffix derived from the job ID and target folder. A push uses an empty unfinished file with this part ID. A resumed job reuses and removes its marker. With a move or write ticket, `GET /v1/stat?path=…&probe=easyfile-probe-…` answers only `{"probe":true}` or `{"probe":false}` for a marker in the selected folder or beside the selected file. If the folders coincide or the check fails, the original stays.
 
@@ -442,6 +443,8 @@ Two files are the same when their size and time match. Times that differ only by
 
 An unreadable starting folder returns an HTTP error.
 
+For comparison and `sync`, peers request `compare=1` on `GET /v1/list` or `"compare": true` on each `batch/list` item. These listings leave links unresolved and fail the whole folder if an entry cannot be read.
+
 `POST /v1/checksums` `{"paths": […]}` reads up to 1,024 files of this machine and answers with one line for each in the same order, as soon as it is known: `{"sha256": "9f86d0…"}` or `{"error": …}`. Backends use it for `content`. A transfer ticket does not allow it.
 
 A `sync` job copies what the comparison has found in one direction:
@@ -461,5 +464,7 @@ A `sync` job copies what the comparison has found in one direction:
 ```
 
 Every source lies below `base` and goes to the same relative path below `dest`, whose parent folder must exist. `replace` lists the files and links that may be replaced, by their relative path, as the user has seen them: `kind`, `size`, `modified` and the `target` of a link. Any other existing file, and one that has changed since, stays as it is and is reported as `exists`. The job never asks, so `conflicts` and `name` are not allowed. `leaveOut` applies inside the copied folders. In every other respect it is a copy: where it runs, how it resumes, retry and undo. The job carries its `base`. A machine whose backend does not know this kind yet, or `checksums`, gives `update_needed`.
+
+When a push resumes with a write ticket, the runner cannot read back an unconfirmed file. It reports `exists` if it cannot tell whose file it is. On FTP and SFTP, checking the target and renaming the new file are separate requests.
 
 Files to remove go to ordinary `trash` and `delete` jobs.

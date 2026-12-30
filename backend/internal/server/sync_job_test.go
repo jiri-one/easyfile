@@ -1,0 +1,190 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+)
+
+func TestDirectSync(t *testing.T) {
+	for _, pull := range []bool{true, false} {
+		t.Run(fmt.Sprint("pull=", pull), func(t *testing.T) {
+			pc, a, b := testServer(t), testServer(t), testServer(t)
+			defer pc.Jobs.Close()
+			defer pc.closeNetwork()
+			from := connectPeer(t, pc, a, "phone", true)
+			to := connectPeer(t, pc, b, "nas", pull)
+			left, right := t.TempDir(), t.TempDir()
+			for _, p := range []string{left + "/folder/new", right + "/folder"} {
+				if err := os.MkdirAll(p, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for p, text := range map[string]string{left + "/folder/note": "new", right + "/folder/note": "old", left + "/folder/new/data": "sent", left + "/folder/new/ignored.tmp": "no"} {
+				if err := os.WriteFile(p, []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			info, err := b.Local.Stat(t.Context(), right+"/folder/note")
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := api.JobSpec{Kind: api.Sync, Base: &api.Location{FS: from, Path: left}, Dest: &api.Location{FS: to, Path: right},
+				Sources: []api.Location{{FS: from, Path: left + "/folder/note"}, {FS: from, Path: left + "/folder/new"}},
+				Replace: map[string]files.Entry{"folder/note": info.Entry}, LeaveOut: "*.TMP"}
+			job := postJob(t, pc, "jobs", &spec)
+			done := waitJob(t, pc, job.ID, api.Done)
+			if done.ErrorCount != 0 || done.Base == nil || *done.Base != *spec.Base || (done.Machine == to) != pull ||
+				contents(t, b.Local, right+"/folder/note") != "new" || contents(t, b.Local, right+"/folder/new/data") != "sent" {
+				t.Fatal(done)
+			}
+			if _, err := os.Lstat(right + "/folder/new/ignored.tmp"); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			waitForRevocation(t, a)
+			waitForRevocation(t, b)
+		})
+	}
+}
+
+func TestMappedSync(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	id := connectPeer(t, pc, nas, "nas", true)
+	root := t.TempDir()
+	left, right := root+"/left", root+"/right"
+	for _, p := range []string{left, right} {
+		if err := os.MkdirAll(p+"/dir", 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(left+"/dir/note", []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pc.Dirs.MountInfo = t.TempDir() + "/exports"
+	pc.Local.MountInfo = t.TempDir() + "/local"
+	for file, table := range map[string]string{
+		pc.Dirs.MountInfo:  "1 0 0:1 / " + root + " rw - nfs4 127.0.0.1:" + root + " rw\n",
+		pc.Local.MountInfo: "2 0 0:2 / " + left + "/dir rw - autofs auto rw\n",
+	} {
+		if err := os.WriteFile(file, []byte(table), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := fmt.Sprintf(`{"left":{"path":%q},"right":{"path":%q}}`, left, right)
+	w := call(t, pc, "POST", "compare", query, 200)
+	if !strings.Contains(w.Body.String(), `"path":"dir/note"`) {
+		t.Fatal(w.Body)
+	}
+	spec := api.JobSpec{Kind: api.Sync, Base: &api.Location{Path: left}, Dest: &api.Location{Path: right},
+		Sources: []api.Location{{Path: left + "/dir/note"}}}
+	done := cleanJob(t, pc, "jobs", &spec)
+	if done.Machine != id || done.Base == nil || done.Base.FS != id || contents(t, nas.Local, right+"/dir/note") != "hello" {
+		t.Fatal(done)
+	}
+	w = call(t, pc, "POST", "compare", query, 200)
+	if !strings.Contains(w.Body.String(), `"same":1`) || strings.Contains(w.Body.String(), `"path"`) {
+		t.Fatal(w.Body)
+	}
+}
+
+func TestNestedTicket(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	target, err := pairDevice(t, s, startPeer(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := remote.New(target)
+	defer client.Close()
+	base := t.TempDir()
+	if err := os.MkdirAll(base+"/dir/sub/tree", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../..", base+"/dir/sub/tree/up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", base+"/dir/link"); err != nil {
+		t.Fatal(err)
+	}
+	req := api.TicketRequest{Paths: []string{base}, Rights: api.Write, Names: []string{"dir/sub/note", "dir/sub/tree", "dir/link/new", "dir/missing/missing"}}
+	ctx := t.Context()
+	var ticket api.Ticket
+	for _, name := range []string{".", "dir/../x", "dir/./x", "/x", "dir//file", "dir/"} {
+		bad := req
+		bad.Names = []string{name}
+		if err := client.JSON(ctx, "POST", "tickets", nil, bad, &ticket); files.CodeOf(err) != files.Invalid {
+			t.Fatal(name, err)
+		}
+	}
+	if err := client.JSON(ctx, "POST", "tickets", nil, req, &ticket); err != nil {
+		t.Fatal(err)
+	}
+	target.Token = ticket.Token
+	push := remote.New(target)
+	defer push.Close()
+	put := func(name string) error {
+		return push.Put(ctx, base+"/"+name, strings.NewReader("ok"), files.PutOptions{Size: 2, Stage: strings.Repeat("a", 32)})
+	}
+	for _, name := range []string{"dir/sub/note", "dir/sub/tree/new"} {
+		if err := put(name); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	for _, name := range []string{"dir/sub/sibling", "dir/sub/tree/up/other", "dir/link/new", "dir/missing/missing", "dir/sub", "dir/new", "note"} {
+		if err := put(name); err == nil {
+			t.Fatal(name)
+		}
+	}
+	if _, err := push.Stat(ctx, base+"/dir/sub"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := push.List(ctx, base+"/dir/sub"); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if err := push.SetAttributes(ctx, base+"/dir/sub", files.Attributes{}); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+	if err := push.Checksums(ctx, []string{base + "/dir/sub/note"}, func(int, string, error) {}); files.CodeOf(err) != files.Unauthorized {
+		t.Fatal(err)
+	}
+}
+
+func TestSyncOldRunner(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	old := nas.Mux
+	nas.Mux = http.NewServeMux()
+	nas.Mux.Handle("/", old)
+	nas.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+		var spec api.JobSpec
+		if decode(w, r, &spec) {
+			if spec.Kind != api.Sync {
+				t.Error(spec.Kind)
+			}
+			writeError(w, invalid)
+		}
+	})
+	nas.Mux.HandleFunc("POST /v1/checksums", http.NotFound)
+	id := connectPeer(t, pc, nas, "nas", true)
+	a, b := t.TempDir(), t.TempDir()
+	spec := api.JobSpec{Kind: api.Sync, Base: &api.Location{FS: id, Path: a}, Dest: &api.Location{FS: id, Path: b}, Sources: []api.Location{{FS: id, Path: a + "/file"}}}
+	job := postJob(t, pc, "jobs", &spec)
+	if done := waitJob(t, pc, job.ID, api.Failed); len(done.Errors) != 1 || done.Errors[0].Code != files.UpdateNeeded {
+		t.Fatal(done)
+	}
+	body, _ := json.Marshal(api.Compare{Left: *spec.Base, Right: *spec.Dest, Content: true})
+	w := call(t, pc, "POST", "compare", string(body), 409)
+	if !strings.Contains(w.Body.String(), "update_needed") {
+		t.Fatal(w.Body)
+	}
+}

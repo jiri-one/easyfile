@@ -94,7 +94,7 @@ func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.Jo
 				}
 			}
 			if err := client.JSON(ctx, "POST", "tickets", nil, req, &d.Ticket); err != nil {
-				return spec, err
+				return spec, dispatchError(spec.Kind, err)
 			}
 		}
 		spec.Peer = client.WithTicket(d.Ticket)
@@ -104,6 +104,11 @@ func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.Jo
 		if !d.Push && spec.Peer != nil {
 			spec.Sources[i].FS = api.PeerFS
 		}
+	}
+	if spec.Base != nil {
+		base := *spec.Base
+		base.FS = spec.Sources[0].FS
+		spec.Base = &base
 	}
 	if spec.Dest != nil {
 		spec.Dest.FS = api.Local
@@ -252,6 +257,13 @@ func (t *task) rememberRemote(ctx context.Context, d mirror) error {
 	return t.persist(next)
 }
 
+func dispatchError(kind api.JobKind, err error) error {
+	if kind == api.Sync && files.CodeOf(err) == files.Invalid {
+		return &files.Error{Code: files.UpdateNeeded}
+	}
+	return err
+}
+
 func (t *task) poll(ctx context.Context, d *mirror, request string, input api.JobSpec) (api.Job, error) {
 	m := t.manager
 	var job api.Job
@@ -300,7 +312,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		return t.poll(ctx, d, request, input)
 	}
 	if err != nil {
-		return job, err
+		return job, dispatchError(input.Kind, err)
 	}
 	d.ID = job.ID
 	return job, t.rememberRemote(ctx, *d)
@@ -342,7 +354,7 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		default:
 			t.waiting = nil
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
-			job.Started, job.Undo = t.Job.Started, t.Job.Undo
+			job.Started, job.Undo, job.Base = t.Job.Started, t.Job.Undo, t.Job.Base
 			t.Job = job
 		}
 		if done {

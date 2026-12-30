@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/mount"
@@ -24,6 +26,10 @@ func (s *Server) mapJob(ctx context.Context, spec *api.JobSpec) {
 	if spec.Kind == api.Delete || spec.Kind == api.Trash {
 		return
 	}
+	if spec.Kind == api.Sync {
+		s.mapSync(ctx, spec)
+		return
+	}
 	locations := slices.Clone(spec.Sources)
 	if spec.Dest != nil {
 		locations = append(locations, *spec.Dest)
@@ -42,4 +48,25 @@ func (s *Server) mapJob(ctx context.Context, spec *api.JobSpec) {
 	if spec.Dest != nil {
 		spec.Dest = &locations[len(spec.Sources)]
 	}
+}
+
+func (s *Server) mapSync(ctx context.Context, spec *api.JobSpec) {
+	if spec.Base == nil || spec.Dest == nil {
+		return
+	}
+	locations := append(slices.Clone(spec.Sources), *spec.Base)
+	s.mapNFS(ctx, locations, true)
+	base := locations[len(spec.Sources)]
+	prefix := strings.TrimSuffix(path.Clean(spec.Base.Path), "/") + "/"
+	for i, src := range spec.Sources {
+		rel, ok := strings.CutPrefix(path.Clean(src.Path), prefix)
+		// Resolving a parent link must not change the path the user approved.
+		if !ok || locations[i].FS != base.FS || locations[i].Path != path.Join(base.Path, rel) {
+			return
+		}
+	}
+	spec.Base = &base
+	spec.Sources = locations[:len(spec.Sources)]
+	dest := s.MapNFS(ctx, *spec.Dest)
+	spec.Dest = &dest
 }

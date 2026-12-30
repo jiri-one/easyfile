@@ -38,6 +38,12 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &spec) {
 		return
 	}
+	if spec.Kind == api.Sync {
+		if err := operations.Validate(spec); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
 	owner := Machine(r.Context())
 	if owner == "" {
 		s.mapJob(r.Context(), &spec)

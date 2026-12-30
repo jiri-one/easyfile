@@ -439,6 +439,15 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	defer f.conn.Active()()
 	src, dst := local.Decode(from), local.Decode(to)
 	if replace {
+		if wanted := files.Replacement(ctx, true); wanted != "*" {
+			now, err := f.Stat(ctx, to)
+			if err != nil && files.CodeOf(err) != files.NotFound {
+				return err
+			}
+			if err != nil || !now.MatchesIdentity(wanted) {
+				return files.Wrap(to, os.ErrExist)
+			}
+		}
 		if _, ok := f.client.HasExtension("posix-rename@openssh.com"); ok {
 			return wrap(to, f.client.PosixRename(src, dst))
 		}

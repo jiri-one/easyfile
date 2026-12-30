@@ -36,17 +36,13 @@ func (p *plan) matches(task *item, dest files.Entry) (bool, error) {
 		// A move deletes the originals, so where it can it reads both files instead.
 		dated = files.SameTime(source.Modified, dest.Modified)
 	}
-	if p.spec.Kind == api.Sync && !dated {
+	if p.spec.Kind == api.Sync && (!dated || repairable && p.spec.Dest.FS == api.PeerFS && source.Size > 0) {
+		// A write ticket cannot verify an unconfirmed file before replacing it.
 		return false, nil
 	}
-	if p.spec.Kind == api.Sync && source.Size == dest.Size && dest.Size > 0 && repairable && p.spec.Dest.FS != api.PeerFS {
-		// A new file can have the same size and rounded date as an interrupted copy.
-		if p.compare == nil {
-			p.compare = make([]byte, 256<<10)
-		}
-		return p.compareOutput(task, dest, true, p.compare)
-	}
-	if source.Size == dest.Size && (source.Size == 0 || dated) {
+	// A new file can have the same size and rounded date as an interrupted copy.
+	verify := p.spec.Kind == api.Sync && repairable
+	if source.Size == dest.Size && (source.Size == 0 || dated && !verify) {
 		return true, nil
 	}
 	if source.Size != dest.Size && !repairable {
@@ -197,6 +193,18 @@ func (p *plan) stored(task *item) (bool, error) {
 		}
 	}
 	if p.syncEach {
+		if p.spec.Kind == api.Sync && e.Size > 0 {
+			if p.spec.Dest.FS == api.PeerFS {
+				return false, &files.Error{Code: files.Exists, Path: task.target()}
+			}
+			same, err := p.compareOutput(task, e, false, make([]byte, 256<<10))
+			if err != nil {
+				return false, err
+			}
+			if !same {
+				return false, &files.Error{Code: files.Exists, Path: task.target()}
+			}
+		}
 		// With no open disk a lost reply gives no proof of the file sync.
 		task.repair = !task.replace
 		task.existing, task.replace = &d, true

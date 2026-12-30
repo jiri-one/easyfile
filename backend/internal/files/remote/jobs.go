@@ -93,7 +93,7 @@ func checkError(e *api.Error) bool {
 
 func checkJob(job *api.Job) bool {
 	switch job.Kind {
-	case api.Copy, api.Move, api.Delete, api.Trash, api.Pack, api.Unpack:
+	case api.Copy, api.Sync, api.Move, api.Delete, api.Trash, api.Pack, api.Unpack:
 	default:
 		return false
 	}

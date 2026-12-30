@@ -25,6 +25,7 @@ func CleanParts(ctx context.Context, disk files.FS, spec api.JobSpec, id string,
 	root := req.Paths[0]
 	mark := jobMark(id)
 	selected := make(map[string]bool)
+	parents := map[string]bool{root: true}
 	dirs := []string{root}
 	if spec.Dest.FS == api.PeerFS {
 		// A named ticket cannot list the parent of the selected files.
@@ -34,9 +35,9 @@ func CleanParts(ctx context.Context, disk files.FS, spec api.JobSpec, id string,
 		if renamed := names[name]; validName(renamed) {
 			name = renamed
 		}
-		selected[name] = true
+		target := join(root, name)
+		selected[target] = true
 		if spec.Dest.FS == api.PeerFS {
-			target := join(root, name)
 			if ctx.Err() != nil {
 				return
 			}
@@ -45,6 +46,9 @@ func CleanParts(ctx context.Context, disk files.FS, spec api.JobSpec, id string,
 			} else if client, ok := disk.(*remote.Client); ok {
 				cleanMarked(ctx, client, target, Stage(id, target))
 			}
+		} else if dir := path.Dir(target); !parents[dir] {
+			parents[dir] = true
+			dirs = append(dirs, dir)
 		}
 	}
 	for len(dirs) > 0 && ctx.Err() == nil {
@@ -61,7 +65,7 @@ func CleanParts(ctx context.Context, disk files.FS, spec api.JobSpec, id string,
 			if !validName(e.Name) {
 				continue
 			}
-			if e.Kind == files.Dir && (dir != root || spec.Kind == api.Unpack || selected[e.Name] && spec.Kind != api.Pack) {
+			if e.Kind == files.Dir && (!parents[dir] || spec.Kind == api.Unpack || selected[join(dir, e.Name)] && spec.Kind != api.Pack) {
 				dirs = append(dirs, join(dir, e.Name))
 			}
 			if (e.Kind != files.File && e.Kind != files.Link) || !strings.HasPrefix(e.Name, ".") || !strings.HasSuffix(e.Name, ".part") {

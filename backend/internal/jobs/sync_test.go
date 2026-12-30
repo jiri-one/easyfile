@@ -98,7 +98,7 @@ func TestSyncUndo(t *testing.T) {
 
 func TestSyncRestart(t *testing.T) {
 	a, b, state := t.TempDir(), t.TempDir(), t.TempDir()
-	spec := syncSpec(a, b, "old", "approved", "damaged", "refused", "late", "finished")
+	spec := syncSpec(a, b, "old", "approved", "damaged", "refused", "late", "coincidence", "finished")
 	seen := map[string]operations.Approval{"refused": {}}
 	date := time.Unix(1735459201, 123456789)
 	rounded := date.Truncate(2 * time.Second)
@@ -106,7 +106,8 @@ func TestSyncRestart(t *testing.T) {
 		check(t, os.WriteFile(src.Path, []byte("complete"), 0600))
 		check(t, os.Chtimes(src.Path, date, date))
 	}
-	for _, name := range []string{"old", "approved", "damaged", "refused", "late", "finished"} {
+	for _, src := range spec.Sources {
+		name := path.Base(src.Path)
 		p := b + "/" + name
 		check(t, os.WriteFile(p, []byte("old"), 0600))
 		d, err := (&local.FS{}).Stat(t.Context(), p)
@@ -120,7 +121,7 @@ func TestSyncRestart(t *testing.T) {
 		case "late":
 			check(t, os.Truncate(p, 0))
 		default:
-			body := map[string]string{"refused": "stranger", "damaged": "com", "finished": "complete"}[name]
+			body := map[string]string{"refused": "stranger", "coincidence": "new data", "damaged": "com", "finished": "complete"}[name]
 			check(t, os.WriteFile(p, []byte(body), 0600))
 			check(t, os.Chtimes(p, rounded, rounded))
 		}
@@ -130,7 +131,7 @@ func TestSyncRestart(t *testing.T) {
 	m := manager(t, state)
 	m.Restart()
 	done := wait(t, m, "sync", api.Done)
-	if done.ErrorCount != 3 || read(b+"/refused") != "stranger" || read(b+"/approved") != "a later version" || read(b+"/late") != "" || read(b+"/damaged") != "complete" || read(b+"/old") != "complete" || read(b+"/finished") != "complete" {
+	if done.ErrorCount != 4 || read(b+"/refused") != "stranger" || read(b+"/approved") != "a later version" || read(b+"/late") != "" || read(b+"/coincidence") != "new data" || read(b+"/damaged") != "complete" || read(b+"/old") != "complete" || read(b+"/finished") != "complete" {
 		t.Fatal(done)
 	}
 }

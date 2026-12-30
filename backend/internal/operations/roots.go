@@ -18,6 +18,10 @@ type sourceGroup struct {
 func WriteTicket(spec api.JobSpec) api.TicketRequest {
 	req := api.TicketRequest{Rights: api.Write, Paths: []string{spec.Dest.Path}}
 	switch {
+	case spec.Kind == api.Sync:
+		for _, src := range spec.Sources {
+			req.Names = append(req.Names, relative(spec, src.Path))
+		}
 	case spec.Kind == api.Pack:
 		req.Paths[0] = path.Dir(spec.Dest.Path)
 		req.Names = []string{path.Base(spec.Dest.Path)}

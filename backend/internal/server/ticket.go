@@ -43,7 +43,7 @@ func (s *Server) tickets(w http.ResponseWriter, r *http.Request) {
 		req.Paths[i] = path.Clean(p)
 	}
 	for _, name := range req.Names {
-		if req.Rights != api.Write || name == "" || name == "." || strings.Contains(name, "/") ||
+		if req.Rights != api.Write || name == "" || name == "." || path.IsAbs(name) || name != path.Clean(name) ||
 			!local.ValidPath("/"+name) {
 			writeError(w, invalid)
 			return
@@ -94,6 +94,10 @@ func (f *ticketFS) allowed(name string) bool {
 }
 
 func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
+	return f.resolve(p, tree, false)
+}
+
+func (f *ticketFS) resolve(p string, tree, metadata bool) (*os.Root, string, error) {
 	base := p
 	for !f.access.Paths[base] {
 		if base == "/" || base == "." {
@@ -105,7 +109,7 @@ func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
 		rel := strings.TrimPrefix(p, strings.TrimSuffix(base, "/")+"/")
 		name, _, _ := strings.Cut(rel, "/")
 		if !f.allowed(name) {
-			return nil, "", unauthorized
+			return f.nested(base, rel, tree, metadata)
 		}
 		// Links in a selected folder must stay inside that folder.
 		base = path.Join(base, name)
@@ -163,7 +167,7 @@ func (f *ticketFS) detail(dir *os.Root, rel, name string, card bool) (files.Deta
 }
 
 func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
-	root, rel, err := f.root(p, false)
+	root, rel, err := f.resolve(p, false, true)
 	if err != nil {
 		return files.Details{}, err
 	}
@@ -368,7 +372,7 @@ func (f *ticketFS) SetAttributes(ctx context.Context, p string, a files.Attribut
 
 func (f *ticketFS) Rename(context.Context, string, string, bool) error { return unauthorized }
 func (f *ticketFS) folder(p string) (*os.File, error) {
-	root, rel, err := f.root(p, true)
+	root, rel, err := f.resolve(p, true, true)
 	if err != nil {
 		return nil, err
 	}

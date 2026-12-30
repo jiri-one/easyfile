@@ -338,14 +338,22 @@ func (f *FS) DropPartial(ctx context.Context, p, part string) error {
 	return err
 }
 
-func rename(c *session, src, dst string, replace bool) error {
-	if !replace {
+func rename(c *session, src, dst string, replace string) error {
+	if replace == "" {
 		_, err := stat(c, dst)
 		if err == nil {
 			return os.ErrExist
 		}
 		if files.CodeOf(wrap(dst, err)) != files.NotFound {
 			return err
+		}
+	} else if replace != "*" {
+		e, err := stat(c, dst)
+		if err != nil && files.CodeOf(wrap(dst, err)) != files.NotFound {
+			return err
+		}
+		if err != nil || !(files.Details{Entry: e}).MatchesIdentity(replace) {
+			return os.ErrExist
 		}
 	}
 	return c.Rename(src, dst)
@@ -416,7 +424,7 @@ func (f *FS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions)
 				return err
 			}
 		}
-		return rename(c, tmp, local.Decode(p), o.Replace)
+		return rename(c, tmp, local.Decode(p), files.Replacement(ctx, o.Replace))
 	})
 }
 
@@ -426,7 +434,7 @@ func (f *FS) Mkdir(ctx context.Context, p string, _ uint32) error {
 
 func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	return f.do(ctx, to, func(c *session) error {
-		return rename(c, local.Decode(from), local.Decode(to), replace)
+		return rename(c, local.Decode(from), local.Decode(to), files.Replacement(ctx, replace))
 	})
 }
 
