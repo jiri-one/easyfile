@@ -18,6 +18,38 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/operations"
 )
 
+type selection struct {
+	Sources []api.Location
+	Seen    map[string]api.Seen
+}
+
+func (m *Manager) selectionPath(id string) string { return filepath.Join(m.dir, id+".selection") }
+
+func (t *task) create() error {
+	// A checkpoint should not rewrite a large selection that never changes.
+	if len(t.Spec.Sources) >= pageSize {
+		if err := config.Save(t.manager.selectionPath(t.Job.ID), selection{t.Spec.Sources, t.Spec.Seen}); err != nil {
+			return err
+		}
+		t.SplitSources = true
+	}
+	return t.save()
+}
+
+func (t *task) loadSelection() bool {
+	if !t.SplitSources {
+		return true
+	}
+	data, err := os.ReadFile(t.manager.selectionPath(t.Job.ID))
+	var selected selection
+	if err != nil || json.Unmarshal(data, &selected) != nil || len(selected.Sources) == 0 {
+		return false
+	}
+	t.Spec.Sources, t.Spec.Seen = selected.Sources, selected.Seen
+	t.Job.Sources = publicSources(selected.Sources)
+	return true
+}
+
 func New(state string, resolver operations.Resolver, publish func(string, api.Event)) (*Manager, error) {
 	dir := filepath.Join(state, "jobs")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -29,13 +61,19 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 	}
 	m := &Manager{dir: dir, resolver: resolver, publish: publish, jobs: make(map[string]*task)}
 	for _, name := range names {
+		if id, ok := strings.CutSuffix(name.Name(), ".selection"); ok && name.Type().IsRegular() {
+			if _, err := os.Stat(m.path(id)); errors.Is(err, os.ErrNotExist) {
+				os.Remove(m.selectionPath(id))
+			}
+			continue
+		}
 		if !strings.HasSuffix(name.Name(), ".json") || !name.Type().IsRegular() {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(dir, name.Name()))
 		t := &task{manager: m}
 		if err != nil || json.Unmarshal(data, &t.record) != nil || t.Job.ID == "" ||
-			t.Job.ID+".json" != name.Name() || t.Undo == nil && operations.Validate(t.Spec) != nil {
+			t.Job.ID+".json" != name.Name() || !t.loadSelection() || t.Undo == nil && operations.Validate(t.Spec) != nil {
 			slog.Warn("Skipping an unreadable job record")
 			continue
 		}

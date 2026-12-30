@@ -32,6 +32,7 @@ type Manager struct {
 }
 
 type record struct {
+	SplitSources bool                         `json:",omitempty"`
 	RetryFolders bool                         `json:",omitempty"`
 	Confirmed    operations.Checkpoint        `json:",omitzero"`
 	ArchiveTag   string                       `json:",omitempty"`
@@ -83,6 +84,14 @@ func publicLocation(loc api.Location) api.Location {
 	return loc
 }
 
+func publicSources(sources []api.Location) []api.Location {
+	out := make([]api.Location, len(sources))
+	for i, source := range sources {
+		out[i] = publicLocation(source)
+	}
+	return out
+}
+
 func (m *Manager) Start(owner string, spec api.JobSpec) (api.Job, error) {
 	return m.Submit(owner, spec, "", nil)
 }
@@ -119,12 +128,10 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	now := time.Now()
 	job := api.Job{
 		ID: now.Format("20060102-") + rand.Text()[:12], Started: now.UnixNano(),
-		Kind: spec.Kind, Machine: api.Local, State: api.Scanning, Sources: make([]api.Location, 0, len(spec.Sources)),
+		Kind: spec.Kind, Machine: api.Local, State: api.Scanning,
 		Conflicts: []api.Conflict{}, Errors: []api.Error{},
 	}
-	for _, source := range spec.Sources {
-		job.Sources = append(job.Sources, publicLocation(source))
-	}
+	job.Sources = publicSources(spec.Sources)
 	if spec.Base != nil {
 		base := publicLocation(*spec.Base)
 		job.Base = &base
@@ -141,7 +148,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	}
 	rec.Job = job
 	t := &task{manager: m, record: rec}
-	if err := t.save(); err != nil {
+	if err := t.create(); err != nil {
 		if rec.Undo != nil || spec.Kind != api.Delete && spec.Kind != api.Trash || files.CodeOf(err) != files.NoSpace {
 			return api.Job{}, err
 		}
@@ -515,6 +522,9 @@ func (m *Manager) forget(t *task) error {
 	if err := os.Remove(m.path(t.Job.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if t.SplitSources {
+		os.Remove(m.selectionPath(t.Job.ID))
+	}
 	m.discardFailures(t.Job.ID, t.Overflow)
 	m.discardFailures(t.Job.ID, t.RetryLog)
 	delete(m.jobs, t.Job.ID)
@@ -530,6 +540,9 @@ func (t *task) save() error              { return t.write(t.record) }
 func (t *task) write(r record) error {
 	if t.volatile {
 		return nil
+	}
+	if r.SplitSources {
+		r.Spec.Sources, r.Spec.Seen, r.Job.Sources = nil, nil, nil
 	}
 	t.stored = r.Job.State
 	return config.Save(t.manager.path(r.Job.ID), r)

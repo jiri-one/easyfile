@@ -3,6 +3,8 @@ package jobs
 import (
 	"os"
 	"path"
+	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -244,5 +246,39 @@ func TestComparedRemoval(t *testing.T) {
 				check(t, err)
 			}
 		})
+	}
+}
+
+func TestLargeSelectionSurvivesCheckpoint(t *testing.T) {
+	state, from, to := t.TempDir(), t.TempDir(), t.TempDir()
+	m := manager(t, state)
+	spec := syncSpec(from, to)
+	for i := range pageSize {
+		spec.Sources = append(spec.Sources, api.Location{Path: from + "/" + strconv.Itoa(i)})
+	}
+	check(t, os.WriteFile(from+"/0", []byte("new"), 0600))
+	check(t, os.WriteFile(to+"/0", []byte("old"), 0600))
+	spec.Seen = map[string]api.Seen{"0": {Source: *version(t, from+"/0"), Dest: version(t, to+"/0")}}
+	job := api.Job{ID: "large", Kind: api.Sync, State: api.Running, Sources: publicSources(spec.Sources)}
+	r := &task{manager: m, record: record{Spec: spec, Job: job}}
+	check(t, r.create())
+	r.Confirmed = operations.Checkpoint{Next: "3", Count: 2}
+	check(t, r.save())
+	info, err := os.Stat(m.path(job.ID))
+	check(t, err)
+	if info.Size() > 4096 {
+		t.Fatal("checkpoint rewrote the selection", info.Size())
+	}
+	restored := manager(t, state)
+	got := restored.jobs[job.ID]
+	if got == nil || got.Confirmed.Next != "3" || len(got.Job.Sources) != pageSize || got.Job.Sources[0].FS != api.Local ||
+		!reflect.DeepEqual(got.Spec, spec) {
+		t.Fatal("incomplete job after restart")
+	}
+	check(t, restored.forget(got))
+	names, err := os.ReadDir(restored.dir)
+	check(t, err)
+	if len(names) != 0 {
+		t.Fatal(names)
 	}
 }
