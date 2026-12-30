@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"path"
-	"sync"
 	"sync/atomic"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -15,13 +15,19 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
-var readers = make(chan struct{}, 2)
-var buffers = sync.Pool{New: func() any { return new([1 << 20]byte) }}
+var buffers = make(chan []byte, 2)
 
-func Checksum(ctx context.Context, place files.FS, name string, bytes *atomic.Int64) (string, error) {
+func init() {
+	for range cap(buffers) {
+		buffers <- make([]byte, 1<<20)
+	}
+}
+
+func Checksum(ctx context.Context, place files.FS, name string, size int64, bytes *atomic.Int64) (string, error) {
+	var block []byte
 	select {
-	case readers <- struct{}{}:
-		defer func() { <-readers }()
+	case block = <-buffers:
+		defer func() { buffers <- block }()
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
@@ -35,21 +41,34 @@ func Checksum(ctx context.Context, place files.FS, name string, bytes *atomic.In
 	if err != nil {
 		return "", err
 	}
-	defer in.Close()
-	buf := buffers.Get().(*[1 << 20]byte)
-	defer buffers.Put(buf)
+	sum, err := hashFile(ctx, in, block, size, bytes)
+	if closed := in.Close(); err == nil {
+		err = closed
+	}
+	if err != nil {
+		return "", files.Wrap(name, err)
+	}
+	return sum, nil
+}
+
+func hashFile(ctx context.Context, in io.Reader, block []byte, size int64, bytes *atomic.Int64) (string, error) {
 	hash := sha256.New()
+	var read int64
 	for ctx.Err() == nil {
-		n, err := in.Read(buf[:])
-		hash.Write(buf[:n])
+		n, err := in.Read(block)
+		hash.Write(block[:n])
+		read += int64(n)
 		if bytes != nil {
 			bytes.Add(int64(n))
 		}
 		if err == io.EOF {
+			if size >= 0 && read != size {
+				return "", errors.New("file size changed during comparison")
+			}
 			return hex.EncodeToString(hash.Sum(nil)), nil
 		}
 		if err != nil {
-			return "", files.Wrap(name, err)
+			return "", err
 		}
 	}
 	return "", ctx.Err()
@@ -63,7 +82,7 @@ type digest struct {
 func (s *scan) sums(i int, rows []api.Difference) <-chan digest {
 	side := &s.sides[i]
 	out := make(chan digest, 16)
-	go func() {
+	s.workers.Go(func() {
 		defer close(out)
 		emit := func(sum string, err error) {
 			if err != nil && files.CodeOf(err) == files.Offline {
@@ -95,10 +114,10 @@ func (s *scan) sums(i int, rows []api.Difference) <-chan digest {
 			if s.ctx.Err() != nil {
 				return
 			}
-			sum, err := Checksum(s.ctx, side.place, path.Join(side.root, row.Path), &s.bytes)
+			sum, err := Checksum(s.ctx, side.place, path.Join(side.root, row.Path), row.Left.Size, &s.bytes)
 			emit(sum, err)
 		}
-	}()
+	})
 	return out
 }
 

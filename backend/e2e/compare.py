@@ -140,3 +140,8 @@ def test_compare_ftp(c):
 
 def test_compare_sftp(c):
     server_copy(c.pc, c.remote, 'box', c.remote)
+    left = c.pc.home / 'local'
+    (left / 'broken').symlink_to('absent')
+    (c.remote / 'broken').symlink_to('elsewhere')
+    rows, _ = compare(c.pc, left, ('box', c.remote), content=True)
+    assert set(rows) == {'broken'} and rows['broken']['right']['target'] == 'elsewhere'

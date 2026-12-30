@@ -83,22 +83,37 @@ func kind(m os.FileMode) files.Kind {
 	}
 }
 
-func (f *FS) entry(p string, i os.FileInfo) files.Entry {
+func (f *FS) entry(p string, i os.FileInfo, compare bool) (files.Entry, error) {
 	e := files.Entry{
 		Name: local.Encode(i.Name()), Kind: kind(i.Mode()), Mode: uint32(i.Mode().Perm()),
 		Size: i.Size(), Modified: i.ModTime().UnixNano(),
 	}
 	if e.Kind == files.Link {
-		link, _ := f.client.ReadLink(p)
+		link, err := f.client.ReadLink(p)
 		e.Target = local.Encode(link)
+		if compare {
+			return e, wrap(local.Encode(p), err)
+		}
 		if to, err := f.client.Stat(p); err == nil {
 			e.TargetKind = kind(to.Mode())
 		}
 	}
-	return e
+	return e, nil
 }
 
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	return f.list(ctx, p, false)
+}
+
+func (f *FS) ListCompare(ctx context.Context, p string) ([]files.Entry, error) {
+	entries, err := f.list(ctx, p, true)
+	if err == nil {
+		err = local.CheckTree(p, entries)
+	}
+	return entries, err
+}
+
+func (f *FS) list(ctx context.Context, p string, compare bool) ([]files.Entry, error) {
 	f, err := f.session(ctx)
 	if err != nil {
 		return nil, err
@@ -118,7 +133,11 @@ func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			return nil, &files.Error{Code: files.Invalid}
 		}
-		out = append(out, f.entry(path.Join(dir, name), i))
+		e, err := f.entry(path.Join(dir, name), i, compare)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
 	}
 	return out, nil
 }
@@ -134,8 +153,9 @@ func (f *FS) Stat(ctx context.Context, p string) (files.Details, error) {
 		return files.Details{}, wrap(p, err)
 	}
 	s := i.Sys().(*sftp.FileStat)
+	entry, _ := f.entry(local.Decode(p), i, false)
 	return files.Details{
-		Entry: f.entry(local.Decode(p), i),
+		Entry: entry,
 		Owner: strconv.FormatUint(uint64(s.UID), 10), Group: strconv.FormatUint(uint64(s.GID), 10),
 	}, nil
 }

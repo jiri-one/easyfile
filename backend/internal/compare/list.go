@@ -107,7 +107,7 @@ func order(dir string, entries []files.Entry) error {
 	slices.SortFunc(entries, func(a, b files.Entry) int { return strings.Compare(a.Name, b.Name) })
 	for i, e := range entries {
 		if e.Name == "" || e.Name == "." || e.Name == ".." || strings.ContainsAny(e.Name, "/\x00") ||
-			i > 0 && e.Name == entries[i-1].Name || e.Size < 0 ||
+			i > 0 && e.Name == entries[i-1].Name || e.Size < 0 || e.Kind == files.Link && e.Target == "" ||
 			e.Kind != files.File && e.Kind != files.Link && e.Kind != files.Dir && e.Kind != files.Other {
 			return &files.Error{Code: files.Invalid, Path: dir}
 		}

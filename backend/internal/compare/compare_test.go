@@ -3,8 +3,10 @@ package compare
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +149,76 @@ func TestFailureIsNotAbsence(t *testing.T) {
 		if done != nil {
 			t.Fatal(done)
 		}
+	}
+}
+
+type blockedFiles struct {
+	files.FS
+	opened chan struct{}
+}
+
+func (d blockedFiles) Open(ctx context.Context, _ string, _ int64) (io.ReadCloser, error) {
+	select {
+	case d.opened <- struct{}{}:
+	case <-ctx.Done():
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestBoundedReadersStopOnCancel(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, root := range []string{a, b} {
+		for i := range 33 {
+			write(t, fmt.Sprintf("%s/%d/data", root, i), "a", 1)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	disk := blockedFiles{&local.FS{}, make(chan struct{}, 3)}
+	ch, err := Start(ctx, disk, disk, api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}, Content: true})
+	check(t, err)
+	for range 2 {
+		select {
+		case <-disk.opened:
+		case <-time.After(2 * time.Second):
+			t.Fatal("two readers did not start")
+		}
+	}
+	select {
+	case <-disk.opened:
+		t.Fatal("more than two files open")
+	case <-time.After(20 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("result after cancellation")
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("readers did not stop")
+	}
+}
+
+type truncated struct{ files.FS }
+
+func (truncated) Open(context.Context, string, int64) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("a")), nil
+}
+
+func TestIncompleteContents(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, root := range []string{a, b} {
+		write(t, root+"/short", "abc", 1)
+	}
+	write(t, a+"/different", "abcd", 1)
+	write(t, b+"/different", "ab", 1)
+	disk := truncated{&local.FS{}}
+	query := api.Compare{Left: api.Location{Path: a}, Right: api.Location{Path: b}, Content: true}
+	rows, done := collect(t, disk, disk, query)
+	if done == nil || done.Same != 0 || len(rows) != 2 || rows["short"].Error == nil || rows["different"].Error != nil {
+		t.Fatal(rows, done)
 	}
 }
 

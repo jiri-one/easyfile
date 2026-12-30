@@ -38,7 +38,7 @@ func (s *Server) checksums(w http.ResponseWriter, r *http.Request) {
 		var d api.Checksum
 		var err error
 		if local.ValidPath(p) {
-			d.SHA256, err = compare.Checksum(ctx, s.Local, path.Clean(p), nil)
+			d.SHA256, err = compare.Checksum(ctx, s.Local, path.Clean(p), -1, nil)
 		} else {
 			err = &files.Error{Code: files.Invalid, Path: p}
 		}
