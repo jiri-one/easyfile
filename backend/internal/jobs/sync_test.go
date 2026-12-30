@@ -251,6 +251,12 @@ func TestComparedRemoval(t *testing.T) {
 				_, err := os.Lstat(base + "/" + name)
 				check(t, err)
 			}
+			check(t, os.WriteFile(base+"/edited", []byte("seen"), 0600))
+			check(t, os.Chtimes(base+"/edited", time.Time{}, time.Unix(0, *spec.Seen["edited"].Source.Modified)))
+			check(t, m.Action("", job.ID, "retry", api.Answer{}))
+			if done = wait(t, m, job.ID, api.Done); done.ErrorCount != 8 || read(base+"/edited") != none {
+				t.Fatal(done)
+			}
 		})
 	}
 }
