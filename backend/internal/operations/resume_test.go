@@ -383,6 +383,18 @@ func TestCancelDropsPartButStopKeepsIt(t *testing.T) {
 	}
 }
 
+func TestStopSeenBeforeItsContextKeepsPart(t *testing.T) {
+	src, dst := t.TempDir()+"/data", t.TempDir()
+	must(t, os.WriteFile(src, make([]byte, 1<<20), 0600))
+	run := stopAtWait{&testRun{disk: &local.FS{}, other: &interrupted{FS: &local.FS{}}}, func(error) {}, nil}
+	spec := job(api.Copy, dst, src)
+	spec.Sources[0].FS = "other"
+	Run(t.Context(), run, spec, run, Options{})
+	if entries, err := os.ReadDir(dst); err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+}
+
 func TestRestartReclaimsOnlyItsOwnSmallReplacement(t *testing.T) {
 	src, dst := t.TempDir()+"/data", t.TempDir()
 	must(t, os.WriteFile(src, []byte("new"), 0600))

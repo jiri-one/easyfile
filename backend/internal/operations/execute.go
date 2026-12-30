@@ -383,7 +383,7 @@ func (p *plan) file(task *item, result *remote.BatchResult) error {
 		}
 		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 {
 			cancelled := errors.Is(context.Cause(p.ctx), context.Canceled)
-			if cancelled || p.ctx.Err() == nil && files.CodeOf(err) != files.Offline && !errors.Is(err, files.ErrDiskChanged) {
+			if cancelled || !p.interruptsResume(err) && !errors.Is(err, files.ErrDiskChanged) {
 				p.dropPart(task)
 			}
 		}
