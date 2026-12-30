@@ -267,15 +267,7 @@ func metadata(in, out *os.File, info os.FileInfo) error {
 	if err := MetadataError(out.Chmod(copyMode(info.Mode(), st.Uid))); err != nil {
 		return err
 	}
-	err := unix.UtimesNanoAt(int(out.Fd()), "", []unix.Timespec{
-		unix.NsecToTimespec(st.Atim.Nano()), unix.NsecToTimespec(info.ModTime().UnixNano()),
-	}, unix.AT_EMPTY_PATH)
-	if err == unix.EINVAL || err == unix.ENOSYS {
-		err = unix.Futimes(int(out.Fd()), []unix.Timeval{
-			unix.NsecToTimeval(st.Atim.Nano()), unix.NsecToTimeval(info.ModTime().UnixNano()),
-		})
-	}
-	return MetadataError(err)
+	return setTimes(out, unix.NsecToTimespec(st.Atim.Nano()), unix.NsecToTimespec(info.ModTime().UnixNano()))
 }
 
 func copyXattrs(src, dst int) error {

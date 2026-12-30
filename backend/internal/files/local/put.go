@@ -369,15 +369,20 @@ func setAttributes(out *os.File, a files.Attributes) error {
 		}
 	}
 	if a.Modified != nil {
-		times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(*a.Modified)}
-		err := unix.UtimesNanoAt(int(out.Fd()), "", times, unix.AT_EMPTY_PATH)
-		if err == unix.EINVAL || err == unix.ENOSYS {
-			name := "/proc/self/fd/" + strconv.Itoa(int(out.Fd()))
-			err = unix.UtimesNanoAt(unix.AT_FDCWD, name, times, 0)
-		}
-		return MetadataError(err)
+		return setTimes(out, unix.Timespec{Nsec: unix.UTIME_OMIT}, unix.NsecToTimespec(*a.Modified))
 	}
 	return nil
+}
+
+func setTimes(out *os.File, read, modified unix.Timespec) error {
+	times := []unix.Timespec{read, modified}
+	err := unix.UtimesNanoAt(int(out.Fd()), "", times, unix.AT_EMPTY_PATH)
+	if err == unix.EINVAL || err == unix.ENOSYS {
+		// Kernels before 5.8 need a path; futimes would round the time and make the copy look newer.
+		name := "/proc/self/fd/" + strconv.Itoa(int(out.Fd()))
+		err = unix.UtimesNanoAt(unix.AT_FDCWD, name, times, 0)
+	}
+	return MetadataError(err)
 }
 
 var smallBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
