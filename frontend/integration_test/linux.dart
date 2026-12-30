@@ -372,6 +372,7 @@ Future<void> compareFolders() async {
   await press('Enter');
   await see('The file or folder changed.');
   await contents(target, 'changed during review');
+  await see('Same: 1');
   await press('Escape Tab');
   await ready('original');
 }
