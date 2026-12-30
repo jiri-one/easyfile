@@ -34,6 +34,14 @@ func (s *scan) read(group []folder) {
 		wg.Go(func() { s.readSide(group, i) })
 	}
 	wg.Wait()
+	for j := range group {
+		for _, err := range group[j].err {
+			if err != nil && files.CodeOf(err) == files.Offline {
+				s.stop()
+				return
+			}
+		}
+	}
 }
 
 func (s *scan) readSide(group []folder, i int) {

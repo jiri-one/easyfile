@@ -6,16 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
-	"net/http/httptest"
-	"os"
-	"strings"
-	"testing"
 )
 
 func TestCompare(t *testing.T) {

@@ -66,7 +66,7 @@ func (s *scan) sums(i int, rows []api.Difference) <-chan digest {
 	go func() {
 		defer close(out)
 		emit := func(sum string, err error) {
-			if files.CodeOf(err) == files.Offline {
+			if err != nil && files.CodeOf(err) == files.Offline {
 				s.stop()
 				return
 			}

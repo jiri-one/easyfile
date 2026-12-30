@@ -19,7 +19,7 @@ from machine import BACKEND, Case, mounts
 
 SUITES = {
     'local': ('local', 'jobs', 'search'),
-    'network': ('network', 'pairing'),
+    'network': ('network', 'pairing', 'compare'),
     'servers': ('servers',),
     'packaging': ('packaging',),
 }

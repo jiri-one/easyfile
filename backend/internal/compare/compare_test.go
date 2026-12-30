@@ -143,7 +143,7 @@ func TestFailureIsNotAbsence(t *testing.T) {
 		if len(rows) != 1 || rows["private"].Side != side || rows["private"].Error.Code != files.Denied || done == nil || *done != (api.CompareDone{}) {
 			t.Fatal(done, rows)
 		}
-		_, done = collect(t, failing{disk, a + "/private", files.Offline}, disk, q)
+		_, done = collect(t, left, failing{disk, b + "/private", files.Offline}, q)
 		if done != nil {
 			t.Fatal(done)
 		}
