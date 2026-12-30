@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"sync"
@@ -114,29 +115,39 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) readWatches(ctx context.Context, c *client, ws *websocket.Conn) {
 	defer c.cancel()
-	stop := func() {}
+	type watch struct {
+		context.Context
+		stop context.CancelFunc
+	}
+	watches := map[api.Location]watch{}
 	for {
 		var msg api.Watch
 		if wsjson.Read(ctx, ws, &msg) != nil || len(msg.Watch) > 64 {
 			return
 		}
-		stop()
-		stop = s.watchAll(ctx, c, msg.Watch)
-	}
-}
-
-func (s *Server) watchAll(ctx context.Context, c *client, locations []api.Location) context.CancelFunc {
-	current, stop := context.WithCancel(ctx)
-	for _, l := range locations {
-		if !local.ValidPath(l.Path) {
-			continue
+		wanted := map[api.Location]watch{}
+		for _, l := range msg.Watch {
+			l.FS = cmp.Or(l.FS, api.Local)
+			if _, twice := wanted[l]; twice || !local.ValidPath(l.Path) {
+				continue
+			}
+			// A new watch would miss what happens until it is ready.
+			w, ok := watches[l]
+			if !ok || w.Err() != nil {
+				w.Context, w.stop = context.WithCancel(ctx)
+				go func() {
+					defer w.stop()
+					s.watch(w, c, l)
+				}()
+			}
+			wanted[l] = w
+			delete(watches, l)
 		}
-		if l.FS == "" {
-			l.FS = api.Local
+		for _, w := range watches {
+			w.stop()
 		}
-		go s.watch(current, c, l)
+		watches = wanted
 	}
-	return stop
 }
 
 func (s *Server) watch(ctx context.Context, c *client, l api.Location) {

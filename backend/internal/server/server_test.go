@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
+	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
 func testServer(t *testing.T) *Server {
@@ -156,6 +158,61 @@ func TestSocketWatch(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+type watchedFS struct {
+	files.FS
+	log chan string
+}
+
+func (f watchedFS) Resolve(context.Context, api.Location) (files.FS, error) { return f, nil }
+
+func (f watchedFS) Watch(ctx context.Context, p string, _ func()) error {
+	f.log <- "start " + p
+	if p == "/ends" {
+		return nil
+	}
+	<-ctx.Done()
+	f.log <- "stop " + p
+	return ctx.Err()
+}
+
+func TestOtherWatchesStay(t *testing.T) {
+	s := testServer(t)
+	defer s.Jobs.Close()
+	fs := watchedFS{log: make(chan string, 9)}
+	s.Resolver = fs
+	httpServer := httptest.NewServer(s)
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	for _, step := range []struct{ paths, want []string }{
+		{[]string{"/ends", "/left"}, []string{"start /ends", "start /left"}},
+		{[]string{"/ends", "/left", "/right"}, []string{"start /ends", "start /right"}},
+		{[]string{"/right"}, []string{"stop /left"}},
+	} {
+		var watch api.Watch
+		for _, p := range step.paths {
+			watch.Watch = append(watch.Watch, api.Location{FS: "nas", Path: p})
+		}
+		if err := wsjson.Write(ctx, ws, watch); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+		var got []string
+		for len(fs.log) > 0 {
+			got = append(got, <-fs.log)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, step.want) {
+			t.Fatal(got, step.want)
+		}
 	}
 }
 
