@@ -58,6 +58,7 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         visible = this
         FileService.resume(applicationContext)
+        programs.scan()
     }
 
     override fun onPause() {

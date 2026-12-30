@@ -326,6 +326,7 @@ func (f *FS) writeFile(ctx context.Context, path string, options files.PutOption
 		}
 		tmp = ""
 	}
+	f.Announce(nil, target)
 	if options.StoredETag != nil {
 		info, err := out.Stat()
 		if err != nil {

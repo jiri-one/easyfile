@@ -58,7 +58,7 @@ func New(d config.Dirs) (*Server, error) {
 	}
 	s := &Server{
 		Dirs: d, Identity: id, Mux: http.NewServeMux(),
-		Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage},
+		Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage, Changed: d.Changed},
 	}
 	host, _ := os.Hostname()
 	s.settings.Name = cmp.Or(d.Name, host)

@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -129,6 +131,50 @@ func TestService(t *testing.T) {
 	if err != nil || job.State != api.Cancelled {
 		t.Fatal(job.State, err)
 	}
+}
+
+func TestChangedMedia(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMedia()
+		expect := func(wait time.Duration, names ...string) {
+			t.Helper()
+			began, got := time.Now(), m.next()
+			slices.Sort(got)
+			if took := time.Since(began); !slices.Equal(got, names) || took != wait {
+				t.Fatal(got, took)
+			}
+		}
+		go func() {
+			for _, name := range []string{"/s/album/one", "/s/album", "/s/album/two", "/s/album 2/one"} {
+				m.add(name)
+				time.Sleep(900 * time.Millisecond)
+			}
+		}()
+		expect(4*time.Second, "/s/album", "/s/album 2/one")
+		m.add("/s/hidden/.nomedia")
+		expect(time.Second, "/s/hidden")
+		go func() {
+			for i := range 100_000 {
+				m.add("/s/many/" + strconv.Itoa(i))
+				time.Sleep(time.Millisecond)
+			}
+		}()
+		expect(time.Minute, "/s/many")
+		time.Sleep(time.Minute)
+		m.next()
+		m.add("/s/note")
+		for i := range 2000 {
+			m.add("/s/music/" + strconv.Itoa(i) + "/cover")
+		}
+		if got := m.next(); len(got) != 2001 {
+			t.Fatal(len(got), got[0])
+		}
+		// A change can come between the end of the wait and the reading.
+		m.changed <- struct{}{}
+		if got, _ := json.Marshal(m.next()); string(got) != "[]" {
+			t.Fatal(string(got))
+		}
+	})
 }
 
 type place struct{ fs files.FS }

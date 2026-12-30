@@ -291,7 +291,7 @@ func (f *ticketFS) Remove(ctx context.Context, p string) error {
 	}
 	defer root.Close()
 	if rel != "." {
-		return files.Wrap(p, root.Remove(rel))
+		return files.Wrap(p, f.disk.Announce(root.Remove(rel), local.Decode(p)))
 	}
 	raw := local.Decode(p)
 	if raw == "/" {
@@ -310,7 +310,7 @@ func (f *ticketFS) Remove(ctx context.Context, p string) error {
 	if err != nil || !os.SameFile(want, got) {
 		return unauthorized
 	}
-	return files.Wrap(p, parent.Remove(path.Base(raw)))
+	return files.Wrap(p, f.disk.Announce(parent.Remove(path.Base(raw)), raw))
 }
 
 func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {

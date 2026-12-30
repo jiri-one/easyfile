@@ -25,6 +25,7 @@ type FS struct {
 	DataDir     string
 	MountInfo   string
 	Storage     func() []string
+	Changed     func(string)
 	trashProbes sync.Map
 }
 
@@ -268,7 +269,24 @@ func (f *FS) Mkdir(ctx context.Context, path string, mode uint32) error {
 	if err := check(path); err != nil {
 		return err
 	}
-	return files.Wrap(path, os.Mkdir(Decode(path), os.FileMode(mode).Perm()))
+	name := Decode(path)
+	return files.Wrap(path, f.Announce(os.Mkdir(name, os.FileMode(mode).Perm()), name))
+}
+
+// Announce passes on the paths of a change that succeeded.
+func (f *FS) Announce(err error, names ...string) error {
+	if err != nil || f.Changed == nil {
+		return err
+	}
+	for _, name := range names {
+		dir, base := filepath.Dir(name), filepath.Base(name)
+		// Tickets and archives reach their folders through descriptors.
+		if target, err := os.Readlink(dir); err == nil {
+			dir = target
+		}
+		f.Changed(filepath.Join(dir, base))
+	}
+	return nil
 }
 
 func (f *FS) Symlink(ctx context.Context, target, path string) error {
@@ -335,7 +353,7 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 	if (err == nil || err == unix.EEXIST && !replace) && caseChange(src, dst) {
 		err = renameCase(src, dst)
 	}
-	return files.Wrap(to, err)
+	return files.Wrap(to, f.Announce(err, src, dst))
 }
 
 func renameCase(src, dst string) error {
@@ -386,7 +404,8 @@ func (f *FS) Remove(ctx context.Context, path string) error {
 	if err := check(path); err != nil {
 		return err
 	}
-	return files.Wrap(path, os.Remove(Decode(path)))
+	name := Decode(path)
+	return files.Wrap(path, f.Announce(os.Remove(name), name))
 }
 
 func setTime(path string, modified int64) error {

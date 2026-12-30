@@ -1,6 +1,7 @@
 package one.jiri.easyfile
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -15,6 +16,7 @@ import android.os.storage.StorageVolume
 import android.provider.Settings
 import java.io.File
 import java.net.NetworkInterface
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,6 +45,7 @@ object Backend {
     @JvmStatic private external fun networks(interfaces: ByteArray)
     @JvmStatic private external fun storage(roots: ByteArray)
     @JvmStatic private external fun next(): ByteArray
+    @JvmStatic private external fun media(): ByteArray
     @JvmStatic external fun stop(): Boolean
     @JvmStatic external fun open(file: ByteArray): Long
     @JvmStatic external fun size(handle: Long): Long
@@ -69,6 +72,16 @@ object Backend {
             while (true) {
                 val state = Progress.parse(next())
                 main.post { FileService.update(app, state) }
+            }
+        }
+        thread(name = "EasyFile media", isDaemon = true) {
+            while (true) {
+                val paths = JSONArray(media().decodeToString())
+                val scanned = CountDownLatch(paths.length())
+                MediaScannerConnection.scanFile(app, Array(paths.length()) { paths.getString(it) }, null) { _, _ ->
+                    scanned.countDown()
+                }
+                scanned.await()
             }
         }
         // Nobody can reach a phone over its mobile data.

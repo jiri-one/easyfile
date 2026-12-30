@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.PersistableBundle
 import android.webkit.MimeTypeMap
@@ -29,6 +30,7 @@ class Programs(private val context: Context) {
     private val defaults = context.getSharedPreferences("programs", Context.MODE_PRIVATE)
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
     private var copyId: String? = null
+    private val edited = mutableSetOf<String>()
 
     private fun uri(file: Map<String, String>): Uri {
         val fs = file.getValue("fs")
@@ -69,10 +71,16 @@ class Programs(private val context: Context) {
                 view.component = ComponentName.unflattenFromString(id)
                 if (edit && view.component != null && file["fs"] == "local") {
                     view.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    edited += file.getValue("path")
                 }
             }
             context.startActivity(view)
         }
+    }
+
+    /** Android does not notice what an editor saves through the provider of this app. */
+    fun scan() {
+        if (edited.isNotEmpty()) MediaScannerConnection.scanFile(context, edited.toTypedArray(), null, null)
     }
 
     fun copy(files: List<Map<String, String>>) {

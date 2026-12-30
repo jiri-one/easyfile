@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -101,6 +102,41 @@ func TestResumeAndReplace(t *testing.T) {
 		t.Fatal(string(data))
 	}
 }
+
+func TestEveryChangeIsAnnounced(t *testing.T) {
+	root, ctx := t.TempDir(), t.Context()
+	var changed []string
+	disk := &FS{
+		Storage: func() []string { return []string{root} },
+		Changed: func(name string) { changed = append(changed, strings.TrimPrefix(name, root)) },
+	}
+	expect := func(err error, names ...string) {
+		t.Helper()
+		must(t, err)
+		if !slices.Equal(changed, names) {
+			t.Fatal(changed, names)
+		}
+		changed = nil
+	}
+	file := root + "/č/one"
+	expect(disk.Mkdir(ctx, root+"/č", 0700), "/č")
+	for _, replace := range []bool{false, true} {
+		options := files.PutOptions{Size: 1, Replace: replace, Part: "part"}
+		expect(disk.Put(ctx, file, strings.NewReader("1"), options), "/č/one")
+	}
+	entry, err := disk.Stat(ctx, file)
+	must(t, err)
+	expect(disk.Copy(ctx, file, root+"/two", entry.Entry, files.PutOptions{Size: 1}, func(int64) error { return nil }), "/two")
+	expect(disk.Rename(ctx, root+"/two", root+"/TWO", false), "/two", "/TWO")
+	id, err := disk.Trash(ctx, root+"/č")
+	expect(err, "/č")
+	expect(disk.Restore(ctx, []string{id}), "/č")
+	expect(disk.Remove(ctx, root+"/TWO"), "/TWO")
+	if err := disk.Mkdir(ctx, root+"/č", 0700); err == nil || changed != nil {
+		t.Fatal(err, changed)
+	}
+}
+
 func TestPlacesUseOnlyMountTable(t *testing.T) {
 	d := t.TempDir()
 	f := &FS{Home: d, MountInfo: d + "/table"}

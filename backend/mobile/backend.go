@@ -42,6 +42,7 @@ type backend struct {
 	networks  atomic.Pointer[[]peer.Interface]
 	storage   atomic.Pointer[[]string]
 	transfers atomic.Int32
+	media     *media
 }
 
 func (b *backend) setNetworks(values []network) {
@@ -78,14 +79,14 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	if !filepath.IsAbs(opts.Dir) || len(opts.Storage) == 0 || !filepath.IsAbs(opts.Storage[0]) {
 		return nil, errors.New("missing private directory or shared storage")
 	}
-	b := &backend{changed: make(chan struct{}, 1)}
+	b := &backend{changed: make(chan struct{}, 1), media: newMedia()}
 	b.setNetworks(nil)
 	b.storage.Store(&opts.Storage)
 	peer.Interfaces = func() ([]peer.Interface, error) { return *b.networks.Load(), nil }
 	dirs := config.Dirs{
 		Name: opts.Name, Home: opts.Storage[0], Data: opts.Dir,
-		Storage: func() []string { return *b.storage.Load() },
-		Config:  filepath.Join(opts.Dir, "config"), State: filepath.Join(opts.Dir, "state"),
+		Storage: func() []string { return *b.storage.Load() }, Changed: b.media.add,
+		Config: filepath.Join(opts.Dir, "config"), State: filepath.Join(opts.Dir, "state"),
 		Socket: filepath.Join(opts.Dir, "backend.sock"),
 	}
 	s, err := server.New(dirs)

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -22,6 +23,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/fusetest"
+	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
@@ -299,6 +301,26 @@ func TestTicketForOneFile(t *testing.T) {
 	}
 	if _, err := grant.Space(ctx, file); err == nil {
 		t.Fatal("queried parent")
+	}
+}
+
+func TestTicketAnnouncesRealPaths(t *testing.T) {
+	ctx, folder := t.Context(), t.TempDir()+"/folder"
+	var changed []string
+	disk := &local.FS{Changed: func(name string) { changed = append(changed, name) }}
+	grant := &ticketFS{access: &peer.Access{Paths: map[string]bool{folder: true}}, disk: disk}
+	for _, err := range []error{
+		disk.Mkdir(ctx, folder, 0700),
+		grant.Put(ctx, folder+"/file", strings.NewReader("1"), files.PutOptions{Size: 1}),
+		grant.Remove(ctx, folder+"/file"),
+		grant.Remove(ctx, folder),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(changed, []string{folder, folder + "/file", folder + "/file", folder}) {
+		t.Fatal(changed)
 	}
 }
 

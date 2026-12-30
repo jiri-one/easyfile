@@ -10,6 +10,7 @@ type Dirs struct {
 	Name                                         string // of the machine; empty means the host name
 	Home, Config, State, Socket, Data, MountInfo string
 	Storage                                      func() []string // of a phone, where cards come and go
+	Changed                                      func(string)    // tells a phone, whose gallery does not notice
 }
 
 func Default() Dirs {
