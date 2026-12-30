@@ -116,7 +116,9 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text(a.path));
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('←  ').last);
+        await tester.tap(
+          find.text(language == 'en' ? 'To the left' : 'Doleva').last,
+        );
         await tester.pumpAndSettle();
         expect(find.text('←'), findsNWidgets(2));
         await tester.tap(
@@ -194,10 +196,35 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Choose action (Shift+F10, Menu)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('→  To the right').last);
+    await tester.tap(find.text('To the right').last);
     await tester.pumpAndSettle();
     expect(find.text('→'), findsNWidgets(2));
     expect(find.text('≠'), findsNothing);
+  });
+
+  testWidgets('a file against a folder says why it stays', (tester) async {
+    await open(tester);
+    client.send([
+      Difference(
+        'mixed',
+        left: file('mixed'),
+        right: const Entry(
+          name: 'mixed',
+          kind: EntryKind.dir,
+          size: 0,
+          modified: 0,
+        ),
+      ),
+      b,
+      done,
+    ]);
+    await tester.pumpAndSettle();
+    const reason = 'The two items are of different types.';
+    expect(find.text(reason), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(find.text('≠'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text(reason), findsNothing);
   });
 
   testWidgets('permanent removal is explicit and Enter cancels', (

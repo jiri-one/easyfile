@@ -170,6 +170,13 @@ class _CompareTableState extends State<CompareTable> {
                 message: heading(column),
                 child: TextButton(
                   style: TextButton.styleFrom(
+                    alignment: data.compact
+                        ? null
+                        : switch (column) {
+                            SortBy.path => Alignment.centerLeft,
+                            SortBy.change => Alignment.center,
+                            _ => Alignment.centerRight,
+                          },
                     shape: const RoundedRectangleBorder(),
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     minimumSize: const Size.fromHeight(double.infinity),

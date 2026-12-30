@@ -30,6 +30,9 @@ class Formats {
       _day = time.startsWith('cs')
           ? DateFormat('dd.MM.yy', time)
           : DateFormat.yMd(time),
+      _dayOfYear = time.startsWith('cs')
+          ? DateFormat('dd.MM.', time)
+          : DateFormat.Md(time),
       _time = DateFormat.jm(time);
 
   static Formats of(BuildContext context) =>
@@ -57,14 +60,23 @@ class Formats {
   final NumberFormat _integer;
   final NumberFormat _decimal;
   final DateFormat _day;
+  final DateFormat _dayOfYear;
   final DateFormat _time;
 
   String number(int value) => _integer.format(value);
   String date(DateTime value) => '${_day.format(value)} ${_time.format(value)}';
 
-  /// Only the time for a file of today, only the day for an older one.
-  String shortDate(DateTime value) =>
-      (DateUtils.isSameDay(value, DateTime.now()) ? _time : _day).format(value);
+  /// The time for a file of today, the day without its year for one of this year.
+  String shortDate(DateTime value) {
+    final now = DateTime.now();
+    final format = DateUtils.isSameDay(value, now)
+        ? _time
+        : value.year == now.year
+        ? _dayOfYear
+        : _day;
+    return format.format(value);
+  }
+
   String size(int bytes) {
     if (bytes < 1024) return '${number(bytes)} B';
     const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];

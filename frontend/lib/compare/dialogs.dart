@@ -87,6 +87,7 @@ Future<void> chooseChange(
   final settings = Services.of(context).settings;
   final fmt = Formats.of(context);
   final targets = rows.selected.isEmpty ? [row] : rows.selected;
+  final chosen = rows.selected.isEmpty ? rows.choice(row) : Change.skip;
   final deletes = targets.any(
     (item) =>
         allows(item, Change.remove) &&
@@ -106,6 +107,18 @@ Future<void> chooseChange(
     fmt.date(e.modifiedTime),
     if (e.target != null) '→ ${e.target}',
   ].join(' · ');
+  Widget option(Widget sign, String label) => Row(
+    spacing: 6,
+    children: [
+      ExcludeSemantics(
+        child: SizedBox(
+          width: MediaQuery.textScalerOf(context).scale(20),
+          child: Center(child: sign),
+        ),
+      ),
+      Expanded(child: Text(label)),
+    ],
+  );
   final change = await showSheet<Change>(
     context,
     (context) => FileDialog(
@@ -128,17 +141,17 @@ Future<void> chooseChange(
           if (row.leftOut) Text(t.compareIgnored),
           if (row.error case final error?)
             ErrorMessage(error, reason: compareError(context, error)),
-          if (row.left != null &&
-              row.right != null &&
-              row.left!.kind != row.right!.kind)
-            Text(t.compareMismatch),
+          if (row.mismatched) Text(t.compareMismatch),
           const Divider(),
-          for (final (action, label) in [
-            (Change.skip, '≠  ${t.compareDifferent}'),
-            (Change.right, '→  ${t.compareRight}'),
-            (Change.left, '←  ${t.compareLeft}'),
+          for (final (action, sign, label) in [
+            (Change.skip, const Text('≠'), t.compareDifferent),
+            (Change.right, const Text('→'), t.compareRight),
+            (Change.left, const Text('←'), t.compareLeft),
             (
               Change.remove,
+              Icon(
+                trash ? Icons.delete_outline : Icons.delete_forever_outlined,
+              ),
               withKeys(
                 [
                   if (trash) t.cmdTrash,
@@ -150,10 +163,10 @@ Future<void> chooseChange(
           ])
             if (targets.any((item) => allows(item, action)))
               FileRow(
-                selected: rows.selected.isEmpty && rows.choice(row) == action,
-                autofocus: action == Change.skip,
+                selected: rows.selected.isEmpty && action == chosen,
+                autofocus: action == chosen,
                 onPressed: () => Navigator.pop(context, action),
-                child: Text(label),
+                child: option(sign, label),
               ),
           if (view != null)
             FileRow(
@@ -161,7 +174,10 @@ Future<void> chooseChange(
                 Navigator.pop(context);
                 view();
               },
-              child: Text(Command.view.tooltip(context, settings)),
+              child: option(
+                const Icon(Icons.visibility_outlined),
+                Command.view.tooltip(context, settings),
+              ),
             ),
         ],
       ),

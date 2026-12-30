@@ -162,10 +162,14 @@ class CompareOptions extends StatelessWidget {
               children: [
                 Wrap(spacing: 8, children: checks),
                 Text(
-                  t.compareHint(
-                    Command.trash.bindings(settings).firstOrNull ?? t.cmdDelete,
-                    Command.view.bindings(settings).firstOrNull ?? t.cmdView,
-                  ),
+                  rows.current?.mismatched ?? false
+                      ? t.compareMismatch
+                      : t.compareHint(
+                          Command.trash.bindings(settings).firstOrNull ??
+                              t.cmdDelete,
+                          Command.view.bindings(settings).firstOrNull ??
+                              t.cmdView,
+                        ),
                   style: const TextStyle(color: secondaryInk, fontSize: 12),
                 ),
               ],

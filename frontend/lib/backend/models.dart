@@ -622,6 +622,9 @@ class Difference extends CompareEvent {
   final bool leftOut;
   final Side? side;
   final BackendError? error;
+
+  bool get mismatched =>
+      left != null && right != null && left!.kind != right!.kind;
 }
 
 class CompareProgress extends CompareEvent {

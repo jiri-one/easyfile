@@ -22,6 +22,12 @@ void main() {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day, 3, 8);
       expect(f.shortDate(today), '3:08');
+      final spring = DateTime(now.year, 2, 3);
+      final autumn = DateTime(now.year, 9, 2);
+      expect(
+        f.shortDate(DateUtils.isSameDay(now, autumn) ? spring : autumn),
+        DateUtils.isSameDay(now, autumn) ? '03.02.' : '02.09.',
+      );
       expect(f.size(1216), '1,2 KiB');
       expect(f.size(0), '0 B');
       expect(f.number(12345), '12\u00a0345');
