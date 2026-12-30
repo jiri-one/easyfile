@@ -1,3 +1,5 @@
+import 'dart:io' show WebSocket;
+
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/operations/operations.dart';
 import 'package:easyfile/settings/settings.dart';
@@ -13,6 +15,10 @@ class _Client extends FakeClient {
   Resolution? all;
   Map<String, Resolution>? exceptions;
   bool noTrash = false;
+
+  @override
+  Future<WebSocket> events() async =>
+      throw const BackendError(ErrorCode.updateNeeded, '');
 
   @override
   Future<Job> start(JobSpec spec) async {
@@ -59,6 +65,22 @@ void main() {
           address: 'nas',
         ),
       ];
+  });
+
+  testWidgets('a missing event stream prompts once across retries', (
+    tester,
+  ) async {
+    addTearDown(backend.dispose);
+    await mount(tester, backend, child: const JobsIndicator());
+    await backend.start();
+    await tester.pumpAndSettle();
+    final update = find.text('Update EasyFile and try again.');
+    expect(update, findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(update, findsNothing);
   });
 
   testWidgets(

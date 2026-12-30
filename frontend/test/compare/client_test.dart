@@ -60,6 +60,12 @@ void main() {
     ),
     ('read', () => client.read(left), '', ErrorCode.updateNeeded),
     (
+      'events',
+      () => client.events(),
+      '404 page not found',
+      ErrorCode.updateNeeded,
+    ),
+    (
       'stat',
       () => client.stat(left),
       '{"error":{"code":"not_found","message":"gone"}}',

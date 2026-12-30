@@ -21,12 +21,14 @@ class Backend extends ChangeNotifier {
   final _paired = StreamController<Device>.broadcast();
   Set<Location> _watched = {};
   WebSocket? _socket;
+  BackendError? _eventError;
   Timer? _retry;
   bool _closed = false;
   int _delay = 1;
   bool _reconnect = false;
 
   bool get online => _socket != null;
+  BackendError? get eventError => _eventError;
   List<Job> get jobs =>
       _jobs.values.toList()..sort((a, b) => a.started.compareTo(b.started));
   List<Connection> get connections => _connections.values.toList();
@@ -63,6 +65,7 @@ class Backend extends ChangeNotifier {
         return;
       }
       _socket = socket;
+      _eventError = null;
       _delay = 1;
       // Reconnecting replays completed jobs, including deletions of names since reused.
       _reported.removeWhere((id, _) => !_jobs.containsKey(id));
@@ -80,6 +83,8 @@ class Backend extends ChangeNotifier {
           ),
         );
       }
+    } on BackendError catch (error) {
+      _eventError = error;
     } on IOException {
       // The service can be restarted while the app stays open.
     } finally {
