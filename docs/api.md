@@ -71,7 +71,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 `GET /v1/info`
 
 ```json
-{"name": "desktop", "version": "0.2.0", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false}
+{"name": "desktop", "version": "0.2.1", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false}
 ```
 
 `GET /v1/settings`, `PUT /v1/settings` — socket only
