@@ -51,7 +51,7 @@ class _FileWindowState extends State<FileWindow> {
   late Map<String, Command> _bindings;
   final _focus = FocusNode();
   final _lineFocus = FocusNode();
-  final _text = TextEditingController();
+  final _text = CommandText();
   WindowState _state = (maximized: false, fullScreen: false);
   int side = 0;
   bool _temporaryLine = false;
@@ -174,9 +174,9 @@ class _FileWindowState extends State<FileWindow> {
       final selection = _text.selection;
       final from = selection.isValid ? selection.start : _text.text.length;
       final to = selection.isValid ? selection.end : from;
-      _text.value = TextEditingValue(
-        text: _text.text.replaceRange(from, to, quoted),
-        selection: TextSelection.collapsed(offset: from + quoted.length),
+      _text.show(
+        editedCommand(_text.command, _text.text.replaceRange(from, to, quoted)),
+        cursor: from + displayName(quoted).length,
       );
     }
     if (!settings.showCommandLine) setState(() => _temporaryLine = true);

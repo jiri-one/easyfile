@@ -100,6 +100,34 @@ void main() {
     expect(s.backend.folders, contains(const Location('/srv/data')));
   });
 
+  testWidgets(
+    'inserted names show bytes but keep them in commands and history',
+    (tester) async {
+      final s = Screen();
+      s.client.entries = [file('a\u{10ff80}')];
+      await s.show(tester);
+      await press(tester, LogicalKeyboardKey.end);
+      await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'cat ');
+      await press(tester, LogicalKeyboardKey.enter, shift: true, ctrl: true);
+      expect(tester.widget<TextField>(field).controller!.text, r"cat 'a\x80'");
+      await tester.enterText(field, r"cat 'a\x80' '\x80'");
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(s.host.command, "cat 'a\u{10ff80}' '\\x80'");
+      await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        r"cat 'a\x80' '\x80'",
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(s.settings.commandHistory, ["cat 'a\u{10ff80}' '\\x80'"]);
+    },
+  );
+
   testWidgets('slow disk can be cancelled while the other panel works', (
     tester,
   ) async {
