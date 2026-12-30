@@ -70,9 +70,11 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 	owner := Machine(r.Context())
 	if owner == "" {
 		s.mapJob(r.Context(), &spec)
-		if spec.Kind == api.Sync && s.overlappingPeers(*spec.Base, *spec.Dest) {
-			writeError(w, invalid)
-			return
+		if spec.Kind == api.Sync {
+			if _, err := s.comparison(r.Context(), *spec.Base, *spec.Dest); err != nil {
+				writeError(w, err)
+				return
+			}
 		}
 	}
 	if owner != "" {

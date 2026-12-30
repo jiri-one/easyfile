@@ -49,7 +49,7 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		p.filter, _ = compare.Parse(spec.LeaveOut)
 	}
 	if spec.Dest != nil {
-		dest, err := resolver.Resolve(ctx, *spec.Dest)
+		dest, err := p.resolve(resolver, *spec.Dest)
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +61,6 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 		if info.Entry.Kind != files.Dir && info.Entry.TargetKind != files.Dir {
 			return nil, invalid(spec.Dest.Path)
 		}
-		p.use(dest)
 		if _, ok := dest.(*local.FS); ok && local.Synchronous(spec.Dest.Path) {
 			p.workers = 32
 		}
@@ -72,9 +71,13 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 	return p, nil
 }
 
-func (p *plan) use(place files.FS) {
-	if p.limited {
-		return
+func (p *plan) resolve(resolver Resolver, loc api.Location) (files.FS, error) {
+	place, err := resolver.Resolve(p.ctx, loc)
+	if err == nil && p.spec.Kind == api.Sync && !compare.Supported(place) {
+		return nil, unsupported(loc.Path)
+	}
+	if err != nil || p.limited {
+		return place, err
 	}
 	switch place.(type) {
 	case *local.FS:
@@ -84,6 +87,7 @@ func (p *plan) use(place files.FS) {
 		// FTP servers often limit the number of open connections.
 		p.limited, p.workers = true, 8
 	}
+	return place, nil
 }
 
 func safeDestination(place files.FS, src, dst string, kind files.Kind) error {

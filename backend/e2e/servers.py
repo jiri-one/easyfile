@@ -16,7 +16,7 @@ from unittest import SkipTest
 from files import big_file, digest, leftovers, same, snapshot, tree, wire
 from jobs import damaged_disk, interrupted_edit
 from search import found
-from machine import Disk, Failure, fails, require, stop, success, wait_for
+from machine import Disk, Failure, fails, location, require, stop, success, wait_for
 
 
 class SSHServer:
@@ -355,6 +355,14 @@ def test_ftp_with_tls(c):
 
 def test_old_ftp(c):
     ftp(c, 'old', ftp_server(c, 'old'))
+    local, remote = c.pc.home / 'left', ('old', '/')
+    local.mkdir()
+    (local / 'file').write_text('new')
+    (c.ftp / 'file').write_text('old')
+    for src, dst, name in [(local, remote, local / 'file'), (remote, local, ('old', '/file'))]:
+        fails('unsupported', c.pc.post, '/v1/compare', left=location(src), right=location(dst))
+        fails('unsupported', c.pc.start_job, 'sync', [name], dst, base=location(src))
+    assert (local / 'file').read_text() == 'new' and (c.ftp / 'file').read_text() == 'old'
 
 
 def test_damaged_disk_and_servers(c):

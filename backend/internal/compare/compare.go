@@ -13,6 +13,7 @@ import (
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/ftp"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 )
 
@@ -39,6 +40,11 @@ type scan struct {
 func Overlap(a, b string) bool {
 	a, b = strings.TrimSuffix(a, "/")+"/", strings.TrimSuffix(b, "/")+"/"
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+func Supported(place files.FS) bool {
+	server, ok := place.(*ftp.FS)
+	return !ok || server.HasMLSD()
 }
 
 func Start(ctx context.Context, left, right files.FS, q api.Compare) (<-chan api.Difference, error) {

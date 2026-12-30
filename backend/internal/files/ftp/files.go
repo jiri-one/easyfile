@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,7 @@ func validName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\r\n\x00")
 }
 
-func list(c *session, dir string) ([]*ftp.Entry, error) {
+func rawList(c *session, dir string) ([]*ftp.Entry, error) {
 	limit := &listingConn{}
 	c.listing = limit
 	entries, err := c.List(dir)
@@ -51,12 +52,43 @@ func list(c *session, dir string) ([]*ftp.Entry, error) {
 	if limit.exceeded {
 		return nil, &files.Error{Code: files.Invalid, Path: dir, Err: errors.New("FTP listing too large")}
 	}
-	if err != nil || c.IsTimePreciseInList() || !c.IsGetTimeSupported() {
+	return entries, err
+}
+
+func hasDot(entries []*ftp.Entry) bool {
+	return slices.ContainsFunc(entries, func(e *ftp.Entry) bool { return e.Name == "." })
+}
+
+func list(c *session, dir string) ([]*ftp.Entry, error) {
+	if c.IsTimePreciseInList() {
+		return rawList(c, dir)
+	}
+	if !c.probed {
+		// An unreadable folder can look empty, so probe the login folder.
+		entries, err := rawList(c, "-a")
+		if err != nil {
+			switch files.CodeOf(wrap(dir, err)) {
+			case files.Unsupported, files.NotFound, files.Denied:
+			default:
+				return nil, err
+			}
+		}
+		c.probed, c.listAll = true, err == nil && hasDot(entries)
+	}
+	arg := dir
+	if c.listAll {
+		arg = "-a " + dir
+	}
+	entries, err := rawList(c, arg)
+	if c.listAll && err == nil && !hasDot(entries) {
+		return nil, &files.Error{Code: files.Denied, Path: dir}
+	}
+	if err != nil || !c.IsGetTimeSupported() {
 		return entries, err
 	}
 	// LIST sometimes uses local time, but MDTM always uses UTC.
 	for _, e := range entries {
-		if e.Type != ftp.EntryTypeFile || e.Time.IsZero() || !validName(e.Name) {
+		if e.Type != ftp.EntryTypeFile || e.Time.Hour() == 0 && e.Time.Minute() == 0 || !validName(e.Name) {
 			continue
 		}
 		utc, err := c.GetTime(path.Join(dir, e.Name))
@@ -73,6 +105,8 @@ func list(c *session, dir string) ([]*ftp.Entry, error) {
 	}
 	return entries, nil
 }
+
+func (f *FS) HasMLSD() bool { return f.mlsd }
 
 func (f *FS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	out := []files.Entry{}
@@ -346,6 +380,13 @@ func rename(c *session, src, dst string, replace string) error {
 		}
 		if files.CodeOf(wrap(dst, err)) != files.NotFound {
 			return err
+		}
+		if !c.IsTimePreciseInList() {
+			if _, err := c.FileSize(dst); err == nil {
+				return os.ErrExist
+			} else if files.CodeOf(wrap(dst, err)) != files.NotFound {
+				return err
+			}
 		}
 	} else if replace != "*" {
 		e, err := stat(c, dst)

@@ -58,11 +58,10 @@ func (p *plan) roots(resolver Resolver) error {
 			key := orLocal(src.FS)
 			group := groups[key]
 			if group == nil {
-				place, err := resolver.Resolve(p.ctx, src)
+				place, err := p.resolve(resolver, src)
 				if err != nil {
 					return err
 				}
-				p.use(place)
 				group = &sourceGroup{place: place}
 				groups[key] = group
 			}

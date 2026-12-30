@@ -27,7 +27,7 @@ type FS struct {
 	address, user, password, home, key string
 	tls                                *tls.Config
 	mu                                 sync.Mutex
-	closed                             bool
+	closed, mlsd                       bool
 	slots                              chan *session
 	download                           chan struct{}
 	idle                               chan *download
@@ -105,7 +105,8 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 	}
 	f.home = local.Encode(home)
 	f.slots <- c
-	if c.IsTimePreciseInList() {
+	f.mlsd = c.IsTimePreciseInList()
+	if f.mlsd {
 		f.slots <- nil
 	}
 	return f, f.key, nil
@@ -171,7 +172,8 @@ func (c *controlConn) Write(p []byte) (int, error) {
 
 type session struct {
 	*ftp.ServerConn
-	listing *listingConn
+	probed, listAll bool
+	listing         *listingConn
 }
 
 type listingConn struct {
@@ -297,6 +299,11 @@ func (f *FS) acquire(ctx context.Context) (*session, error) {
 		return c, err
 	}
 	c, err = f.dial(ctx)
+	if err == nil && f.mlsd && !c.IsTimePreciseInList() {
+		c.Quit()
+		f.release(nil, nil)
+		return nil, &files.Error{Code: files.Unsupported}
+	}
 	if err == nil {
 		return c, nil
 	}

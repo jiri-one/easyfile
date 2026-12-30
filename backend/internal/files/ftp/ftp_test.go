@@ -66,6 +66,14 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				return
 			}
 			send(fmt.Sprintf("229 (|||%d|)", l.Addr().(*net.TCPAddr).Port))
+		case "FEAT":
+			send("211-Features\r\n MDTM\r\n211 End")
+		case "MDTM":
+			if name == "old" {
+				send("213 20030102070000")
+			} else {
+				send("550 missing")
+			}
 		case "SIZE":
 			if i, err := root.Stat(name); err == nil {
 				send(fmt.Sprintf("213 %d", i.Size()))
@@ -83,11 +91,21 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				t.Error(err)
 				return
 			}
-			if cmd == "LIST" && arg == "/many" {
+			if cmd == "LIST" && strings.TrimPrefix(arg, "-a ") == "/many" {
 				io.WriteString(data, strings.Repeat("\n", (1<<18)+1))
 			} else if cmd == "LIST" {
+				all := strings.HasPrefix(arg, "-a")
+				if all && arg != "-a /denied" {
+					fmt.Fprint(data, "drwxr-xr-x 1 user group 0 Dec 10 12:00 .\r\n")
+				}
+				if arg == "-a /dates" {
+					fmt.Fprint(data, "-rw-r--r-- 1 user group 0 Jan 02 2003 old\r\n-rw-r--r-- 1 user group 1 Dec 10 12:00 now\r\n")
+				}
 				list, _ := fs.ReadDir(root.FS(), ".")
 				for _, e := range list {
+					if e.Name() == ".invisible" || !all && strings.HasPrefix(e.Name(), ".") {
+						continue
+					}
 					i, _ := e.Info()
 					fmt.Fprintf(data, "-rw-r--r-- 1 user group %d Dec 10 12:00 %s\r\n", i.Size(), e.Name())
 				}
@@ -177,6 +195,31 @@ func TestFTP(t *testing.T) {
 		t.Fatal("source error", err)
 	}
 
+	if _, err := f.List(ctx, "/denied"); files.CodeOf(err) != files.Denied {
+		t.Fatal("incomplete listing", err)
+	}
+	dates, err := f.List(ctx, "/dates")
+	if err != nil || len(dates) < 2 || time.Unix(0, dates[1].Modified).UTC().Hour() != 12 {
+		t.Fatal("date without time", dates, err)
+	}
+	for _, name := range []string{".hidden", ".invisible"} {
+		if err := root.WriteFile(name, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		list, err := f.List(ctx, "/")
+		if err != nil || (len(list) == 1) != (name == ".hidden") {
+			t.Fatal(name, list, err)
+		}
+		if err := f.Put(ctx, "/"+name, strings.NewReader("new"), files.PutOptions{Size: 3}); files.CodeOf(err) != files.Exists {
+			t.Fatal(name, err)
+		}
+		if b, err := root.ReadFile(name); err != nil || string(b) != "old" {
+			t.Fatal(name, string(b), err)
+		}
+		if err := root.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stage := strings.Repeat("b", 32)
 	tmp := ".small." + stage + ".part"
 	if err := root.WriteFile(tmp, []byte("partial"), 0600); err != nil {
