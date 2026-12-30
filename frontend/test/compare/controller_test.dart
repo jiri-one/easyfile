@@ -135,6 +135,31 @@ void main() {
     },
   );
 
+  testWidgets('removals wait for the copies in both directions', (
+    tester,
+  ) async {
+    await controller.compare();
+    client.send([
+      item('extra'),
+      item('x'),
+      Difference('y', right: file('y')),
+      done,
+    ]);
+    await tester.pump();
+    controller.change((rows) => rows.set(Change.remove));
+    await controller.start(controller.plan!);
+    expect(client.starts.map((spec) => spec.kind), [
+      JobKind.sync,
+      JobKind.sync,
+      JobKind.trash,
+    ]);
+    expect(client.waits, [
+      isEmpty,
+      isEmpty,
+      ['1', '2'],
+    ]);
+  });
+
   testWidgets('only changes to the current jobs redraw progress in batches', (
     tester,
   ) async {

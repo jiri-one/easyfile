@@ -162,9 +162,15 @@ class CompareController extends ChangeNotifier {
       if (_jobs.containsKey(id)) _flush();
     });
     notifyListeners();
+    final copies = <String>[];
     try {
       for (final spec in approved.jobs) {
-        final job = await backend.client.start(spec);
+        final copy = spec.kind == JobKind.sync;
+        final job = await backend.client.start(
+          spec,
+          after: copy ? const [] : copies,
+        );
+        if (copy) copies.add(job.id);
         _jobs[job.id] = job;
         if (!_closed) _updated();
       }

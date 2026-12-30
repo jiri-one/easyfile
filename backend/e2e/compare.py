@@ -20,8 +20,8 @@ def setup(c, test):
     else:
         c.pc.start()
         c.nas = Machine(c, 'nas').start()
-        if test in (test_compare_disconnected, test_sync_interrupted):
-            c.peer, _ = slow_line(c, 256 << 10)
+        if test in (test_compare_disconnected, test_sync_interrupted, test_removal_follows_copies):
+            c.peer, c.line = slow_line(c, 256 << 10)
         else:
             pair(c.pc, c.nas)
 
@@ -94,6 +94,34 @@ def test_compared_delete_on_peer(c):
     assert (remote / 'keep/sub/new').read_text() == 'new'
     assert (remote / 'keep/sub/file').read_text() == 'seen'
     assert (remote / 'edited').read_text() == 'new version'
+
+
+def test_removal_follows_copies(c):
+    pc, extra, target = c.pc, c.nas.home / 'extra', (c.peer, c.nas.home)
+    big_file(pc.home / 'copied', 32 << 20)
+    (pc.home / 'taken').write_text('here')
+    (c.nas.home / 'taken').write_text('there')
+    extra.write_text('extra')
+    rows, _ = compare(pc, pc.home, target)
+
+    def remove(copy):
+        return pc.start_job('delete', [(c.peer, extra)], base=location(target), after=[copy['id']],
+                            seen={'extra': dict(source=rows['extra']['right'])})
+
+    refused = pc.run('sync', [pc.home / 'taken'], target, base=location(pc.home))
+    assert [e['code'] for e in refused['errors']] == ['exists'], refused
+    assert pc.wait(remove(refused))['state'] == 'cancelled' and extra.exists()
+    copy = pc.start_job('sync', [pc.home / 'copied'], target, base=location(pc.home))
+    c.line.clear()
+    removal = remove(copy)
+    assert not pc.wait(removal, {'waiting'})['errors']
+    pc.crash()
+    pc.start()
+    pc.wait(removal, {'waiting'})
+    assert extra.exists()
+    c.line.set()
+    assert success(pc.wait(removal))['machine'] == c.peer and not extra.exists()
+    success(pc.get('/v1/jobs/' + copy['id']))
 
 
 def test_compare_disconnected(c):

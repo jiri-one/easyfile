@@ -14,6 +14,7 @@ class CompareClient extends TestClient {
   final comparisons = <CompareQuery>[];
   final streams = <StreamController<CompareEvent>>[];
   final starts = <JobSpec>[];
+  final waits = <List<String>>[];
   final viewed = <Location>[];
   Object? failure;
   Object? startError;
@@ -36,8 +37,9 @@ class CompareClient extends TestClient {
   }
 
   @override
-  Future<Job> start(JobSpec spec) async {
+  Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
     starts.add(spec);
+    waits.add([...after]);
     if (startError case final error?) throw error;
     await slowStart?.future;
     return job(JobState.running, id: starts.length.toString(), kind: spec.kind);

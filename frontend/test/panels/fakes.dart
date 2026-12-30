@@ -115,7 +115,7 @@ class TestClient extends Fake implements BackendClient {
   }
 
   @override
-  Future<Job> start(JobSpec spec) async {
+  Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
     lastJob = spec;
     await slowStart?.future;
     return _running(spec.kind);

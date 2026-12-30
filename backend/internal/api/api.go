@@ -112,6 +112,7 @@ type JobSpec struct {
 	Dest      *Location       `json:"dest,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Conflicts Resolution      `json:"conflicts,omitempty"`
+	After     []string        `json:"after,omitempty"`
 }
 
 type Progress struct {

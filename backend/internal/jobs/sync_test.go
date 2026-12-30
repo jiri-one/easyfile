@@ -255,6 +255,61 @@ func TestComparedRemoval(t *testing.T) {
 	}
 }
 
+func TestRemovalWaitsForCopies(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		copied, after api.JobState
+	}{
+		{"copied", api.Done, api.Done},
+		{"with an error", api.Done, api.Cancelled},
+		{"copy cancelled", api.Cancelled, api.Cancelled},
+		{"removal cancelled", api.Done, api.Cancelled},
+		{"restarted", api.Done, api.Done},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			state, from, to := t.TempDir(), t.TempDir(), t.TempDir()
+			for _, name := range []string{from + "/new", from + "/taken", to + "/extra"} {
+				check(t, os.WriteFile(name, []byte("data"), 0600))
+			}
+			disk := &blockedDisk{FS: &local.FS{}, started: make(chan struct{}), release: make(chan struct{})}
+			m, err := New(state, disk, nil)
+			check(t, err)
+			defer func() { m.Close() }()
+			if c.name == "with an error" {
+				check(t, os.WriteFile(to+"/taken", []byte("other"), 0600))
+			}
+			copies, err := m.Start("", syncSpec(from, to, "new", "taken"))
+			check(t, err)
+			<-disk.started
+			removal, err := m.Start("", api.JobSpec{
+				Kind: api.Delete, After: []string{copies.ID}, Base: &api.Location{Path: to}, Sources: []api.Location{{Path: to + "/extra"}},
+				Seen: map[string]api.Seen{"extra": {Source: *version(t, to+"/extra")}},
+			})
+			check(t, err)
+			wait(t, m, removal.ID, api.Waiting)
+			switch c.name {
+			case "copy cancelled":
+				check(t, m.Action("", copies.ID, "cancel", api.Answer{}))
+			case "removal cancelled":
+				check(t, m.Action("", removal.ID, "cancel", api.Answer{}))
+			case "restarted":
+				m.Close()
+				m = manager(t, state)
+				m.Restart()
+				if m.jobs[removal.ID].Restarts != 0 {
+					t.Error("waiting counts as an interruption")
+				}
+			}
+			close(disk.release)
+			wait(t, m, copies.ID, c.copied)
+			wait(t, m, removal.ID, c.after)
+			if removed := read(to+"/extra") == none; removed != (c.after == api.Done) {
+				t.Fatal(removed)
+			}
+		})
+	}
+}
+
 func TestLargeSelectionSurvivesCheckpoint(t *testing.T) {
 	state, from, to := t.TempDir(), t.TempDir(), t.TempDir()
 	m := manager(t, state)

@@ -89,8 +89,14 @@ class BackendClient {
   Future<String> localPath(Location file) async =>
       (await _post('localpath', file.toJson()) as Json)['path'] as String;
 
-  Future<Job> start(JobSpec spec) async =>
-      Job.fromJson(await _post('jobs', spec.toJson()) as Json);
+  /// Jobs listed in [after] have to end without an error first.
+  Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
+    final job = await _post('jobs', {
+      ...spec.toJson(),
+      if (after.isNotEmpty) 'after': after,
+    });
+    return Job.fromJson(job as Json);
+  }
 
   Future<void> pause(String job) => _post('jobs/$job/pause');
   Future<void> resume(String job) => _post('jobs/$job/resume');

@@ -34,7 +34,7 @@ class _Client extends FakeClient {
   Future<void> createFile(Location file) async => created.add(file);
 
   @override
-  Future<Job> start(JobSpec spec) async {
+  Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
     jobs.add(spec);
     return job(JobState.scanning);
   }

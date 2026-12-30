@@ -72,6 +72,7 @@ func (m *Manager) client(ctx context.Context, id string) (*remote.Client, error)
 
 func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.JobSpec, error) {
 	spec.Sources = slices.Clone(spec.Sources)
+	spec.After = nil
 	if spec.Dest != nil {
 		dest := *spec.Dest
 		spec.Dest = &dest

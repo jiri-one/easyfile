@@ -771,6 +771,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get jobWaitingCopy => 'Waiting for copying to finish';
+
+  @override
   String get jobWaitingDisk => 'Waiting for the disk or folder';
 
   @override

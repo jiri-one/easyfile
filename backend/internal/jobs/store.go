@@ -131,7 +131,8 @@ func (m *Manager) End(owner string) {
 }
 
 func (t *task) restart() error {
-	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) {
+	waited := len(t.Spec.After) > 0 && !t.Planned
+	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) && !waited {
 		return errors.New("interrupted by restart")
 	}
 	t.Job.Flushing = false

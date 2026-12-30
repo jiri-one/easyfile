@@ -237,6 +237,7 @@
   "jobTo": "To",
   "jobUndo": "Undo: {operation}",
   "jobWaiting": "Waiting for {machine}",
+  "jobWaitingCopy": "Waiting for copying to finish",
   "jobWaitingDisk": "Waiting for the disk or folder",
   "opAlways": "Always open {type} with this program",
   "opArchive": "Archive name",

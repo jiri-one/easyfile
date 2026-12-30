@@ -57,7 +57,7 @@ class CompareStatus extends StatelessWidget {
       jobStatus(context, job),
       if (job.bytes.total > 0)
         '${job.bytes.done * 100 ~/ job.bytes.total}%'
-      else
+      else if (job.files.total > 0)
         '${fmt.number(job.files.done)} / ${fmt.number(job.files.total)}',
     ].join(' · ');
     return Column(

@@ -1517,6 +1517,12 @@ abstract class AppLocalizations {
   /// **'Waiting for {machine}'**
   String jobWaiting(Object machine);
 
+  /// No description provided for @jobWaitingCopy.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for copying to finish'**
+  String get jobWaitingCopy;
+
   /// No description provided for @jobWaitingDisk.
   ///
   /// In en, this message translates to:

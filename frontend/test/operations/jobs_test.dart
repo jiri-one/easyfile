@@ -15,7 +15,7 @@ class _Client extends FakeClient {
   bool noTrash = false;
 
   @override
-  Future<Job> start(JobSpec spec) async {
+  Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
     specs.add(spec);
     if (noTrash && spec.kind == JobKind.trash) {
       throw const BackendError(ErrorCode.noTrash, '');
@@ -579,10 +579,26 @@ void main() {
     'waiting names its peer and errors remain for details, retry and dismissal',
     (tester) async {
       backend.jobs = [job(JobState.waiting, error: 'offline')];
-      final context = await mount(tester, backend);
+      final context = await mount(
+        tester,
+        backend,
+        child: const JobsIndicator(),
+      );
       showJobs(context);
       await tester.pumpAndSettle();
       expect(find.textContaining('Waiting for Storage'), findsOneWidget);
+      expect(find.text('! 50%'), findsOneWidget);
+      backend.jobs = [
+        job(JobState.waiting, kind: JobKind.trash),
+        job(JobState.running, id: '2', kind: JobKind.sync),
+      ];
+      backend.update();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('Waiting for copying to finish'),
+        findsOneWidget,
+      );
+      expect(find.text('50%'), findsOneWidget);
       backend.jobs = [job(JobState.waiting, error: 'offline', from: local)];
       backend.update();
       await tester.pump(const Duration(seconds: 1));

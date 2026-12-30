@@ -165,11 +165,60 @@ func (t *task) launch() {
 	t.paused = make(chan struct{}, 1)
 	t.speed.reset()
 	t.emit()
-	if t.Remote != nil {
-		go t.follow(t.ctx, *t.Remote, cmp.Or(t.Request, t.Job.ID), t.Spec)
+	go t.begin(t.ctx, t.record)
+}
+
+func (t *task) begin(ctx context.Context, input record) {
+	d := input.Remote
+	if len(input.Spec.After) > 0 && (d == nil || !d.Sent) && !t.ready(ctx, input.Spec.After) {
 		return
 	}
-	go t.run(t.record)
+	if d != nil {
+		t.follow(ctx, *d, cmp.Or(input.Request, input.Job.ID), input.Spec)
+		return
+	}
+	t.run(input)
+}
+
+// ready waits for the copies of a comparison, because a removal could take what they still read.
+func (t *task) ready(ctx context.Context, after []string) bool {
+	m := t.manager
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t.setState(api.Waiting)
+	for _, id := range after {
+		first := m.find(t.Owner, id)
+		if first != nil && first.Job.Finished == 0 {
+			ended := first.ctx.Done()
+			m.mu.Unlock()
+			select {
+			case <-ended:
+			case <-ctx.Done():
+			}
+			m.mu.Lock()
+		}
+		if ctx.Err() == nil && first != nil && first.Job.State == api.Done && first.Job.ErrorCount == 0 {
+			continue
+		}
+		if m.ctx.Err() == nil && m.jobs[t.Job.ID] == t && t.Job.Finished == 0 {
+			t.cancel()
+			t.Job.State = api.Cancelled
+			t.finish()
+		}
+		return false
+	}
+	t.setState(api.Scanning)
+	return true
+}
+
+func (t *task) setState(state api.JobState) {
+	if t.Job.State == api.Paused {
+		t.pause = state
+		return
+	}
+	t.Job.State = state
+	t.saveState()
+	t.emit()
 }
 
 func (t *task) run(input record) {

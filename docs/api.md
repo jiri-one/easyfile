@@ -135,7 +135,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. Removing an original during a move counts as progress. Losing or replacing a destination disk during a flush counts as an interruption. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. Removing an original during a move counts as progress. Losing or replacing a destination disk during a flush counts as an interruption. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption, except for a removal that has not begun because of its `after`. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -215,7 +215,7 @@ A **job** has this form.
 | `scanning` | counts the files and looks for conflicts |
 | `asking` | waits for an answer about `conflicts`, before anything is written |
 | `running` | |
-| `waiting` | a machine or disk is away, the original folder is missing, or a part is busy. The last entry in `errors` gives the reason. The job retries automatically. |
+| `waiting` | a machine or disk is away, the original folder is missing, or a part is busy. The last entry in `errors` gives the reason. The job retries automatically. Without an entry, a removal waits for the jobs in its `after`. |
 | `paused` | |
 | `done` | finished; `errorCount` files failed |
 | `failed` | could not go on at all |
@@ -424,7 +424,7 @@ For a text search each result includes the first match’s one-based `line`, zer
 }
 ```
 
-Two files are the same when their size and time match. Times that differ only by the rounding of a disk count as equal. With `content`, files of the same size are the same when their contents match, whatever their times say. Every machine with EasyFile reads its own files for that. Links are the same when they have the same target. Comparing a folder with itself or with a folder inside it is `invalid`, with a message that starts with `overlap: `. This also holds when a link or another connection to the same machine leads there. An FTP server without `MLSD` returns `unsupported`, because its listings have no exact times and can leave out what they should name.
+Two files are the same when their size and time match. Times that differ only by the rounding of a disk count as equal. With `content`, files of the same size are the same when their contents match, whatever their times say. Every machine with EasyFile reads its own files for that. Links are the same when they have the same target. Comparing a folder with itself or with a folder inside it is `invalid`, with a message that starts with `overlap: `. This also holds when a link leads there, and for all connections to the same EasyFile machine. Two SFTP or FTP connections to one server are not recognised. An FTP server without `MLSD` returns `unsupported`, because its listings have no exact times and can leave out what they should name.
 
 `leaveOut` holds names to ignore, with everything in them: patterns with `*` and `?` that match the whole name without regard to case, separated by spaces, one with a space in quotes. A wrong pattern returns `invalid` with a message that starts with `leaveOut: `. Trash folders, `lost+found` and unfinished copies are always left out, and so are sockets, pipes and devices.
 
@@ -481,8 +481,11 @@ Files to remove go to ordinary `trash` and `delete` jobs, one for each side. Wit
   "kind": "trash",
   "base": {"fs": "nas", "path": "/srv/notes"},
   "sources": [{"fs": "nas", "path": "/srv/notes/old"}],
-  "seen": {"old": {"source": {"kind": "dir"}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104, "modified": 1735459200000000000}}}
+  "seen": {"old": {"source": {"kind": "dir"}, "tree": {"files": 120, "dirs": 4, "bytes": 318767104, "modified": 1735459200000000000}}},
+  "after": ["20261229-0a1b2c3d"]
 }
 ```
 
 `seen` then names every source. A file or link must still be the same version. A folder must still give the same `tree`, counted without `leaveOut` and in the way of a comparison, and hold nothing that a comparison leaves out or cannot read. Everything else stays and is reported as `changed`.
+
+`after` lists the `sync` jobs of the same comparison, so that nothing disappears before it is copied. The removal is `waiting` until they end. When one of them is missing, stopped or has an error, the removal ends as `cancelled`.

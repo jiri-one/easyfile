@@ -327,6 +327,8 @@ Future<void> compareFolders() async {
   final extraFolder = pc.folder('mirror/extra');
   final listed = pc.file('mirror/extra/listed.txt')
     ..writeAsStringSync('listed');
+  final unchanged = pc.file('mirror/unchanged.txt')
+    ..writeAsStringSync('unchanged');
   a.writeAsStringSync('latest');
   a.setLastModifiedSync(DateTime.utc(2032));
   await press('Ctrl+R');
@@ -343,6 +345,8 @@ Future<void> compareFolders() async {
   await contents(target, 'newer left');
   await contents(listed, 'listed');
   await contents(added, 'added');
+  await contents(unchanged, 'unchanged');
+  unchanged.deleteSync();
   extraFolder.deleteSync(recursive: true);
   a.writeAsStringSync('newer left');
   a.setLastModifiedSync(target.lastModifiedSync());

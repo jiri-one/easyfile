@@ -771,6 +771,9 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
+  String get jobWaitingCopy => 'Čeká na dokončení kopírování';
+
+  @override
   String get jobWaitingDisk => 'Čeká se na disk nebo složku';
 
   @override

@@ -140,7 +140,9 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
     final needsHelp =
         problems > 0 ||
         active.any(
-          (j) => j.state == JobState.asking || j.state == JobState.waiting,
+          (j) =>
+              j.state == JobState.asking ||
+              j.state == JobState.waiting && j.errors.isNotEmpty,
         );
     final tooltip = Command.jobs.tooltip(
       context,
@@ -240,6 +242,7 @@ String jobStatus(BuildContext context, Job job) {
     JobState.running => t.jobRunning,
     JobState.asking => t.jobAsking,
     JobState.paused => t.jobPaused,
+    JobState.waiting when job.errors.isEmpty => t.jobWaitingCopy,
     JobState.waiting when other == null && job.machine == local =>
       t.jobWaitingDisk,
     JobState.waiting => t.jobWaiting(_machine(context, other ?? job.machine)),

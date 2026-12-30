@@ -237,6 +237,7 @@
   "jobTo": "Kam",
   "jobUndo": "Vrácení: {operation}",
   "jobWaiting": "Čeká se na {machine}",
+  "jobWaitingCopy": "Čeká na dokončení kopírování",
   "jobWaitingDisk": "Čeká se na disk nebo složku",
   "opAlways": "Vždy otevírat {type} v tomto programu",
   "opArchive": "Název archivu",
