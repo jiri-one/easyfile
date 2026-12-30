@@ -75,7 +75,9 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				send("550 missing")
 			}
 		case "SIZE":
-			if i, err := root.Stat(name); err == nil {
+			if name == "500" || name == "502" {
+				send(name + " unsupported")
+			} else if i, err := root.Stat(name); err == nil {
 				send(fmt.Sprintf("213 %d", i.Size()))
 			} else {
 				send("550 missing")
@@ -215,6 +217,14 @@ func TestFTP(t *testing.T) {
 		}
 		if b, err := root.ReadFile(name); err != nil || string(b) != "old" {
 			t.Fatal(name, string(b), err)
+		}
+		if err := root.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"500", "502"} {
+		if err := f.Put(ctx, "/"+name, strings.NewReader("new"), files.PutOptions{Size: 3}); err != nil {
+			t.Fatal("server without SIZE", err)
 		}
 		if err := root.Remove(name); err != nil {
 			t.Fatal(err)

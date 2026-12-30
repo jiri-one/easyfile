@@ -382,9 +382,11 @@ func rename(c *session, src, dst string, replace string) error {
 			return err
 		}
 		if !c.IsTimePreciseInList() {
-			if _, err := c.FileSize(dst); err == nil {
+			_, err := c.FileSize(dst)
+			if err == nil {
 				return os.ErrExist
-			} else if files.CodeOf(wrap(dst, err)) != files.NotFound {
+			}
+			if code := files.CodeOf(wrap(dst, err)); code != files.NotFound && code != files.Unsupported {
 				return err
 			}
 		}
