@@ -107,6 +107,25 @@ void main() {
     },
   );
 
+  testWidgets('a dismissed job keeps its error even before the first reply', (
+    tester,
+  ) async {
+    await controller.compare();
+    client.send([item('x'), done]);
+    await tester.pump();
+    client.slowStart = Completer<void>();
+    final started = controller.start(controller.plan!);
+    backend.jobs = [job(JobState.done, error: 'changed')];
+    backend.update();
+    backend.jobs = [];
+    backend.update();
+    client.slowStart!.complete();
+    await started;
+    expect(controller.finished, isTrue);
+    controller.refresh();
+    expect((controller.jobError as BackendError).code, ErrorCode.changed);
+  });
+
   testWidgets(
     'a finished job dismissed during the next request stays finished',
     (tester) async {
