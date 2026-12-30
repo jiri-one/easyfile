@@ -119,4 +119,28 @@ void main() {
     expect(find.textContaining('0 out of 3'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('free space names a file system only when it is known', (
+    tester,
+  ) async {
+    for (final (type, text) in [
+      ('ext4', 'on /media/disk [ext4]'),
+      ('', 'on /media/disk'),
+    ]) {
+      final client = TestClient()
+        ..space = Space(mount: '/media/disk', type: type, free: 1, total: 2);
+      final backend = TestBackend(client);
+      final tabs = PanelTabs(
+        backend,
+        const Location('/media/disk'),
+        hidden: false,
+      );
+      addTearDown(backend.dispose);
+      addTearDown(tabs.dispose);
+      await showPanel(tester, tabs, (_) {});
+      final line = tester.widget<Text>(find.textContaining('on /media/disk'));
+      expect(line.data, endsWith(text));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 }

@@ -139,7 +139,9 @@ class PanelView extends StatelessWidget {
                                           ? folder.path
                                           : t.panelSpace(
                                               formats.size(space.free),
-                                              '${space.mount} [${space.type}]',
+                                              space.type.isEmpty
+                                                  ? space.mount
+                                                  : '${space.mount} [${space.type}]',
                                               percent,
                                               formats.size(space.total),
                                             ),

@@ -43,9 +43,9 @@ func kind(mode fs.FileMode) files.Kind {
 	}
 }
 
-func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
+func (f *FS) Entry(info fs.FileInfo) files.Entry {
 	e := files.Entry{
-		Name: Encode(name), Kind: kind(info.Mode()), Size: info.Size(),
+		Kind: kind(info.Mode()), Size: info.Size(),
 		Modified: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm()),
 	}
 	if f.Storage != nil {
@@ -55,6 +55,12 @@ func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, erro
 			e.Mode = 0755
 		}
 	}
+	return e
+}
+
+func (f *FS) entry(name string, info fs.FileInfo, dir string) (files.Entry, error) {
+	e := f.Entry(info)
+	e.Name = Encode(name)
 	if e.Kind == files.Link {
 		p := filepath.Join(dir, name)
 		target, err := os.Readlink(p)
@@ -119,6 +125,7 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 	}
 	defer handle.Close()
 	network := f.NetworkMounts(ctx, folder)
+	card := f.OnCard(folder)
 	out := make([]files.Entry, 0)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -139,9 +146,13 @@ func (f *FS) list(ctx context.Context, dir string, flags int) ([]files.Entry, er
 				out = append(out, files.Entry{Name: Encode(name), Kind: files.Dir})
 				continue
 			}
-			info, err := os.Lstat(folder + "/" + name)
+			p := folder + "/" + name
+			info, err := os.Lstat(p)
 			var e files.Entry
 			if err == nil {
+				if card {
+					info = Kept(info, nil, p)
+				}
 				e, err = f.entry(name, info, folder)
 			}
 			if errors.Is(err, fs.ErrNotExist) {
@@ -170,6 +181,8 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 		if err != nil {
 			return d, err
 		}
+	} else if f.OnCard(p) {
+		i = Kept(i, nil, p)
 	}
 	d.Entry, err = f.entry(i.Name(), i, filepath.Dir(p))
 	stat := i.Sys().(*syscall.Stat_t)

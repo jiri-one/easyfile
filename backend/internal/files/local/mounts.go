@@ -32,6 +32,11 @@ func (m Mount) Kernel() bool {
 
 func (f *FS) mounts() []Mount {
 	mounts, _ := Mounts(f.MountInfo)
+	if f.Storage != nil {
+		for _, root := range f.Storage() {
+			mounts = append(mounts, Mount{Path: root})
+		}
+	}
 	return mounts
 }
 

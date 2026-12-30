@@ -19,12 +19,15 @@ func stableInodes(magic uint32) bool {
 	return true
 }
 
-func stable(root *os.Root, name string) bool {
-	open := os.OpenFile
+func opener(root *os.Root) func(string, int, os.FileMode) (*os.File, error) {
 	if root != nil {
-		open = root.OpenFile
+		return root.OpenFile
 	}
-	file, err := open(name, unix.O_PATH|unix.O_NOFOLLOW, 0)
+	return os.OpenFile
+}
+
+func stable(root *os.Root, name string) bool {
+	file, err := opener(root)(name, unix.O_PATH|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return false
 	}

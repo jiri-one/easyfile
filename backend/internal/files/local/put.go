@@ -237,7 +237,7 @@ func publish(out *os.File, target string) error {
 	return err
 }
 
-func writeFile(ctx context.Context, path string, options files.PutOptions, write func(*os.File) error) error {
+func (f *FS) writeFile(ctx context.Context, path string, options files.PutOptions, write func(*os.File) error) error {
 	if err := check(path); err != nil {
 		return err
 	}
@@ -291,10 +291,15 @@ func writeFile(ctx context.Context, path string, options files.PutOptions, write
 	if err := setAttributes(out, options.Attributes); err != nil {
 		return files.Wrap(path, err)
 	}
+	target := Decode(path)
+	if f.OnCard(filepath.Dir(target)) {
+		if err := setCardTime(out); err != nil {
+			return files.Wrap(path, err)
+		}
+	}
 	if err := active.sync(options.Sync || onStackedDisk(out)); err != nil {
 		return files.Wrap(path, err)
 	}
-	target := Decode(path)
 	if tmp == "" {
 		name := target
 		if options.Replace && options.Stage != "" {
@@ -379,7 +384,7 @@ var smallBuffers = sync.Pool{New: func() any { return new([64 << 10]byte) }}
 var buffers = sync.Pool{New: func() any { return new([1 << 20]byte) }}
 
 func (f *FS) Put(ctx context.Context, path string, r io.Reader, options files.PutOptions) error {
-	return writeFile(ctx, path, options, func(out *os.File) error {
+	return f.writeFile(ctx, path, options, func(out *os.File) error {
 		var buf []byte
 		if options.Size >= 0 && options.Size-options.Offset < 64<<10 {
 			b := smallBuffers.Get().(*[64 << 10]byte)

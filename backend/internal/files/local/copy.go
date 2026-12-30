@@ -53,7 +53,7 @@ func (f *FS) Copy(ctx context.Context, src, dst string, e files.Entry, options f
 		}
 		return metadata(in, out, info)
 	}
-	return writeFile(ctx, dst, options, write)
+	return f.writeFile(ctx, dst, options, write)
 }
 
 func compareContents(ctx context.Context, in, out *os.File, size int64) error {

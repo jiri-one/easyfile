@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/fusetest"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
@@ -833,6 +834,45 @@ func TestTicketListSkipsNetworkMount(t *testing.T) {
 	got, err := ticket.List(t.Context(), shared)
 	if err != nil || len(got) != 1 || got[0] != (files.Entry{Name: "away", Kind: files.Dir}) {
 		t.Fatal(got, err)
+	}
+}
+
+func TestTicketForACardInAPhone(t *testing.T) {
+	s := testServer(t)
+	defer s.closeNetwork()
+	defer s.Jobs.Close()
+	_, card := fusetest.Card(t, 12)
+	s.Local.Storage = func() []string { return []string{s.Dirs.Home, card} }
+	folder := card + "/DCIM"
+	if err := os.Mkdir(folder, 0770); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"/listed", "/one"} {
+		if err := os.WriteFile(folder+name, []byte("photo"), 0660); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(folder+name, time.Time{}, time.Unix(1_782_000_001, 123456789)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ticket := &ticketFS{access: &peer.Access{Paths: map[string]bool{card: true}, Rights: api.Read}, disk: s.Local}
+	one, err := ticket.Stat(t.Context(), folder+"/one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := ticket.List(t.Context(), folder)
+	if err != nil || len(listed) != 2 {
+		t.Fatal(listed, err)
+	}
+	for _, e := range append(listed, one.Entry) {
+		contents(t, ticket, folder+"/"+e.Name)
+		now, err := ticket.Stat(t.Context(), folder+"/"+e.Name)
+		if err != nil || now.Entry != e || e.Mode != 0644 {
+			t.Error(e, "became", now.Entry, err)
+		}
+	}
+	if d, err := ticket.Stat(t.Context(), folder); err != nil || d.Entry.Mode != 0755 {
+		t.Error(d.Entry, err)
 	}
 }
 

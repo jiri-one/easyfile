@@ -132,6 +132,11 @@ func TestStorageRoots(t *testing.T) {
 			t.Errorf("%s: %o", e.Name, e.Mode)
 		}
 	}
+	for folder, root := range map[string]string{phone + "/dir": phone, card: card} {
+		if space, err := f.Space(t.Context(), folder); err != nil || space.Mount != root {
+			t.Error(folder, space, err)
+		}
+	}
 }
 
 func TestBrowseLinkAndAvoidAutomount(t *testing.T) {

@@ -138,29 +138,24 @@ func (f *ticketFS) root(p string, tree bool) (*os.Root, string, error) {
 	return root, rel, nil
 }
 
-func detail(dir *os.Root, rel, name string) (files.Details, error) {
+func (f *ticketFS) detail(dir *os.Root, rel, name string, card bool) (files.Details, error) {
 	info, err := dir.Lstat(rel)
 	if err != nil {
 		return files.Details{}, files.Wrap(name, err)
 	}
-	st := info.Sys().(*syscall.Stat_t)
-	e := files.Entry{
-		Name: name, Mode: uint32(info.Mode().Perm()), Size: info.Size(), Modified: info.ModTime().UnixNano(),
+	if card {
+		info = local.Kept(info, dir, rel)
 	}
-	switch {
-	case info.IsDir():
-		e.Kind = files.Dir
-	case info.Mode().IsRegular():
-		e.Kind = files.File
-	case info.Mode()&os.ModeSymlink != 0:
+	e := f.disk.Entry(info)
+	e.Name = name
+	if e.Kind == files.Link {
 		target, err := dir.Readlink(rel)
 		if err != nil {
 			return files.Details{}, files.Wrap(name, err)
 		}
-		e.Kind, e.Target = files.Link, local.Encode(target)
-	default:
-		e.Kind = files.Other
+		e.Target = local.Encode(target)
 	}
+	st := info.Sys().(*syscall.Stat_t)
 	d := files.Details{Entry: e,
 		Owner: strconv.FormatUint(uint64(st.Uid), 10), Group: strconv.FormatUint(uint64(st.Gid), 10)}
 	local.Identify(&d, info, dir, rel)
@@ -173,7 +168,7 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 		return files.Details{}, err
 	}
 	defer root.Close()
-	info, err := detail(root, rel, path.Base(p))
+	info, err := f.detail(root, rel, path.Base(p), f.disk.OnCard(local.Decode(p)))
 	if err == nil && info.Entry.Kind == files.Dir {
 		err = f.disk.FolderMount(ctx, p, &info)
 	}
@@ -203,7 +198,8 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 	if err != nil {
 		return nil, files.Wrap(p, err)
 	}
-	network := f.disk.NetworkMounts(ctx, local.Decode(p))
+	folder := local.Decode(p)
+	network, card := f.disk.NetworkMounts(ctx, folder), f.disk.OnCard(folder)
 	out := make([]files.Entry, 0, len(names))
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
@@ -213,7 +209,7 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 			out = append(out, files.Entry{Name: local.Encode(name), Kind: files.Dir})
 			continue
 		}
-		d, err := detail(dir, name, local.Encode(name))
+		d, err := f.detail(dir, name, local.Encode(name), card)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}

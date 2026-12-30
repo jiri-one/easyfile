@@ -16,6 +16,7 @@ import (
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/fusetest"
 )
 
 type lateNode struct {
@@ -77,20 +78,10 @@ func (n *lateNode) Tmpfile(context.Context, uint32, uint32, *fuse.EntryOut) (*fs
 }
 
 func mountLate(t *testing.T) (below, above string) {
-	if _, err := os.Stat("/dev/fuse"); err != nil {
-		t.Skip(err)
-	}
-	below, above = t.TempDir(), t.TempDir()
 	reported := new(sync.Map)
-	root := &fs.LoopbackRoot{Path: below}
-	root.NewNode = func(root *fs.LoopbackRoot, _ *fs.Inode, _ string, _ *syscall.Stat_t) fs.InodeEmbedder {
+	return fusetest.Mount(t, fuse.CAP_WRITEBACK_CACHE, func(root *fs.LoopbackRoot) fs.InodeEmbedder {
 		return &lateNode{fs.LoopbackNode{RootData: root}, reported}
-	}
-	root.RootNode = root.NewNode(root, nil, "", nil)
-	server, err := fs.Mount(above, root.RootNode, &fs.Options{MountOptions: fuse.MountOptions{ExtraCapabilities: fuse.CAP_WRITEBACK_CACHE}})
-	must(t, err)
-	t.Cleanup(func() { must(t, server.Unmount()) })
-	return below, above
+	})
 }
 
 func startPart(t *testing.T, name string) (finish func() error) {
