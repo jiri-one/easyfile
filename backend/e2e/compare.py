@@ -74,6 +74,27 @@ def test_compare_and_sync(c):
         assert not rows and done == dict(left=4, right=4, same=4), (rows, done)
 
 
+def test_compared_delete_on_peer(c):
+    here, remote = c.pc.home, c.nas.home
+    for name in ('keep', 'remove'):
+        (remote / name / 'sub').mkdir(parents=True)
+        (remote / name / 'sub/file').write_text('seen')
+    (remote / 'edited').write_text('seen')
+    rows, _ = compare(c.pc, here, ('nas', remote))
+    seen = {name: dict(source=dict(kind='dir'), tree=rows[name]['tree']) for name in ('keep', 'remove')}
+    seen['edited'] = dict(source=rows['edited']['right'])
+    (remote / 'keep/sub/new').write_text('new')
+    (remote / 'edited').write_text('new version')
+    job = c.pc.run('delete', [('nas', remote / name) for name in seen],
+                   base=location(('nas', remote)), seen=seen)
+    assert job['machine'] == 'nas' and job['state'] == 'done' and job['errorCount'] == 2, job
+    assert [e['code'] for e in job['errors']] == ['changed', 'changed'], job
+    assert not (remote / 'remove').exists()
+    assert (remote / 'keep/sub/new').read_text() == 'new'
+    assert (remote / 'keep/sub/file').read_text() == 'seen'
+    assert (remote / 'edited').read_text() == 'new version'
+
+
 def test_compare_disconnected(c):
     for i in range(40):
         (c.pc.home / str(i)).mkdir()

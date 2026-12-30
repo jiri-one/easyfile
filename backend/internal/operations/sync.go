@@ -53,7 +53,7 @@ func (p *plan) checkRemoval(t *item) error {
 	if err != nil || d.Mounted != "" || d.Inode != t.paths.inode || !sameEntry(t.entry, d.Entry) {
 		return changed(name)
 	}
-	// Delete only names from the checked walk. A new child will keep its folder.
+	// A new child must keep its folder.
 	for _, e := range slices.Backward(children) {
 		if err := p.control.Check(); err != nil {
 			return err

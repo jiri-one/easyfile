@@ -256,3 +256,30 @@ func TestSyncOldRunner(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 }
+
+func TestRemovalRequiresCompleteConsent(t *testing.T) {
+	pc := testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	root := t.TempDir()
+	name := root + "/empty"
+	if err := os.WriteFile(name, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []api.JobKind{api.Delete, api.Trash} {
+		for _, seen := range []string{
+			"{}",
+			`{"empty":{"source":{"kind":"file","modified":0}}}`,
+			`{"empty":{"source":{"kind":"file","size":0}}}`,
+			`{"empty":{"source":{"kind":"link","size":0,"modified":0}}}`,
+			`{"empty":{"source":{"kind":"dir"}}}`,
+			`{"empty":{"source":{"kind":"dir"},"tree":{"files":-1,"dirs":0,"bytes":0}}}`,
+		} {
+			body := fmt.Sprintf(`{"kind":%q,"base":{"path":%q},"sources":[{"path":%q}],"seen":%s}`, kind, root, name, seen)
+			call(t, pc, "POST", "jobs", body, 400)
+		}
+	}
+	if _, err := os.Stat(name); err != nil {
+		t.Fatal(err)
+	}
+}

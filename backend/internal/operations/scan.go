@@ -73,7 +73,7 @@ func scan(ctx context.Context, resolver Resolver, spec api.JobSpec,
 
 func (p *plan) resolve(resolver Resolver, loc api.Location) (files.FS, error) {
 	place, err := resolver.Resolve(p.ctx, loc)
-	if err == nil && p.spec.Kind == api.Sync && !compare.Supported(place) {
+	if err == nil && p.spec.Base != nil && !compare.Supported(place) {
 		return nil, unsupported(loc.Path)
 	}
 	if err != nil || p.limited {

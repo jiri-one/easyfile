@@ -124,3 +124,50 @@ func TestSyncRestartsLikeCopy(t *testing.T) {
 		})
 	}
 }
+
+func TestComparedRemovalAfterPlan(t *testing.T) {
+	for _, kind := range []api.JobKind{api.Delete, api.Trash} {
+		t.Run(string(kind), func(t *testing.T) {
+			root := t.TempDir()
+			tree := root + "/tree"
+			must(t, os.MkdirAll(tree+"/sub", 0700))
+			must(t, os.WriteFile(tree+"/sub/seen", []byte("seen"), 0600))
+			spec := job(kind, "", tree)
+			spec.Base = &api.Location{Path: root}
+			spec.Seen = map[string]api.Seen{"tree": {Source: api.FileVersion{Kind: files.Dir}, Tree: &api.TreeSize{Files: 1, Dirs: 1, Bytes: 4}}}
+			run := folderRun{testRun: &testRun{disk: &local.FS{Home: root, DataDir: root + "/data"}}}
+			run.planned = func(Conflicts) {
+				must(t, os.WriteFile(tree+"/sub/new", []byte("new"), 0600))
+			}
+			_, err := Run(t.Context(), run, spec, run, Options{})
+			must(t, err)
+			if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Changed {
+				t.Fatal(run.errors)
+			}
+			for _, name := range []string{"seen", "new"} {
+				got, err := os.ReadFile(tree + "/sub/" + name)
+				if err != nil || string(got) != name {
+					t.Fatal(name, string(got), err)
+				}
+			}
+		})
+	}
+}
+
+func TestComparedFileGoneAfterPlan(t *testing.T) {
+	root := t.TempDir()
+	name := root + "/file"
+	must(t, os.WriteFile(name, []byte("seen"), 0600))
+	run := folderRun{testRun: &testRun{disk: &local.FS{}}}
+	d, err := run.disk.Stat(t.Context(), name)
+	must(t, err)
+	spec := job(api.Delete, "", name)
+	spec.Base = &api.Location{Path: root}
+	spec.Seen = map[string]api.Seen{"file": {Source: api.FileVersion{Kind: files.File, Size: &d.Entry.Size, Modified: &d.Entry.Modified}}}
+	run.planned = func(Conflicts) { must(t, os.Remove(name)) }
+	_, err = Run(t.Context(), run, spec, run, Options{})
+	must(t, err)
+	if len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Changed {
+		t.Fatal(run.errors)
+	}
+}

@@ -374,8 +374,12 @@ func (p *plan) rename(task *item) (bool, error) {
 
 func (p *plan) file(task *item, result *remote.BatchResult) error {
 	if err := p.write(task, p.apply, result); err != nil {
-		if task.replace && p.spec.Kind == api.Sync && files.CodeOf(err) == files.Exists {
+		code := files.CodeOf(err)
+		if task.replace && p.spec.Kind == api.Sync && code == files.Exists {
 			err = changed(task.target())
+		}
+		if p.spec.Base != nil && p.dest == nil && (code == files.NotFound || code == files.NotEmpty) {
+			err = changed(task.source().Path)
 		}
 		if p.dest != nil && task.entry.Kind == files.File && task.size() >= 1<<20 {
 			cancelled := errors.Is(context.Cause(p.ctx), context.Canceled)
