@@ -208,6 +208,15 @@ class NativeHost implements Host {
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');
 
   @override
+  Future<bool> backgroundRestricted() async =>
+      _android &&
+      await _channel.invokeMethod<bool>('backgroundRestricted') == true;
+
+  @override
+  Future<void> openAppSettings() =>
+      _channel.invokeMethod<void>('openAppSettings');
+
+  @override
   Future<bool> hasStorageAccess() async =>
       !_android ||
       await _channel.invokeMethod<bool>('hasStorageAccess') == true;

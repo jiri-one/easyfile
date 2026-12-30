@@ -65,4 +65,6 @@ abstract interface class Host {
   /// Android asks the user for access to all files. Always true elsewhere.
   Future<bool> hasStorageAccess();
   Future<void> requestStorageAccess();
+  Future<bool> backgroundRestricted();
+  Future<void> openAppSettings();
 }

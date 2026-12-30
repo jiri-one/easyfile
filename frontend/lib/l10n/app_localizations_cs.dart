@@ -298,6 +298,13 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connAddress => 'Adresa';
 
   @override
+  String get connAppSettings => 'Nastavení aplikace';
+
+  @override
+  String get connBackground =>
+      'Android omezuje běh EasyFile na pozadí. Krátce po opuštění aplikace přístup skončí. V nastavení aplikace povolte běh na pozadí.';
+
+  @override
   String get connBusy =>
       'Toto připojení právě používá úloha. Nejdřív ji zrušte.';
 

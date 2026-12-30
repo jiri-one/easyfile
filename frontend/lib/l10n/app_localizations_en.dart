@@ -298,6 +298,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connAddress => 'Address';
 
   @override
+  String get connAppSettings => 'App settings';
+
+  @override
+  String get connBackground =>
+      'Android restricts EasyFile in the background. Access ends shortly after you leave the app. Allow background activity in the app settings.';
+
+  @override
   String get connBusy =>
       'A job is using this connection. Cancel the job first.';
 

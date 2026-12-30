@@ -96,6 +96,8 @@
   "connAccessShort": "Remote access",
   "connAdd": "Add connection",
   "connAddress": "Address",
+  "connAppSettings": "App settings",
+  "connBackground": "Android restricts EasyFile in the background. Access ends shortly after you leave the app. Allow background activity in the app settings.",
   "connBusy": "A job is using this connection. Cancel the job first.",
   "connCode": "Pairing code",
   "connCodeHint": "Keep this window open and enter the code on the other machine.",

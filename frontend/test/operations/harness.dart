@@ -46,6 +46,13 @@ class FakeHost implements Host {
   @override
   final font = ValueNotifier<DesktopFont?>(null);
 
+  bool restricted = false;
+  bool settingsOpened = false;
+  @override
+  Future<bool> backgroundRestricted() async => restricted;
+  @override
+  Future<void> openAppSettings() async => settingsOpened = true;
+
   List<Location>? opened;
   Program? program;
 

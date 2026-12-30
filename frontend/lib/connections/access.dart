@@ -31,10 +31,20 @@ class _AccessState extends State<_Access> {
   Widget? _error;
   bool _busy = false;
   bool _copied = false;
+  bool _restricted = false;
+  late final AppLifecycleListener _lifecycle;
+
+  Future<void> _checkBackground() async {
+    final restricted = await Services.of(context).host.backgroundRestricted();
+    if (mounted && restricted != _restricted)
+      setState(() => _restricted = restricted);
+  }
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _checkBackground);
+    _checkBackground();
     _events = _backend.pairedDevices.listen((device) {
       setState(() {
         _devices[device.id] = device;
@@ -46,6 +56,7 @@ class _AccessState extends State<_Access> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _events.cancel();
     _timer?.cancel();
     _name.dispose();
@@ -197,6 +208,19 @@ class _AccessState extends State<_Access> {
               settings.listen,
               () => _save(!settings.listen),
             ),
+            if (_restricted) ...[
+              Text(
+                t.connBackground,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FileButton(
+                  t.connAppSettings,
+                  () => _run(Services.of(context).host.openAppSettings),
+                ),
+              ),
+            ],
             if (settings.listen)
               if (_pairing case final pairing?)
                 _code(t, pairing, fmt)

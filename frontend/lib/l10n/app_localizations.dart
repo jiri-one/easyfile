@@ -671,6 +671,18 @@ abstract class AppLocalizations {
   /// **'Address'**
   String get connAddress;
 
+  /// No description provided for @connAppSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'App settings'**
+  String get connAppSettings;
+
+  /// No description provided for @connBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Android restricts EasyFile in the background. Access ends shortly after you leave the app. Allow background activity in the app settings.'**
+  String get connBackground;
+
   /// No description provided for @connBusy.
   ///
   /// In en, this message translates to:

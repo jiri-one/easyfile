@@ -1,6 +1,7 @@
 package one.jiri.easyfile
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -78,6 +79,13 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "configFolder" -> result.success(File(filesDir, "config").path)
                 "types" -> result.success(fileTypes())
+                "backgroundRestricted" -> perform {
+                    getSystemService(ActivityManager::class.java).isBackgroundRestricted
+                }
+                "openAppSettings" -> perform {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    null
+                }
                 "hasStorageAccess" -> result.success(Environment.isExternalStorageManager())
                 "requestStorageAccess" -> perform {
                     startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))

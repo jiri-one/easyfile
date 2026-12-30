@@ -393,6 +393,25 @@ void main() {
     expect(client.removed, 'ftp');
   });
 
+  testWidgets('remote access rechecks background restrictions on return', (
+    tester,
+  ) async {
+    final host = FakeHost()..restricted = true;
+    final context = await mount(tester, backend, host: host);
+    showAccess(context);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Access ends shortly'), findsOneWidget);
+    await tester.tap(find.text('App settings'));
+    await tester.pumpAndSettle();
+    expect(host.settingsOpened, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    host.restricted = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('App settings'), findsNothing);
+    expect(find.textContaining('Access ends shortly'), findsNothing);
+  });
+
   testWidgets(
     'access displays and copies one grouped code, handles pairing and revokes by ID',
     (tester) async {
