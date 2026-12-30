@@ -318,7 +318,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compareExtras => 'Extra files to the trash';
 
   @override
-  String get compareHint => '← or → to copy, Delete to remove, F3 to view';
+  String compareHint(Object remove, Object view) {
+    return '← or → to copy, $remove to remove, $view to view';
+  }
 
   @override
   String get compareIgnore => 'Leave out';

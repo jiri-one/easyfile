@@ -73,7 +73,9 @@ class _ComparePageState extends State<_ComparePage> {
     _typing?.cancel();
     if (_settings.leaveOut != _field.text) {
       _settings.leaveOut = _field.text;
-      _settings.save();
+      _settings.save().catchError((Object error) {
+        if (mounted) showProblem(context, error);
+      });
     }
     _controller.jobError = null;
     _controller.compare(content: content, leaveOut: _field.text);
@@ -82,7 +84,7 @@ class _ComparePageState extends State<_ComparePage> {
   void _type(String text) {
     _typing?.cancel();
     if (_controller.running) _controller.stop();
-    if (_controller.query.leaveOut != text) {
+    if (_controller.done == null || _controller.query.leaveOut != text) {
       _typing = Timer(const Duration(milliseconds: 500), _compare);
     }
     _changed();
@@ -248,6 +250,15 @@ class _ComparePageState extends State<_ComparePage> {
         child: FilePage(
           title: t.cmdCompare,
           actions: [
+            if (rows.selected.isNotEmpty)
+              ToolButton(
+                Icons.more_vert,
+                withKeys(
+                  t.compareChoose,
+                  Command.fileMenu.bindings(_settings).join(', '),
+                ),
+                busy ? null : _menu,
+              ),
             if (!isPhone(context))
               ToolButton(
                 Icons.visibility_outlined,

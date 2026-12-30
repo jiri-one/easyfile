@@ -65,7 +65,10 @@ void main() {
         await press(tester, LogicalKeyboardKey.insert);
         await press(tester, LogicalKeyboardKey.space);
         await press(tester, LogicalKeyboardKey.arrowRight);
-        expect(find.text('≠'), findsOneWidget);
+        expect(find.text('≠'), findsNothing);
+        await press(tester, LogicalKeyboardKey.arrowRight);
+        expect(find.text('≠'), findsNWidgets(2));
+        await press(tester, LogicalKeyboardKey.arrowRight);
         await press(tester, LogicalKeyboardKey.keyA, ctrl: true, shift: true);
         await press(tester, LogicalKeyboardKey.end);
         await press(tester, LogicalKeyboardKey.delete);
@@ -79,7 +82,10 @@ void main() {
         expect(client.starts, isEmpty);
         await press(tester, LogicalKeyboardKey.enter);
         expect(client.starts.map((s) => s.kind), [JobKind.sync, JobKind.trash]);
-        expect(client.starts.first.sources, [left.child(a.path)]);
+        expect(client.starts.first.sources, [
+          left.child(a.path),
+          left.child(b.path),
+        ]);
         expect(client.starts.first.replace[a.path], same(a.right));
         expect(client.starts.last.sources, [right.child(c.path)]);
         expect(find.textContaining('50%'), findsNWidgets(2));
@@ -152,6 +158,47 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Shift extends and shrinks the range, Ctrl+A selects every difference',
+    (tester) async {
+      await open(tester);
+      client.send([c, b, a, done]);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.end, shift: true);
+      expect(find.text('Selected: 3'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.arrowUp, shift: true);
+      expect(find.text('Selected: 2'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.delete);
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.keyA, ctrl: true);
+      await press(tester, LogicalKeyboardKey.delete);
+      expect(find.byIcon(Icons.delete_outline), findsNWidgets(2));
+      await press(tester, LogicalKeyboardKey.delete);
+      expect(find.text('≠'), findsNWidgets(3));
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.text('Start'), findsNothing);
+      expect(client.starts, isEmpty);
+    },
+  );
+
+  testWidgets('touch selection applies a single choice to every selected row', (
+    tester,
+  ) async {
+    await open(tester, size: phone);
+    client.send([a, b, c, done]);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text(a.path));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(b.path));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Choose action (Shift+F10, Menu)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('→  To the right').last);
+    await tester.pumpAndSettle();
+    expect(find.text('→'), findsNWidgets(2));
+    expect(find.text('≠'), findsNothing);
+  });
 
   testWidgets('permanent removal is explicit and Enter cancels', (
     tester,

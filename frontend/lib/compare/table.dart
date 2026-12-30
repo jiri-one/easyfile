@@ -5,13 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../backend/models.dart';
 import '../l10n/app_localizations.dart';
-import '../operations/common.dart';
 import '../ui/file_types.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
 import 'path.dart';
 import 'plan.dart';
 import 'rows.dart';
+import 'status.dart';
 
 class CompareTable extends StatefulWidget {
   const CompareTable(
@@ -150,6 +150,12 @@ class _CompareTableState extends State<CompareTable> {
       Icons.straighten,
       Icons.schedule,
     ];
+    String heading(SortBy column) => [
+      if (column == SortBy.leftSize || column == SortBy.leftTime) t.panelLeft,
+      if (column == SortBy.rightSize || column == SortBy.rightTime)
+        t.panelRight,
+      labels[column.index],
+    ].join(' · ');
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: wash,
@@ -161,13 +167,7 @@ class _CompareTableState extends State<CompareTable> {
             SizedBox(
               width: data.headerWidth(column),
               child: Tooltip(
-                message: [
-                  if (column == SortBy.leftSize || column == SortBy.leftTime)
-                    t.panelLeft,
-                  if (column == SortBy.rightSize || column == SortBy.rightTime)
-                    t.panelRight,
-                  labels[column.index],
-                ].join(' · '),
+                message: heading(column),
                 child: TextButton(
                   style: TextButton.styleFrom(
                     shape: const RoundedRectangleBorder(),
@@ -184,7 +184,11 @@ class _CompareTableState extends State<CompareTable> {
                       children: [
                         if (data.compact && column != SortBy.path ||
                             column == SortBy.change)
-                          Icon(icons[column.index], size: 21)
+                          Icon(
+                            icons[column.index],
+                            size: 21,
+                            semanticLabel: heading(column),
+                          )
                         else
                           Text(
                             labels[column.index],
@@ -237,6 +241,7 @@ class _CompareTableState extends State<CompareTable> {
     final sign = switch (change) {
       Change.remove => Icon(
         permanent ? Icons.delete_forever_outlined : Icons.delete_outline,
+        semanticLabel: permanent ? t.comparePermanent : t.cmdTrash,
         color: color,
       ),
       _ => Text(
@@ -244,6 +249,11 @@ class _CompareTableState extends State<CompareTable> {
           Change.left => '←',
           Change.right => '→',
           _ => '≠',
+        },
+        semanticsLabel: switch (change) {
+          Change.left => t.compareLeft,
+          Change.right => t.compareRight,
+          _ => t.compareDifferent,
         },
         style: const TextStyle(
           fontWeight: FontWeight.bold,
@@ -258,7 +268,7 @@ class _CompareTableState extends State<CompareTable> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${row.side == Side.left ? t.panelLeft : t.panelRight} · ${errorMessage(context, row.error!)}',
+                  '${row.side == Side.left ? t.panelLeft : t.panelRight} · ${compareError(context, row.error!)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),

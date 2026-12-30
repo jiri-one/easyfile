@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/address.dart';
+import '../commands/command.dart';
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
+import '../services.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
 import 'path.dart';
@@ -28,6 +30,7 @@ class CompareOptions extends StatelessWidget {
     final rows = controller.rows;
     final t = AppLocalizations.of(context);
     final query = controller.query;
+    final settings = Services.of(context).settings;
     final compact = MediaQuery.sizeOf(context).width < 900;
     final permanent = controller.permanent(
       rows.direction == Direction.right ? query.right : query.left,
@@ -45,7 +48,7 @@ class CompareOptions extends StatelessWidget {
       folder(t.panelRight, controller.backend.address(query.right)),
     ];
 
-    Widget choice(Direction value, String label, String arrow, String key) {
+    Widget choice(Direction value, String label, IconData icon, String key) {
       final current = rows.direction == value;
       return Semantics(
         selected: current,
@@ -67,11 +70,22 @@ class CompareOptions extends StatelessWidget {
             onPressed: () => direction(value),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(
-                '$arrow  $label',
-                style: TextStyle(
-                  fontWeight: current ? FontWeight.bold : FontWeight.normal,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 5,
+                children: [
+                  Icon(
+                    current ? Icons.check : icon,
+                    size: 20,
+                    color: current ? Colors.white : ink,
+                  ),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: current ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -80,9 +94,9 @@ class CompareOptions extends StatelessWidget {
     }
 
     final directions = [
-      choice(Direction.both, t.compareBoth, '↔', 'Alt+1'),
-      choice(Direction.right, t.compareRight, '→', 'Alt+2'),
-      choice(Direction.left, t.compareLeft, '←', 'Alt+3'),
+      choice(Direction.both, t.compareBoth, Icons.swap_horiz, 'Alt+1'),
+      choice(Direction.right, t.compareRight, Icons.arrow_forward, 'Alt+2'),
+      choice(Direction.left, t.compareLeft, Icons.arrow_back, 'Alt+3'),
     ];
     Widget check(
       String label,
@@ -148,7 +162,10 @@ class CompareOptions extends StatelessWidget {
               children: [
                 Wrap(spacing: 8, children: checks),
                 Text(
-                  t.compareHint,
+                  t.compareHint(
+                    Command.trash.bindings(settings).firstOrNull ?? t.cmdDelete,
+                    Command.view.bindings(settings).firstOrNull ?? t.cmdView,
+                  ),
                   style: const TextStyle(color: secondaryInk, fontSize: 12),
                 ),
               ],

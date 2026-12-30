@@ -710,8 +710,8 @@ abstract class AppLocalizations {
   /// No description provided for @compareHint.
   ///
   /// In en, this message translates to:
-  /// **'← or → to copy, Delete to remove, F3 to view'**
-  String get compareHint;
+  /// **'← or → to copy, {remove} to remove, {view} to view'**
+  String compareHint(Object remove, Object view);
 
   /// No description provided for @compareIgnore.
   ///

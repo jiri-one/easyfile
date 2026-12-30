@@ -9,9 +9,7 @@ import '../services.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
 import 'plan.dart';
-
-String amount(Formats fmt, Batch batch) =>
-    '${fmt.number(batch.files)} · ${fmt.size(batch.bytes)}';
+import 'status.dart';
 
 Future<bool> reviewChanges(BuildContext context, Plan plan) async {
   final t = AppLocalizations.of(context);
@@ -128,7 +126,8 @@ Future<void> chooseChange(
               '${t.opSelection(fmt.number(tree.dirs), fmt.number(tree.files))} · ${fmt.size(tree.bytes)}',
             ),
           if (row.leftOut) Text(t.compareIgnored),
-          if (row.error case final error?) ErrorMessage(error),
+          if (row.error case final error?)
+            ErrorMessage(error, reason: compareError(context, error)),
           if (row.left != null &&
               row.right != null &&
               row.left!.kind != row.right!.kind)

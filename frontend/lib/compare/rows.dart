@@ -136,9 +136,10 @@ class Differences {
 
   void set(Change value, {bool toggle = false}) {
     final targets = selected.isEmpty ? [?current] : selected;
-    for (final row in targets) {
-      if (!allows(row, value)) continue;
-      _overrides[row] = toggle && choice(row) == value ? Change.skip : value;
+    final eligible = targets.where((item) => allows(item, value));
+    final clear = toggle && eligible.every((item) => choice(item) == value);
+    for (final row in eligible) {
+      _overrides[row] = clear ? Change.skip : value;
     }
     if (sort == SortBy.change) _sort();
   }

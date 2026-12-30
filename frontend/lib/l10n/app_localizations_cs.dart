@@ -318,7 +318,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get compareExtras => 'Přebývající do koše';
 
   @override
-  String get compareHint => '← nebo → kopíruje, Delete odstraní, F3 zobrazí';
+  String compareHint(Object remove, Object view) {
+    return '← nebo → kopíruje, $remove odstraní, $view zobrazí';
+  }
 
   @override
   String get compareIgnore => 'Vynechat';

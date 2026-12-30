@@ -102,7 +102,7 @@
   "compareEmpty": "{folder} is empty. Its disk may be disconnected.",
   "compareEqual": "The folders are the same.",
   "compareExtras": "Extra files to the trash",
-  "compareHint": "← or → to copy, Delete to remove, F3 to view",
+  "compareHint": "← or → to copy, {remove} to remove, {view} to view",
   "compareIgnore": "Leave out",
   "compareIgnored": "Some items were left out. This folder cannot be removed.",
   "compareLeft": "To the left",

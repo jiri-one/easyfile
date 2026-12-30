@@ -102,7 +102,7 @@
   "compareEmpty": "Složka {folder} je prázdná. Disk možná není připojený.",
   "compareEqual": "Složky jsou stejné.",
   "compareExtras": "Přebývající do koše",
-  "compareHint": "← nebo → kopíruje, Delete odstraní, F3 zobrazí",
+  "compareHint": "← nebo → kopíruje, {remove} odstraní, {view} zobrazí",
   "compareIgnore": "Vynechat",
   "compareIgnored": "Některé položky byly vynechány. Tuto složku nelze odstranit.",
   "compareLeft": "Doleva",

@@ -7,7 +7,22 @@ import '../operations/jobs.dart';
 import '../operations/transfer.dart';
 import '../ui/ui.dart';
 import 'controller.dart';
-import 'dialogs.dart';
+import 'plan.dart';
+
+String amount(Formats fmt, Batch batch) =>
+    '${fmt.number(batch.files)} · ${fmt.size(batch.bytes)}';
+
+String compareError(BuildContext context, Object problem) {
+  final t = AppLocalizations.of(context);
+  return switch (problem) {
+    BackendError(code: ErrorCode.offline) => t.compareOffline,
+    BackendError(code: ErrorCode.updateNeeded) => t.compareUpdate,
+    BackendError(code: ErrorCode.invalid, :final message)
+        when message.startsWith('leaveOut: ') =>
+      t.comparePattern,
+    _ => errorMessage(context, problem),
+  };
+}
 
 class CompareStatus extends StatelessWidget {
   const CompareStatus(this.controller, {super.key});
@@ -34,14 +49,10 @@ class CompareStatus extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (problem != null)
-          Text(switch (problem) {
-            BackendError(code: ErrorCode.offline) => t.compareOffline,
-            BackendError(code: ErrorCode.updateNeeded) => t.compareUpdate,
-            BackendError(code: ErrorCode.invalid, :final message)
-                when message.startsWith('leaveOut: ') =>
-              t.comparePattern,
-            _ => errorMessage(context, problem),
-          }, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            compareError(context, problem),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
         if (controller.busy)
           for (final job in controller.jobs) Text(status(job))
         else if (controller.running)
