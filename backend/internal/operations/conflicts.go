@@ -57,10 +57,7 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		task.failed = p.options.Confirmed.Except[task.relative()] || task.parent != nil && task.parent.failed
 	}
 	if p.options.Resume && p.spec.Kind == api.Sync {
-		rel := task.relative()
-		approved, known := p.options.Approved[rel]
-		_, seen := p.spec.Seen[rel]
-		if approved.Refused || seen != known {
+		if p.options.Approved[task.relative()].Refused {
 			p.refuse(task)
 			return nil
 		}
@@ -84,9 +81,11 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 	if _, merged := p.options.Folders[task.target()]; merged && err != nil {
 		return p.destination(task.target(), info, err)
 	}
+	rel := task.relative()
 	if files.CodeOf(err) == files.NotFound {
-		if _, seen := p.spec.Seen[task.relative()]; seen && !p.options.Resume {
-			return changed(task.target())
+		if _, seen := p.spec.Seen[rel]; seen && !p.options.Resume {
+			p.approve(rel, Approval{Refused: true})
+			p.refuse(task)
 		}
 		return nil
 	}
@@ -109,30 +108,33 @@ func (p *plan) inspectTarget(task *item, cached *files.StatResult) error {
 		}
 		return nil
 	}
-	rel := task.relative()
 	if p.options.Resume {
 		handled, err := p.resumeConflict(task, rel, info)
 		if handled || err != nil {
 			return err
 		}
 	}
-	if p.conflicts.Targets == nil {
-		p.conflicts.Targets = make(map[string]Approval)
-	}
 	if p.spec.Kind == api.Sync {
 		seen, ok := p.spec.Seen[rel]
 		task.replace = ok && seen.Dest.Matches(info.Entry)
 		if !task.replace {
-			p.conflicts.Targets[rel] = Approval{Refused: true}
+			p.approve(rel, Approval{Refused: true})
 			p.refuse(task)
 			return nil
 		}
 	}
-	p.conflicts.Targets[rel] = Approval{Identity: info.Identity(), Newer: newer(task.entry, info.Entry)}
+	p.approve(rel, Approval{Identity: info.Identity(), Newer: newer(task.entry, info.Entry)})
 	if p.spec.Kind == api.Unpack || p.spec.Kind == api.Pack {
 		p.sample(task)
 	}
 	return nil
+}
+
+func (p *plan) approve(rel string, approval Approval) {
+	if p.conflicts.Targets == nil {
+		p.conflicts.Targets = make(map[string]Approval)
+	}
+	p.conflicts.Targets[rel] = approval
 }
 
 func (p *plan) sample(task *item) {

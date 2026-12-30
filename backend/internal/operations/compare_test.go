@@ -79,13 +79,16 @@ func TestSyncRestartsLikeCopy(t *testing.T) {
 	for _, target := range []string{api.Local, api.PeerFS} {
 		t.Run(target, func(t *testing.T) {
 			from, to := t.TempDir(), t.TempDir()
-			spec := job(api.Sync, to, from+"/conflict", from+"/done", from+"/pending")
+			spec := job(api.Sync, to, from+"/conflict", from+"/done", from+"/gone", from+"/pending")
 			spec.Base = &api.Location{Path: from, FS: "other"}
 			spec.Dest.FS = target
 			if target == api.PeerFS {
 				spec.Peer = &api.Peer{Key: "nas"}
 			}
-			stamp := time.Unix(1735459201, 0)
+			stamp, size := time.Unix(1735459201, 0), int64(4)
+			modified := stamp.UnixNano()
+			seen := api.FileVersion{Kind: files.File, Size: &size, Modified: &modified}
+			spec.Seen = map[string]api.Seen{"gone": {Source: seen, Dest: &seen}}
 			put := func(p, body string) {
 				must(t, os.WriteFile(p, []byte(body), 0600))
 				must(t, os.Chtimes(p, stamp, stamp))
@@ -107,7 +110,7 @@ func TestSyncRestartsLikeCopy(t *testing.T) {
 			p, err = scan(t.Context(), run, spec, run, opts)
 			must(t, err)
 			must(t, p.restoreCheckpoint())
-			if len(input.offsets) != 0 || len(run.errors) != 1 || files.CodeOf(run.errors[0]) != files.Exists {
+			if len(input.offsets) != 0 || len(run.errors) != 2 || files.CodeOf(run.errors[0]) != files.Exists || files.CodeOf(run.errors[1]) != files.Changed {
 				t.Fatal(input.offsets, run.errors)
 			}
 			run.other = disk
@@ -118,7 +121,7 @@ func TestSyncRestartsLikeCopy(t *testing.T) {
 			must(t, err)
 			written, err := os.ReadFile(to + "/pending")
 			must(t, err)
-			if string(kept) != "keep" || string(written) != "data" || len(run.errors) != 1 || run.moved.Load() != 4 {
+			if string(kept) != "keep" || string(written) != "data" || len(run.errors) != 2 || run.moved.Load() != 4 {
 				t.Fatal(string(kept), string(written), run.errors, run.moved.Load())
 			}
 		})
