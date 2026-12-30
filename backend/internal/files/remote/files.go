@@ -32,8 +32,22 @@ func validStat(p, name string) bool {
 }
 
 func (c *Client) Listing(ctx context.Context, path string) (api.Listing, error) {
+	return c.listing(ctx, path, query(path))
+}
+
+func (c *Client) ListCompare(ctx context.Context, dir string) ([]files.Entry, error) {
+	q := query(dir)
+	q.Set("compare", "1")
+	list, err := c.listing(ctx, dir, q)
+	if err == nil {
+		err = local.CheckTree(dir, list.Entries)
+	}
+	return list.Entries, err
+}
+
+func (c *Client) listing(ctx context.Context, path string, q url.Values) (api.Listing, error) {
 	var l api.Listing
-	if err := c.JSON(ctx, "GET", "list", query(path), nil, &l); err != nil {
+	if err := c.JSON(ctx, "GET", "list", q, nil, &l); err != nil {
 		return api.Listing{}, err
 	}
 	for _, entry := range l.Entries {

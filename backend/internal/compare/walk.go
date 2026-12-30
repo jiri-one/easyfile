@@ -2,61 +2,11 @@ package compare
 
 import (
 	"path"
-	"slices"
-	"strings"
-	"sync"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
-	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
-
-type folder struct {
-	row     api.Difference
-	entries [2][]files.Entry
-	err     [2]error
-}
-
-func (s *scan) read(group []folder) {
-	var wg sync.WaitGroup
-	for i := range s.sides {
-		side := &s.sides[i]
-		wg.Go(func() {
-			for j := range group {
-				if s.ctx.Err() != nil {
-					return
-				}
-				f := &group[j]
-				if f.row.Path != "" && (i == 0 && f.row.Left == nil || i == 1 && f.row.Right == nil) {
-					continue
-				}
-				name := path.Join(side.root, f.row.Path)
-				if disk, ok := side.place.(*local.FS); ok {
-					f.entries[i], f.err[i] = disk.ListCompare(s.ctx, name)
-				} else {
-					f.entries[i], f.err[i] = local.ListTree(s.ctx, side.place, name)
-				}
-				if f.err[i] == nil {
-					f.err[i] = order(name, f.entries[i])
-				}
-			}
-		})
-	}
-	wg.Wait()
-}
-
-func order(dir string, entries []files.Entry) error {
-	slices.SortFunc(entries, func(a, b files.Entry) int { return strings.Compare(a.Name, b.Name) })
-	for i, e := range entries {
-		if e.Name == "" || e.Name == "." || e.Name == ".." || strings.ContainsAny(e.Name, "/\x00") ||
-			i > 0 && e.Name == entries[i-1].Name || e.Size < 0 ||
-			e.Kind != files.File && e.Kind != files.Link && e.Kind != files.Dir && e.Kind != files.Other {
-			return &files.Error{Code: files.Invalid, Path: dir}
-		}
-	}
-	return nil
-}
 
 func (s *scan) children(group []folder, tree *api.Difference) {
 	visit := func() {

@@ -20,6 +20,14 @@ func ProbeMount(ctx context.Context, folder string) error {
 }
 
 func (f *FS) ListCompare(ctx context.Context, dir string) ([]files.Entry, error) {
+	skip, err := f.ComparisonSkips(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	return f.list(ctx, dir, unix.O_NOFOLLOW, skip)
+}
+
+func (f *FS) ComparisonSkips(ctx context.Context, dir string) (map[string]bool, error) {
 	table, err := f.table(ctx)
 	if err != nil {
 		return nil, files.Wrap(dir, err)
@@ -40,5 +48,5 @@ func (f *FS) ListCompare(ctx context.Context, dir string) ([]files.Entry, error)
 	if folder == f.DataDir {
 		skip["Trash"] = true
 	}
-	return f.list(ctx, dir, unix.O_NOFOLLOW, skip)
+	return skip, nil
 }

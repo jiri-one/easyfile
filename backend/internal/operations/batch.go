@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -44,6 +45,7 @@ func (p *walk) readFolders(ctx context.Context, group []folderScan) {
 			req := make([]remote.BatchItem, len(chunk))
 			for i, f := range chunk {
 				req[i].Path = f.parent.source().Path
+				req[i].Compare = p.spec.Kind == api.Sync
 			}
 			var err error
 			reply, err = peer.Batch(ctx, "list", req)
@@ -58,8 +60,8 @@ func (p *walk) readFolders(ctx context.Context, group []folderScan) {
 			f := &chunk[i]
 			t := f.parent
 			if reply == nil || reply[i].Separate {
-				if disk, ok := t.place().(*local.FS); ok && p.spec.Kind == api.Sync {
-					f.entries, f.err = disk.ListCompare(ctx, t.source().Path)
+				if p.spec.Kind == api.Sync {
+					f.entries, f.err = compare.List(ctx, t.place(), t.source().Path)
 				} else {
 					f.entries, f.err = local.ListTree(ctx, t.place(), t.source().Path)
 				}

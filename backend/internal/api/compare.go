@@ -32,3 +32,8 @@ type CompareDone struct {
 	Left  int64 `json:"left"`
 	Right int64 `json:"right"`
 }
+
+type Checksum struct {
+	SHA256 string `json:"sha256,omitempty"`
+	Error  *Error `json:"error,omitempty"`
+}

@@ -176,6 +176,14 @@ func (f *ticketFS) Stat(ctx context.Context, p string) (files.Details, error) {
 }
 
 func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
+	return f.list(ctx, p, false)
+}
+
+func (f *ticketFS) ListCompare(ctx context.Context, p string) ([]files.Entry, error) {
+	return f.list(ctx, p, true)
+}
+
+func (f *ticketFS) list(ctx context.Context, p string, compare bool) ([]files.Entry, error) {
 	if len(f.access.Names) > 0 && f.access.Paths[p] {
 		return nil, unauthorized
 	}
@@ -184,6 +192,13 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 		return nil, err
 	}
 	defer root.Close()
+	var skip map[string]bool
+	if compare {
+		skip, err = f.disk.ComparisonSkips(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+	}
 	dir, err := root.OpenRoot(rel)
 	if err != nil {
 		return nil, files.Wrap(p, err)
@@ -205,12 +220,16 @@ func (f *ticketFS) List(ctx context.Context, p string) ([]files.Entry, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if skip[name] {
+			out = append(out, files.Entry{Name: local.Encode(name), Kind: files.Other})
+			continue
+		}
 		if network[name] {
 			out = append(out, files.Entry{Name: local.Encode(name), Kind: files.Dir})
 			continue
 		}
 		d, err := f.detail(dir, name, local.Encode(name), card)
-		if errors.Is(err, os.ErrNotExist) {
+		if !compare && errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {

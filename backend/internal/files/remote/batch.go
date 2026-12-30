@@ -14,6 +14,7 @@ const BatchSize = 16
 const SmallFile = 4096
 
 type BatchItem struct {
+	Compare  bool   `json:"compare,omitempty"`
 	Path     string `json:"path"`
 	Mode     uint32 `json:"mode,omitempty"`
 	Modified int64  `json:"modified,omitempty"`

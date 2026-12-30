@@ -114,6 +114,9 @@ func (c *Client) request(ctx context.Context, method, endpoint string, q url.Val
 		return resp, nil
 	}
 	defer resp.Body.Close()
+	if endpoint == "checksums" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+		return nil, &files.Error{Code: files.UpdateNeeded}
+	}
 	if resp.StatusCode == http.StatusPreconditionFailed && match != "" {
 		return nil, &files.Error{Code: files.Invalid, Path: q.Get("path"), Err: errors.New("file changed after scan")}
 	}

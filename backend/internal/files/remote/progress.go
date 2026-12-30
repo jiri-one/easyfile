@@ -108,22 +108,22 @@ func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*htt
 	})
 	stop := func() { timer.Stop(); cancel() }
 	resp, err := c.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
-	if err == nil && req.URL.Path == "/v1/search" {
-		// A search can return headers long before the first match.
+	if err == nil && (req.URL.Path == "/v1/search" || req.URL.Path == "/v1/checksums") {
+		// The first match or digest can take longer than the connection timeout.
 		detach := context.AfterFunc(req.Context(), stop)
-		resp.Body = &searchBody{resp.Body, func() { detach(); stop() }}
+		resp.Body = &streamBody{resp.Body, func() { detach(); stop() }}
 	} else {
 		stop()
 	}
 	return resp, err
 }
 
-type searchBody struct {
+type streamBody struct {
 	io.ReadCloser
 	stop func()
 }
 
-func (b *searchBody) Read(p []byte) (int, error) {
+func (b *streamBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil {
 		b.stop()
@@ -131,7 +131,7 @@ func (b *searchBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (b *searchBody) Close() error {
+func (b *streamBody) Close() error {
 	b.stop()
 	return b.ReadCloser.Close()
 }

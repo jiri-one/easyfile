@@ -6,6 +6,7 @@ import (
 	"path"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -48,7 +49,11 @@ func (s *Server) batch(w http.ResponseWriter, r *http.Request) {
 			name := path.Clean(q.Path)
 			switch action {
 			case "list":
-				result.Entries, err = place.List(ctx, name)
+				if q.Compare {
+					result.Entries, err = compare.List(ctx, place, name)
+				} else {
+					result.Entries, err = place.List(ctx, name)
+				}
 				if err != nil {
 					result.Entries = nil
 				}

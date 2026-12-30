@@ -12,6 +12,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 )
 
 var readers = make(chan struct{}, 2)
@@ -59,32 +60,55 @@ type digest struct {
 	err error
 }
 
-func (s *scan) contents(rows []api.Difference) {
-	var sums [2][]digest
-	var wg sync.WaitGroup
-	for i := range s.sides {
-		side := &s.sides[i]
-		sums[i] = make([]digest, len(rows))
-		wg.Go(func() {
-			for j, row := range rows {
-				if s.ctx.Err() != nil {
-					return
-				}
-				d := &sums[i][j]
-				d.sum, d.err = Checksum(s.ctx, side.place, path.Join(side.root, row.Path), &s.bytes)
-				if files.CodeOf(d.err) == files.Offline {
-					s.stop()
-					return
-				}
+func (s *scan) sums(i int, rows []api.Difference) <-chan digest {
+	side := &s.sides[i]
+	out := make(chan digest, 16)
+	go func() {
+		defer close(out)
+		emit := func(sum string, err error) {
+			if files.CodeOf(err) == files.Offline {
+				s.stop()
+				return
 			}
-		})
-	}
-	wg.Wait()
-	for j, d := range rows {
+			select {
+			case out <- digest{sum, err}:
+			case <-s.ctx.Done():
+			}
+		}
+		if peer, ok := side.place.(*remote.Client); ok {
+			paths := make([]string, len(rows))
+			for j, row := range rows {
+				paths[j] = path.Join(side.root, row.Path)
+			}
+			err := peer.Checksums(s.ctx, paths, func(j int, sum string, err error) {
+				if err == nil {
+					s.bytes.Add(rows[j].Left.Size)
+				}
+				emit(sum, err)
+			})
+			if err != nil {
+				s.stop()
+			}
+			return
+		}
+		for _, row := range rows {
+			if s.ctx.Err() != nil {
+				return
+			}
+			sum, err := Checksum(s.ctx, side.place, path.Join(side.root, row.Path), &s.bytes)
+			emit(sum, err)
+		}
+	}()
+	return out
+}
+
+func (s *scan) contents(rows []api.Difference) {
+	left, right := s.sums(0, rows), s.sums(1, rows)
+	for _, d := range rows {
+		a, b := <-left, <-right
 		if s.ctx.Err() != nil {
 			return
 		}
-		a, b := sums[0][j], sums[1][j]
 		switch {
 		case a.err != nil:
 			s.problem(d.Path, 0, a.err)
@@ -96,4 +120,7 @@ func (s *scan) contents(rows []api.Difference) {
 			s.send(d)
 		}
 	}
+	// A broken response can end just after its last line.
+	<-left
+	<-right
 }

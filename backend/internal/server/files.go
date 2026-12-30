@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/compare"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
@@ -41,6 +42,7 @@ func (s *Server) registerFiles() {
 	s.Mux.HandleFunc("POST /v1/localpath", s.file(s.localPath))
 	s.Mux.HandleFunc("POST /v1/search", s.search)
 	s.Mux.HandleFunc("POST /v1/compare", s.compare)
+	s.Mux.HandleFunc("POST /v1/checksums", s.checksums)
 }
 
 type replacement string
@@ -134,6 +136,10 @@ func (s *Server) places(w http.ResponseWriter, r *http.Request) {
 }
 
 func list(ctx context.Context, req *fileRequest) (any, error) {
+	if req.request.URL.Query().Get("compare") == "1" && Machine(ctx) != "" {
+		entries, err := compare.List(ctx, req.place, req.Path)
+		return api.Listing{Path: req.Path, Entries: entries}, err
+	}
 	if provider, ok := req.place.(interface {
 		Listing(context.Context, string) (api.Listing, error)
 	}); ok {
