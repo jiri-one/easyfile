@@ -373,6 +373,27 @@ void main() {
     },
   );
 
+  testWidgets('a comparison cannot fall back to an unchecked delete', (
+    tester,
+  ) async {
+    final context = await mount(tester, backend, child: const JobsIndicator());
+    backend.jobs = [
+      job(
+        JobState.done,
+        kind: JobKind.trash,
+        error: 'no_trash',
+        base: const Location('/source', fs: 'nas'),
+        finished: DateTime.now().microsecondsSinceEpoch * 1000,
+      ),
+    ];
+    backend.update();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Delete permanently'), findsNothing);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete permanently'), findsNothing);
+  });
+
   testWidgets('only a new trash failure offers permanent deletion once', (
     tester,
   ) async {
@@ -455,6 +476,24 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining('Finished'), findsOneWidget);
     expect(find.textContaining('%'), findsNothing);
+  });
+
+  testWidgets('sync shows the two folders even for a nested source', (
+    tester,
+  ) async {
+    backend.jobs = [
+      job(
+        JobState.running,
+        kind: JobKind.sync,
+        base: const Location('/source', fs: 'nas'),
+      ),
+    ];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    expect(find.text('From  Storage:/source'), findsOneWidget);
+    expect(find.text('To  /target'), findsOneWidget);
+    expect(find.textContaining('Storage:/source/test.txt'), findsNothing);
   });
 
   testWidgets('a job says when only the disk is still busy', (tester) async {

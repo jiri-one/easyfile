@@ -140,11 +140,15 @@ class CompareController extends ChangeNotifier {
   }
 
   final _jobs = <String, Job>{};
+  final _forgotten = <String>{};
+  StreamSubscription<String>? _removed;
   bool _starting = false;
   bool _closed = false;
   Object? jobError;
   bool get busy => _starting || _jobs.isNotEmpty;
-  Iterable<Job> get jobs => _jobs.values;
+  Iterable<Job> get jobs => _jobs.values.where(
+    (job) => job.state.isFinished || !_forgotten.contains(job.id),
+  );
   bool get finished =>
       !_starting && _jobs.isNotEmpty && jobs.every((j) => j.state.isFinished);
 
@@ -152,18 +156,24 @@ class CompareController extends ChangeNotifier {
     if (approved != plan || _closed) return;
     _starting = true;
     jobError = null;
+    backend.addListener(_updated);
+    _removed = backend.removedJobs.listen((id) {
+      if (_starting || _jobs.containsKey(id)) _forgotten.add(id);
+      if (_jobs.containsKey(id)) _flush();
+    });
     notifyListeners();
     try {
       for (final spec in approved.jobs) {
         final job = await backend.client.start(spec);
         _jobs[job.id] = job;
+        if (!_closed) _updated();
       }
     } catch (error) {
       jobError = error;
     } finally {
       _starting = false;
       if (!_closed) {
-        if (_jobs.isNotEmpty) backend.addListener(_updated);
+        if (_jobs.isEmpty) _unfollow();
         _updated(initial: true);
       }
     }
@@ -172,7 +182,12 @@ class CompareController extends ChangeNotifier {
   void _updated({bool initial = false}) {
     var changed = initial;
     for (final job in backend.jobs) {
-      if (!_jobs.containsKey(job.id) || identical(_jobs[job.id], job)) continue;
+      final previous = _jobs[job.id];
+      if (previous == null ||
+          previous.state.isFinished ||
+          identical(previous, job)) {
+        continue;
+      }
       _jobs[job.id] = job;
       changed = true;
     }
@@ -184,12 +199,19 @@ class CompareController extends ChangeNotifier {
     }
   }
 
+  void _unfollow() {
+    backend.removeListener(_updated);
+    _removed?.cancel();
+    _removed = null;
+    _forgotten.clear();
+  }
+
   void refresh() {
     if (!finished || _closed) return;
-    backend.removeListener(_updated);
     for (final job in jobs) {
       jobError ??= job.errors.firstOrNull;
     }
+    _unfollow();
     _jobs.clear();
     compare();
   }
@@ -198,7 +220,7 @@ class CompareController extends ChangeNotifier {
   void dispose() {
     _closed = true;
     _cancel();
-    backend.removeListener(_updated);
+    _unfollow();
     super.dispose();
   }
 }

@@ -17,6 +17,7 @@ class Backend extends ChangeNotifier {
   final _tried = <String>{};
   final _changes = StreamController<Location>.broadcast();
   final _finished = StreamController<Job>.broadcast();
+  final _removed = StreamController<String>.broadcast();
   final _paired = StreamController<Device>.broadcast();
   Set<Location> _watched = {};
   WebSocket? _socket;
@@ -43,6 +44,7 @@ class Backend extends ChangeNotifier {
   }
 
   Stream<Job> get finishedJobs => _finished.stream;
+  Stream<String> get removedJobs => _removed.stream;
   Stream<Device> get pairedDevices => _paired.stream;
 
   set watched(Set<Location> folders) {
@@ -71,7 +73,12 @@ class Backend extends ChangeNotifier {
       notifyListeners();
       await for (final message in socket) {
         if (_closed) return;
-        _receive(BackendEvent.fromJson(jsonDecode(message as String) as Json));
+        _receive(
+          BackendEvent.fromJson(
+            jsonDecode(message as String) as Json,
+            jobs: _jobs,
+          ),
+        );
       }
     } on IOException {
       // The service can be restarted while the app stays open.
@@ -102,6 +109,7 @@ class Backend extends ChangeNotifier {
       case JobRemoved(:final id):
         _jobs.remove(id);
         _reported.remove(id);
+        _removed.add(id);
       case ConnectionEvent(:final connection):
         _connections[connection.id] = connection;
         if (connection.state != ConnectionState.offline) {
@@ -126,6 +134,7 @@ class Backend extends ChangeNotifier {
     _socket?.close();
     _changes.close();
     _finished.close();
+    _removed.close();
     _paired.close();
     client.close();
     super.dispose();

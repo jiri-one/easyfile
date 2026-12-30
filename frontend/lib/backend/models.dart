@@ -339,7 +339,7 @@ Progress _progress(Object? json) => switch (json) {
 };
 
 class Job {
-  Job.fromJson(Json json)
+  Job.fromJson(Json json, {Job? previous})
     : id = json['id'] as String,
       kind = JobKind.values.byName(json['kind'] as String),
       undo = json['undo'] as String?,
@@ -348,7 +348,9 @@ class Job {
       base = json['base'] == null
           ? null
           : Location.fromJson(json['base'] as Json),
-      sources = _list(json['sources'], Location.fromJson),
+      sources = json['sources'] == null
+          ? previous?.sources ?? const []
+          : _list(json['sources'], Location.fromJson),
       dest = switch (json['dest']) {
         final Json dest => Location.fromJson(dest),
         _ => null,
@@ -659,8 +661,13 @@ class CompareDone extends CompareEvent {
 }
 
 sealed class BackendEvent {
-  static BackendEvent? fromJson(Json json) => switch (json) {
-    {'type': 'job', 'job': final Json job} => JobEvent(Job.fromJson(job)),
+  static BackendEvent? fromJson(
+    Json json, {
+    Map<String, Job> jobs = const {},
+  }) => switch (json) {
+    {'type': 'job', 'job': final Json job} => JobEvent(
+      Job.fromJson(job, previous: jobs[job['id']]),
+    ),
     {'type': 'job_removed', 'id': final String id} => JobRemoved(id),
     {'type': 'connection', 'connection': final Json connection} =>
       ConnectionEvent(Connection.fromJson(connection)),

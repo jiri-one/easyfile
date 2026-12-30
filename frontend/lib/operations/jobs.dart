@@ -25,6 +25,7 @@ Future<void> _act(BuildContext context, Future<void> Function() action) async {
 
 bool _unavailable(Job job) =>
     job.kind == JobKind.trash &&
+    job.base == null &&
     (job.state == JobState.done || job.state == JobState.failed) &&
     job.errors.isNotEmpty &&
     job.errorCount == job.errors.length &&
@@ -228,10 +229,11 @@ String _machine(BuildContext context, String fs) => switch (fs) {
 
 String jobStatus(BuildContext context, Job job) {
   final t = AppLocalizations.of(context);
-  late final other = [
-    if (job.dest != null) job.dest!.fs,
-    for (final f in job.sources) f.fs,
-  ].where((fs) => fs != job.machine && fs != local).firstOrNull;
+  late final other = [?job.dest, ?job.base]
+      .followedBy(job.sources)
+      .map((f) => f.fs)
+      .where((fs) => fs != job.machine && fs != local)
+      .firstOrNull;
   return switch (job.state) {
     JobState.scanning => t.jobScanning,
     JobState.running when job.flushing => t.jobFlushing,
@@ -266,7 +268,8 @@ class _JobView extends StatelessWidget {
     final bytes = job.bytes;
     final rate = job.speed;
     final files = job.files;
-    final first = job.sources.firstOrNull;
+    final base = job.kind == JobKind.sync ? job.base : null;
+    final first = base ?? job.sources.firstOrNull;
     final finished = state.isFinished
         ? fmt.date(DateTime.fromMicrosecondsSinceEpoch(job.finished ~/ 1000))
         : '';
@@ -280,7 +283,7 @@ class _JobView extends StatelessWidget {
         ),
         if (first != null)
           Text(
-            '${t.jobFrom}  ${address(first)}${job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
+            '${t.jobFrom}  ${address(first)}${base == null && job.sources.length > 1 ? ' (+${fmt.number(job.sources.length - 1)})' : ''}',
           ),
         if (job.dest case final dest?) Text('${t.jobTo}  ${address(dest)}'),
         if (!state.isFinished || first == null)

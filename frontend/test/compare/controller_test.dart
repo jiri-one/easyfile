@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/compare/controller.dart';
 import 'package:easyfile/compare/plan.dart';
@@ -102,6 +104,34 @@ void main() {
       expect(controller.rows.current!.path, 'x');
       expect(controller.running, isFalse);
       expect(controller.plan, isNull);
+    },
+  );
+
+  testWidgets(
+    'a finished job dismissed during the next request stays finished',
+    (tester) async {
+      await controller.compare();
+      client.send([item('x'), Difference('y', right: file('y')), done]);
+      await tester.pump();
+      client.slowStart = Completer<void>();
+      final started = controller.start(controller.plan!);
+      client.slowStart!.complete();
+      client.slowStart = Completer<void>();
+      await tester.pump();
+      expect(client.starts, hasLength(2));
+      backend.jobs = [job(JobState.done, error: 'denied')];
+      backend.update();
+      backend.jobs = [];
+      backend.update();
+      expect(controller.finished, isFalse);
+      client.slowStart!.complete();
+      await started;
+      backend.jobs = [job(JobState.done, id: '2')];
+      backend.update();
+      expect(controller.finished, isTrue);
+      controller.refresh();
+      expect(client.comparisons, hasLength(2));
+      expect((controller.jobError as BackendError).code, ErrorCode.denied);
     },
   );
 
