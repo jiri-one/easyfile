@@ -37,6 +37,8 @@ python3 scripts/linux_desktop.py --install
 
 Příkaz sestaví aplikaci i s backendem a přidá EasyFile mezi vaše aplikace. Backend si aplikace spouští sama. Po `git pull` se nová verze sestaví při dalším spuštění.
 
+Ostatní programy dál otevírají složky ve vašem dosavadním správci souborů. Aby používaly EasyFile, spusťte `xdg-mime default one.jiri.easyfile.desktop inode/directory`.
+
 ### Server
 
 Backend je jediný program bez závislostí. Službu pro systemd i kontejner popisuje [návod pro server](backend/packaging/README.md) (anglicky).

@@ -37,6 +37,8 @@ python3 scripts/linux_desktop.py --install
 
 This builds the app and its backend and adds EasyFile to your applications. The app starts the backend itself. After `git pull`, the next start builds the new version.
 
+Other programs keep opening folders in your current file manager. To let them use EasyFile, run `xdg-mime default one.jiri.easyfile.desktop inode/directory`.
+
 ### Server
 
 The backend is one program without dependencies. [Run EasyFile on a server](backend/packaging/README.md) describes a systemd service and a container.

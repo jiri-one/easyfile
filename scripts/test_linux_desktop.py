@@ -369,9 +369,10 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse((prefix / 'share/mime').exists())
         self.assertFalse((self.home / 'config/mimeapps.list').exists())
         self.assertFalse((self.home / 'config/autostart').exists())
+        query = ['xdg-mime', 'query', 'default', 'inode/directory']
         self.assertEqual([call.args[0] for call in run.call_args_list], [
-            ['desktop-file-validate', str(entry)],
-            ['update-desktop-database', str(entry.parent)],
+            query, ['desktop-file-validate', str(entry)],
+            ['update-desktop-database', str(entry.parent)], query,
         ])
         self.assertEqual(entry.read_text(encoding='utf-8').splitlines(), [
             '[Desktop Entry]', 'Type=Application', 'Name=EasyFile',
@@ -388,6 +389,22 @@ class DesktopTests(unittest.TestCase):
         launcher.write_text('other app', encoding='utf-8')
         with self.assertRaisesRegex(RuntimeError, 'another installation'):
             desktop.install(prefix, release)
+
+    def test_install_leaves_folders_to_the_program_of_the_user(self):
+        release = self.current().parent
+        own, other = f'{desktop.APP_ID}.desktop', 'other.desktop'
+        for before, after, restored in ((other, own, True), (other, other, False), (own, own, False), ('', own, False)):
+            answers, calls = iter((before, after)), []
+
+            def run(command, **_):
+                calls.append(command)
+                return subprocess.CompletedProcess(command, 0, next(answers) if 'query' in command else '')
+
+            with self.subTest(before=before, after=after), patch.object(
+                desktop.shutil, 'which', side_effect=lambda cmd: cmd,
+            ), patch.object(desktop.subprocess, 'run', side_effect=run):
+                desktop.install(self.home / 'installed', release)
+                self.assertEqual(['xdg-mime', 'default', before, 'inode/directory'] in calls, restored)
 
 
 if __name__ == '__main__':

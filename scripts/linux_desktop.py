@@ -269,7 +269,13 @@ def desktop_quote(value):
     return '"' + escaped.replace('\\', '\\\\').replace('%', '%%') + '"'
 
 
+def folder_program():
+    if command := shutil.which('xdg-mime'):
+        return subprocess.run([command, 'query', 'default', 'inode/directory'], stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
 def install(prefix, release):
+    before = folder_program()
     launcher = prefix / 'bin' / BINARY
     desktop = prefix / DESKTOP
     icon = prefix / ICON
@@ -299,6 +305,9 @@ def install(prefix, release):
     ):
         if executable := shutil.which(command):
             subprocess.run([executable, str(path)], check=True)
+    # Without a choice of the user, the system opens folders in the program installed last.
+    if before and before != desktop.name and folder_program() == desktop.name:
+        subprocess.run([shutil.which('xdg-mime'), 'default', before, 'inode/directory'], check=True)
     return desktop
 
 
