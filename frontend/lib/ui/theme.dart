@@ -88,6 +88,7 @@ ThemeData fileTheme({
     dividerColor: rule,
     iconTheme: const IconThemeData(color: ink),
     scrollbarTheme: const ScrollbarThemeData(
+      thumbVisibility: WidgetStatePropertyAll(true),
       thumbColor: WidgetStatePropertyAll(secondaryInk),
     ),
     pageTransitionsTheme: PageTransitionsTheme(

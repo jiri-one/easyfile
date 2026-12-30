@@ -1,20 +1,22 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:easyfile/app.dart';
 import 'package:easyfile/backend/client.dart';
 import 'package:easyfile/backend/models.dart';
-import 'package:easyfile/main.dart' as app;
+import 'package:easyfile/main.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/panels/table.dart';
+import 'package:easyfile/platform/host.dart';
 import 'package:easyfile/ui/ui.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'driver.dart';
 
-class _Binding extends WidgetsFlutterBinding
-    with TestDefaultBinaryMessengerBinding {}
+class _Binding extends StillBinding with TestDefaultBinaryMessengerBinding {}
 
 final env = Platform.environment;
 final root = env['EASYFILE_TEST_ROOT'] ?? '';
@@ -147,6 +149,16 @@ Future<void> choose(String label, {Finder? target}) async {
   throw StateError('Could not reach $label by Tab');
 }
 
+Future<void> still() async {
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  final last = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+  await Future<void>.delayed(const Duration(milliseconds: 600));
+  check(
+    SchedulerBinding.instance.currentSystemFrameTimeStamp == last,
+    'a screen that draws only when something happens',
+  );
+}
+
 Future<void> panels() async {
   await until(
     'back to panels',
@@ -225,6 +237,7 @@ Future<void> everyday() async {
   await press('Tab');
   await go(out);
   await press('Tab F7');
+  await still();
   await enter('notes');
   await see('notes  ');
   await press('Enter');
@@ -735,7 +748,7 @@ Future<void> main() async {
       failure ??= details;
       FlutterError.presentError(details);
     };
-    await app.main();
+    runApp(EasyFile(await createHost()));
     await screen.pump();
     if (phase != 'resume') {
       await until(

@@ -89,6 +89,28 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'the next page is drawn once',
+    (tester) async {
+      final client = TestClient()
+        ..entries = [for (var i = 0; i < 100; i++) file('$i')];
+      final backend = TestBackend(client);
+      final tabs = PanelTabs(backend, const Location('/home'), hidden: false);
+      addTearDown(backend.dispose);
+      addTearDown(tabs.dispose);
+      await showPanel(tester, tabs, (_) {});
+      tabs.panel.move(2 * tabs.panel.page);
+      await tester.pump();
+      expect(tester.binding.hasScheduledFrame, false);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+    semanticsEnabled: false,
+  );
+
   testWidgets('a screen reader distinguishes marked rows from the cursor', (
     tester,
   ) async {
