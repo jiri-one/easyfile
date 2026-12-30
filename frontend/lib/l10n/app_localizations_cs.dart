@@ -46,6 +46,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdCommandLine => 'Příkazový řádek';
 
   @override
+  String get cmdCompare => 'Porovnat složky';
+
+  @override
   String get cmdConnections => 'Připojení';
 
   @override
@@ -284,6 +287,109 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get cmdZoomReset => 'Výchozí velikost textu';
+
+  @override
+  String get compareBoth => 'Oběma směry';
+
+  @override
+  String get compareChange => 'Akce';
+
+  @override
+  String get compareChoose => 'Zvolit akci';
+
+  @override
+  String get compareContent => 'Porovnat obsah';
+
+  @override
+  String get compareDelete => 'Smazat přebývající trvale';
+
+  @override
+  String get compareDifferent => 'Nechat beze změny';
+
+  @override
+  String compareEmpty(Object folder) {
+    return 'Složka $folder je prázdná. Disk možná není připojený.';
+  }
+
+  @override
+  String get compareEqual => 'Složky jsou stejné.';
+
+  @override
+  String get compareExtras => 'Přebývající do koše';
+
+  @override
+  String get compareHint => '← nebo → kopíruje, Delete odstraní, F3 zobrazí';
+
+  @override
+  String get compareIgnore => 'Vynechat';
+
+  @override
+  String get compareIgnored =>
+      'Některé položky byly vynechány. Tuto složku nelze odstranit.';
+
+  @override
+  String get compareLeft => 'Doleva';
+
+  @override
+  String get compareMismatch => 'Položky mají různý typ.';
+
+  @override
+  String get compareOffline =>
+      'Porovnání se přerušilo. Zkontrolujte připojení a zkuste to znovu.';
+
+  @override
+  String get comparePattern => 'Zkontrolujte názvy k vynechání.';
+
+  @override
+  String get comparePermanent => 'Smazat natrvalo';
+
+  @override
+  String compareProgress(Object count) {
+    return 'Zkontrolováno souborů: $count';
+  }
+
+  @override
+  String compareReplace(Object count) {
+    return 'Souborů k nahrazení: $count';
+  }
+
+  @override
+  String get compareResults =>
+      'Otevřete v obou panelech složku. Výsledky hledání nelze porovnat.';
+
+  @override
+  String get compareRight => 'Doprava';
+
+  @override
+  String compareSame(Object count) {
+    return 'Shodné: $count';
+  }
+
+  @override
+  String get compareSameFolder =>
+      'Oba panely ukazují stejnou složku. V jednom z nich otevřete jinou.';
+
+  @override
+  String compareSelected(Object count) {
+    return 'Vybráno: $count';
+  }
+
+  @override
+  String get compareStart => 'Spustit';
+
+  @override
+  String get compareStopped =>
+      'Porovnání zastaveno. Pro pokračování porovnejte znovu.';
+
+  @override
+  String get compareSummary => 'Přehled změn';
+
+  @override
+  String get compareSwitch => 'Přepnout verzi';
+
+  @override
+  String get compareUpdate =>
+      'Aktualizujte EasyFile na obou zařízeních a porovnejte znovu.';
 
   @override
   String get connAccess => 'Povolit spárovaným zařízením přístup k souborům';

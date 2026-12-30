@@ -46,6 +46,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdCommandLine => 'Command line';
 
   @override
+  String get cmdCompare => 'Compare folders';
+
+  @override
   String get cmdConnections => 'Connections';
 
   @override
@@ -284,6 +287,108 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cmdZoomReset => 'Default text size';
+
+  @override
+  String get compareBoth => 'Both ways';
+
+  @override
+  String get compareChange => 'Action';
+
+  @override
+  String get compareChoose => 'Choose action';
+
+  @override
+  String get compareContent => 'Compare contents';
+
+  @override
+  String get compareDelete => 'Delete extras permanently';
+
+  @override
+  String get compareDifferent => 'Keep both unchanged';
+
+  @override
+  String compareEmpty(Object folder) {
+    return '$folder is empty. Its disk may be disconnected.';
+  }
+
+  @override
+  String get compareEqual => 'The folders are the same.';
+
+  @override
+  String get compareExtras => 'Extra files to the trash';
+
+  @override
+  String get compareHint => '← or → to copy, Delete to remove, F3 to view';
+
+  @override
+  String get compareIgnore => 'Leave out';
+
+  @override
+  String get compareIgnored =>
+      'Some items were left out. This folder cannot be removed.';
+
+  @override
+  String get compareLeft => 'To the left';
+
+  @override
+  String get compareMismatch => 'The two items are of different types.';
+
+  @override
+  String get compareOffline =>
+      'Comparison interrupted. Check the connection and try again.';
+
+  @override
+  String get comparePattern => 'Check the names to leave out.';
+
+  @override
+  String get comparePermanent => 'Delete for good';
+
+  @override
+  String compareProgress(Object count) {
+    return 'Files checked: $count';
+  }
+
+  @override
+  String compareReplace(Object count) {
+    return 'Files to replace: $count';
+  }
+
+  @override
+  String get compareResults =>
+      'Open a folder in each panel. Search results cannot be compared.';
+
+  @override
+  String get compareRight => 'To the right';
+
+  @override
+  String compareSame(Object count) {
+    return 'Same: $count';
+  }
+
+  @override
+  String get compareSameFolder =>
+      'Both panels show the same folder. Open a different folder in one panel.';
+
+  @override
+  String compareSelected(Object count) {
+    return 'Selected: $count';
+  }
+
+  @override
+  String get compareStart => 'Start';
+
+  @override
+  String get compareStopped => 'Comparison stopped. Compare again to continue.';
+
+  @override
+  String get compareSummary => 'Review changes';
+
+  @override
+  String get compareSwitch => 'Switch versions';
+
+  @override
+  String get compareUpdate =>
+      'Update EasyFile on both machines and compare again.';
 
   @override
   String get connAccess => 'Allow paired machines to access files';

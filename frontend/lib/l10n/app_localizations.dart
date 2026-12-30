@@ -167,6 +167,12 @@ abstract class AppLocalizations {
   /// **'Command line'**
   String get cmdCommandLine;
 
+  /// No description provided for @cmdCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare folders'**
+  String get cmdCompare;
+
   /// No description provided for @cmdConnections.
   ///
   /// In en, this message translates to:
@@ -646,6 +652,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Default text size'**
   String get cmdZoomReset;
+
+  /// No description provided for @compareBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'Both ways'**
+  String get compareBoth;
+
+  /// No description provided for @compareChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Action'**
+  String get compareChange;
+
+  /// No description provided for @compareChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose action'**
+  String get compareChoose;
+
+  /// No description provided for @compareContent.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare contents'**
+  String get compareContent;
+
+  /// No description provided for @compareDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete extras permanently'**
+  String get compareDelete;
+
+  /// No description provided for @compareDifferent.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep both unchanged'**
+  String get compareDifferent;
+
+  /// No description provided for @compareEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'{folder} is empty. Its disk may be disconnected.'**
+  String compareEmpty(Object folder);
+
+  /// No description provided for @compareEqual.
+  ///
+  /// In en, this message translates to:
+  /// **'The folders are the same.'**
+  String get compareEqual;
+
+  /// No description provided for @compareExtras.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra files to the trash'**
+  String get compareExtras;
+
+  /// No description provided for @compareHint.
+  ///
+  /// In en, this message translates to:
+  /// **'← or → to copy, Delete to remove, F3 to view'**
+  String get compareHint;
+
+  /// No description provided for @compareIgnore.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave out'**
+  String get compareIgnore;
+
+  /// No description provided for @compareIgnored.
+  ///
+  /// In en, this message translates to:
+  /// **'Some items were left out. This folder cannot be removed.'**
+  String get compareIgnored;
+
+  /// No description provided for @compareLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'To the left'**
+  String get compareLeft;
+
+  /// No description provided for @compareMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'The two items are of different types.'**
+  String get compareMismatch;
+
+  /// No description provided for @compareOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Comparison interrupted. Check the connection and try again.'**
+  String get compareOffline;
+
+  /// No description provided for @comparePattern.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the names to leave out.'**
+  String get comparePattern;
+
+  /// No description provided for @comparePermanent.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete for good'**
+  String get comparePermanent;
+
+  /// No description provided for @compareProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Files checked: {count}'**
+  String compareProgress(Object count);
+
+  /// No description provided for @compareReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Files to replace: {count}'**
+  String compareReplace(Object count);
+
+  /// No description provided for @compareResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a folder in each panel. Search results cannot be compared.'**
+  String get compareResults;
+
+  /// No description provided for @compareRight.
+  ///
+  /// In en, this message translates to:
+  /// **'To the right'**
+  String get compareRight;
+
+  /// No description provided for @compareSame.
+  ///
+  /// In en, this message translates to:
+  /// **'Same: {count}'**
+  String compareSame(Object count);
+
+  /// No description provided for @compareSameFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Both panels show the same folder. Open a different folder in one panel.'**
+  String get compareSameFolder;
+
+  /// No description provided for @compareSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected: {count}'**
+  String compareSelected(Object count);
+
+  /// No description provided for @compareStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get compareStart;
+
+  /// No description provided for @compareStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Comparison stopped. Compare again to continue.'**
+  String get compareStopped;
+
+  /// No description provided for @compareSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Review changes'**
+  String get compareSummary;
+
+  /// No description provided for @compareSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch versions'**
+  String get compareSwitch;
+
+  /// No description provided for @compareUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update EasyFile on both machines and compare again.'**
+  String get compareUpdate;
 
   /// No description provided for @connAccess.
   ///

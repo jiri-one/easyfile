@@ -13,12 +13,14 @@ void main() {
     settings.pinned.add(const Location('/data', fs: 'nas'));
     final first = settings.save();
     settings.showTabs = false;
+    settings.leaveOut = '.git *.tmp';
     settings.editor = (id: 'text', name: 'Editor');
     settings.keyBindings['reload'] = ['Ctrl+R'];
     await Future.wait([first, settings.save()]);
     final again = await Settings.load(folder.path);
     expect(again.pinned, settings.pinned);
     expect(again.showTabs, isFalse);
+    expect(again.leaveOut, '.git *.tmp');
     expect(again.editor, settings.editor);
     expect(again.keyBindings, settings.keyBindings);
   });

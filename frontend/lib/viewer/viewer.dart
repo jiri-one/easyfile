@@ -20,10 +20,12 @@ Future<void> viewFile(
   List<FileRef> files,
   int index, {
   int? offset,
-}) => showSheet<void>(context, (_) => _Viewer(files, index, offset));
+  bool versions = false,
+}) => showSheet<void>(context, (_) => _Viewer(files, index, offset, versions));
 
 class _Viewer extends StatefulWidget {
-  const _Viewer(this.files, this.index, this.offset);
+  const _Viewer(this.files, this.index, this.offset, this.versions);
+  final bool versions;
   final int? offset;
   final List<FileRef> files;
   final int index;
@@ -213,6 +215,9 @@ class _ViewerState extends State<_Viewer> {
     final t = AppLocalizations.of(context);
     return CallbackShortcuts(
       bindings: {
+        if (widget.versions && !_search)
+          const SingleActivator(LogicalKeyboardKey.tab): () =>
+              _open(1 - _index),
         if (_search)
           const SingleActivator(LogicalKeyboardKey.escape): () =>
               _showSearch(false),
@@ -275,8 +280,16 @@ class _ViewerState extends State<_Viewer> {
         },
         autofocus: true,
         child: FilePage(
-          title: _reader.file.name,
+          title: widget.versions
+              ? '${_index == 0 ? t.panelLeft : t.panelRight} · ${_reader.file.name}'
+              : _reader.file.name,
           actions: [
+            if (widget.versions)
+              ToolButton(
+                Icons.swap_horiz,
+                withKeys(t.compareSwitch, 'Tab'),
+                () => _open(1 - _index),
+              ),
             if (!_image)
               ToolButton(
                 Icons.search,

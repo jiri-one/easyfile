@@ -15,6 +15,7 @@ class Settings extends ChangeNotifier {
   bool confirmTrash = true;
   bool deletePermanently = false;
   bool showHidden = false;
+  String leaveOut = '';
   bool showTabs = true;
   bool showCommandLine = true;
   bool showFunctionKeys = true;
@@ -47,6 +48,7 @@ class Settings extends ChangeNotifier {
     confirmTrash = json['confirmTrash'] != false;
     deletePermanently = json['deletePermanently'] == true;
     showHidden = json['showHidden'] == true;
+    leaveOut = json['leaveOut'] as String? ?? '';
     showTabs = json['showTabs'] != false;
     showCommandLine = json['showCommandLine'] != false;
     showFunctionKeys = json['showFunctionKeys'] != false;
@@ -86,6 +88,7 @@ class Settings extends ChangeNotifier {
       'confirmTrash': confirmTrash,
       'deletePermanently': deletePermanently,
       'showHidden': showHidden,
+      'leaveOut': leaveOut,
       'showTabs': showTabs,
       'showCommandLine': showCommandLine,
       'showFunctionKeys': showFunctionKeys,
