@@ -128,51 +128,54 @@ func (f *FS) list(ctx context.Context, dir string, flags int, skip map[string]bo
 	defer handle.Close()
 	network := f.NetworkMounts(ctx, folder)
 	card := f.OnCard(folder)
-	out := make([]files.Entry, 0)
+	var names []string
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		names, err := handle.Readdirnames(256)
+		block, err := handle.Readdirnames(256)
 		if err == io.EOF {
-			return out, nil
+			break
 		}
 		if err != nil {
 			return nil, files.Wrap(dir, err)
 		}
-		for _, name := range names {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if skip[name] {
-				out = append(out, files.Entry{Name: Encode(name), Kind: files.Other})
-				continue
-			}
-			if network[name] {
-				out = append(out, files.Entry{Name: Encode(name), Kind: files.Dir})
-				continue
-			}
-			p := folder + "/" + name
-			info, err := os.Lstat(p)
-			var e files.Entry
-			if err == nil {
-				if card {
-					info = Kept(info, nil, p)
-				}
-				e, err = f.entry(name, info, folder, skip == nil)
-			}
-			if err != nil && skip != nil {
-				return nil, files.Wrap(Encode(p), err)
-			}
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				e = files.Entry{Name: Encode(name), Kind: files.Other}
-			}
-			out = append(out, e)
-		}
+		names = append(names, block...)
 	}
+	out := make([]files.Entry, 0, len(names))
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if skip[name] {
+			out = append(out, files.Entry{Name: Encode(name), Kind: files.Other})
+			continue
+		}
+		if network[name] {
+			out = append(out, files.Entry{Name: Encode(name), Kind: files.Dir})
+			continue
+		}
+		p := folder + "/" + name
+		info, err := os.Lstat(p)
+		var e files.Entry
+		if err == nil {
+			if card {
+				info = Kept(info, nil, p)
+			}
+			e, err = f.entry(name, info, folder, skip == nil)
+		}
+		if err != nil && skip != nil {
+			return nil, files.Wrap(Encode(p), err)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			e = files.Entry{Name: Encode(name), Kind: files.Other}
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
