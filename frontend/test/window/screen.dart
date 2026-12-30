@@ -42,7 +42,9 @@ class Screen {
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
-            child: RepaintBoundary(key: boundary, child: child),
+            child: FileInput(
+              child: RepaintBoundary(key: boundary, child: child),
+            ),
           ),
           home: const FileWindow(home: Location('/home')),
         ),

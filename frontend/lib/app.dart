@@ -153,18 +153,20 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                 ? media.textScaler
                 : TextScaler.linear(media.textScaler.scale(14) / 14 * scale),
           ),
-          child: Platform.isAndroid
-              ? AnnotatedRegion<SystemUiOverlayStyle>(
-                  value: const SystemUiOverlayStyle(
-                    statusBarColor: Colors.white,
-                    statusBarIconBrightness: Brightness.dark,
-                    systemNavigationBarColor: Colors.white,
-                    systemNavigationBarIconBrightness: Brightness.dark,
-                    systemNavigationBarContrastEnforced: false,
-                  ),
-                  child: child!,
-                )
-              : child!,
+          child: FileInput(
+            child: Platform.isAndroid
+                ? AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: const SystemUiOverlayStyle(
+                      statusBarColor: Colors.white,
+                      statusBarIconBrightness: Brightness.dark,
+                      systemNavigationBarColor: Colors.white,
+                      systemNavigationBarIconBrightness: Brightness.dark,
+                      systemNavigationBarContrastEnforced: false,
+                    ),
+                    child: child!,
+                  )
+                : child!,
+          ),
         );
       },
       home: body,

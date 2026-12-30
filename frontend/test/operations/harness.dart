@@ -140,7 +140,7 @@ Future<BuildContext> mount(
           child: MediaQuery.withClampedTextScaling(
             minScaleFactor: scale,
             maxScaleFactor: scale,
-            child: navigator!,
+            child: FileInput(child: navigator!),
           ),
         ),
         home: Scaffold(

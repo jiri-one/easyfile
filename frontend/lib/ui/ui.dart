@@ -13,6 +13,51 @@ bool isPhone(BuildContext context) => MediaQuery.sizeOf(context).width < 600;
 /// A focused field would cover half of the screen with a keyboard.
 bool usesTouch(BuildContext context) => Platform.isAndroid || isPhone(context);
 
+class FileInput extends StatefulWidget {
+  const FileInput({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<FileInput> createState() => _FileInputState();
+}
+
+class _FileInputState extends State<FileInput> {
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
+    super.dispose();
+  }
+
+  KeyEventResult _key(KeyEvent event) {
+    if (event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.escape) {
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space) {
+      final focus = FocusManager.instance.primaryFocus?.context;
+      if (focus != null && Actions.maybeFind<ActivateIntent>(focus) != null) {
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+    child: widget.child,
+  );
+}
+
 /// Scrolls to an error in a long form. The form keeps this widget until the
 /// next attempt, whose new one scrolls again even when it says the same.
 class Revealed extends StatefulWidget {

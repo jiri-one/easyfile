@@ -2,6 +2,7 @@ import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/compare/page.dart';
 import 'package:easyfile/compare/table.dart';
 import 'package:easyfile/settings/settings.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -161,6 +162,82 @@ void main() {
       },
     );
   }
+
+  Future<void> hold(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyDownEvent(key);
+    await tester.pumpAndSettle();
+    await tester.sendKeyRepeatEvent(key);
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(key);
+  }
+
+  testWidgets('a held Enter opens the summary without approving it', (
+    tester,
+  ) async {
+    await open(tester);
+    client.send([a, done]);
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await hold(tester, LogicalKeyboardKey.enter);
+    expect(client.starts, isEmpty);
+    expect(find.text('Files to replace: 1'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(client.starts, hasLength(1));
+  });
+
+  testWidgets('a held Escape stops once and leaves the partial result', (
+    tester,
+  ) async {
+    await open(tester);
+    client.streams.single.add(b);
+    await tester.pump(const Duration(milliseconds: 250));
+    await hold(tester, LogicalKeyboardKey.escape);
+    expect(find.textContaining('Comparison stopped'), findsOneWidget);
+    expect(find.text(b.path), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.byType(CompareTable), findsNothing);
+  });
+
+  testWidgets('Space marks rows repeatedly but activates a button only once', (
+    tester,
+  ) async {
+    await open(tester);
+    client.send([a, b, c, done]);
+    await tester.pumpAndSettle();
+    await hold(tester, LogicalKeyboardKey.space);
+    expect(find.textContaining('Selected:'), findsNothing);
+    await hold(tester, LogicalKeyboardKey.insert);
+    expect(find.text('Selected: 2'), findsOneWidget);
+    Focus.of(tester.element(find.text('Synchronize'))).requestFocus();
+    await tester.pumpAndSettle();
+    await hold(tester, LogicalKeyboardKey.space);
+    expect(client.starts, isEmpty);
+    expect(find.text('Start'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.space);
+    expect(client.starts, hasLength(2));
+  });
+
+  testWidgets('Android lists stop at the edge without a stretch or glow', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      await open(tester, size: phone);
+      client.send([
+        for (var i = 0; i < 40; i++)
+          Difference('file-$i', left: file('file-$i')),
+        done,
+      ]);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, 170));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+      expect(find.byType(GlowingOverscrollIndicator), findsNothing);
+      await tester.pumpAndSettle();
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   testWidgets(
     'Shift extends and shrinks the range, Ctrl+A selects every difference',
