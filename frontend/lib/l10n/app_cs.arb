@@ -120,7 +120,6 @@
   "compareSameFolder": "Oba panely ukazují stejnou složku. V jednom z nich otevřete jinou.",
   "compareSelected": "Vybráno: {count}",
   "compareStart": "Spustit",
-  "compareStartInterrupted": "Spojení se přerušilo. Zkontrolujte seznam úloh a zkuste to s méně soubory.",
   "compareStopped": "Porovnání zastaveno. Pro pokračování porovnejte znovu.",
   "compareSummary": "Přehled změn",
   "compareSwitch": "Přepnout verzi",

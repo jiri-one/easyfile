@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/address.dart';
@@ -22,7 +20,6 @@ String compareError(
 ) {
   final t = AppLocalizations.of(context);
   return switch (problem) {
-    IOException() => t.compareStartInterrupted,
     BackendError(code: ErrorCode.offline) => t.compareOffline,
     BackendError(code: ErrorCode.updateNeeded) => t.compareUpdate,
     BackendError(code: ErrorCode.tooLarge) => t.compareTooLarge,

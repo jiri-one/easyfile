@@ -815,12 +815,6 @@ abstract class AppLocalizations {
   /// **'Start'**
   String get compareStart;
 
-  /// No description provided for @compareStartInterrupted.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection lost. Check Jobs before trying again with fewer files.'**
-  String get compareStartInterrupted;
-
   /// No description provided for @compareStopped.
   ///
   /// In en, this message translates to:

@@ -13,10 +13,7 @@ void main() {
   late BackendClient client;
 
   setUp(() async {
-    final parent = await Directory(
-      '${Directory.current.parent.path}/.ai/compare',
-    ).create(recursive: true);
-    final dir = await parent.createTemp('socket-');
+    final dir = await Directory.systemTemp.createTemp('easyfile-');
     addTearDown(() => dir.delete(recursive: true));
     final path = '${dir.path}/sock';
     server = await HttpServer.bind(
@@ -26,23 +23,6 @@ void main() {
     addTearDown(() => server.close(force: true));
     client = BackendClient(path);
     addTearDown(client.close);
-  });
-
-  test('a job exceeding the byte limit fails before upload', () async {
-    final source = left.child('ž' * 2048);
-    final spec = JobSpec(
-      kind: JobKind.sync,
-      base: left,
-      dest: right,
-      sources: List.filled(16384, source),
-    );
-    client.close();
-    await expectLater(
-      client.start(spec),
-      throwsA(
-        isA<BackendError>().having((e) => e.code, 'code', ErrorCode.tooLarge),
-      ),
-    );
   });
 
   for (final (name, request, body, code) in [

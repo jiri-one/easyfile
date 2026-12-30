@@ -38,12 +38,11 @@ func decodeJob(w http.ResponseWriter, r *http.Request, spec *api.JobSpec) bool {
 		*api.JobSpec
 		Name      *string         `json:"name"`
 		Conflicts *api.Resolution `json:"conflicts"`
-		Replace   *struct{}
 	}{JobSpec: spec}
 	if !decode(w, r, &request) {
 		return false
 	}
-	if request.Replace != nil || spec.Kind == api.Sync && (request.Name != nil || request.Conflicts != nil) {
+	if spec.Kind == api.Sync && (request.Name != nil || request.Conflicts != nil) {
 		writeError(w, invalid)
 		return false
 	}

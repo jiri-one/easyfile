@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -909,8 +910,24 @@ func TestLargePlanLimits(t *testing.T) {
 	debug.SetMemoryLimit(256 << 20)
 	call(t, s, "POST", "jobs", body, 400)
 	debug.SetMemoryLimit(32 << 20)
-	w := call(t, s, "POST", "jobs", body, 413)
-	if !strings.Contains(w.Body.String(), "too_large") {
-		t.Fatal(w.Body)
+	server := httptest.NewServer(s)
+	defer server.Close()
+	conn, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// This client sends the whole body before it reads the answer.
+	body += strings.Repeat(" ", 16<<20)
+	if _, err := fmt.Fprintf(conn, "POST /v1/jobs HTTP/1.1\r\nHost: pc\r\nContent-Length: %d\r\n\r\n%s", len(body), body); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 413 || !strings.Contains(string(answer), "too_large") {
+		t.Fatal(resp.Status, string(answer), err)
 	}
 }

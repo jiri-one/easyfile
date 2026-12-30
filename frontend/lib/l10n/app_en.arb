@@ -120,7 +120,6 @@
   "compareSameFolder": "Both panels show the same folder. Open a different folder in one panel.",
   "compareSelected": "Selected: {count}",
   "compareStart": "Start",
-  "compareStartInterrupted": "Connection lost. Check Jobs before trying again with fewer files.",
   "compareStopped": "Comparison stopped. Compare again to continue.",
   "compareSummary": "Review changes",
   "compareSwitch": "Switch versions",

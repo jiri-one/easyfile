@@ -22,9 +22,6 @@ func TestSyncRequiresCompleteConsent(t *testing.T) {
 		`"seen":{"file":{"source":{"kind":"file","modified":0},"dest":{"kind":"file","size":0,"modified":0}}}`,
 		`"seen":{"file":{"source":{"kind":"file","size":0,"modified":0},"dest":{"kind":"file","size":0}}}`,
 		`"seen":{"file":{"source":{"kind":"file","size":0,"modified":null},"dest":{"kind":"file","size":0,"modified":0}}}`,
-		`"replace":{"file":{"kind":"file","modified":0}}`,
-		`"replace":{"file":{"kind":"file","size":0}}`,
-		`"replace":{"file":{"kind":"file","size":null,"modified":0}}`,
 		`"conflicts":""`, `"name":""`,
 	} {
 		body := fmt.Sprintf(`{"kind":"sync","base":{"path":%q},"sources":[{"path":%q}],"dest":{"path":%q},%s}`, left, left+"/file", right, field)

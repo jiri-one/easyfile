@@ -388,10 +388,6 @@ class AppLocalizationsCs extends AppLocalizations {
   String get compareStart => 'Spustit';
 
   @override
-  String get compareStartInterrupted =>
-      'Spojení se přerušilo. Zkontrolujte seznam úloh a zkuste to s méně soubory.';
-
-  @override
   String get compareStopped =>
       'Porovnání zastaveno. Pro pokračování porovnejte znovu.';
 

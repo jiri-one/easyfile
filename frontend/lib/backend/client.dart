@@ -188,7 +188,7 @@ class BackendClient {
     Future<void>? abort,
   ) async {
     final request = await _open('POST', path);
-    _write(request, _encoder.convert(query));
+    _write(request, query);
     final response = await _close(request, abort);
     return response
         .transform(utf8.decoder)
@@ -243,13 +243,8 @@ class BackendClient {
       _send('POST', path, body);
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
-    final bytes = body == null ? null : _encoder.convert(body);
-    // The socket can close before the client sees the rejection.
-    if (path == 'jobs' && bytes != null && bytes.length > 64 * 1024 * 1024) {
-      throw const BackendError(ErrorCode.tooLarge, '');
-    }
     final request = await _open(method, path);
-    if (bytes != null) _write(request, bytes);
+    if (body != null) _write(request, body);
     return _read(await _close(request));
   }
 
@@ -267,12 +262,9 @@ class BackendClient {
     ),
   );
 
-  static final _encoder = JsonUtf8Encoder();
-
-  void _write(HttpClientRequest request, List<int> bytes) => request
+  void _write(HttpClientRequest request, Object body) => request
     ..headers.contentType = ContentType.json
-    ..contentLength = bytes.length
-    ..add(bytes);
+    ..add(utf8.encode(jsonEncode(body)));
 
   Future<HttpClientResponse> _close(
     HttpClientRequest request, [

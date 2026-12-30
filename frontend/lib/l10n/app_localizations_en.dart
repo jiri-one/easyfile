@@ -388,10 +388,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compareStart => 'Start';
 
   @override
-  String get compareStartInterrupted =>
-      'Connection lost. Check Jobs before trying again with fewer files.';
-
-  @override
   String get compareStopped => 'Comparison stopped. Compare again to continue.';
 
   @override

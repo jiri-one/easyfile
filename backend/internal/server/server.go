@@ -240,13 +240,15 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 			return true
 		}
 	}
-	controller.SetReadDeadline(time.Now())
-	w.Header().Set("Connection", "close")
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		err = &files.Error{Code: files.TooLarge}
+		// A client that sends the whole body first would lose the answer with the connection.
+		io.CopyN(io.Discard, r.Body, 256<<20)
 	} else if files.CodeOf(err) != files.Offline {
 		err = invalid
 	}
+	controller.SetReadDeadline(time.Now())
+	w.Header().Set("Connection", "close")
 	writeError(w, err)
 	return false
 }

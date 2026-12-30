@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/compare/page.dart';
 import 'package:easyfile/compare/table.dart';
@@ -98,17 +96,10 @@ void main() {
         find.textContaining(en ? 'smaller folders' : 'menší složky'),
         findsOneWidget,
       );
-      client.startError = const SocketException('reset');
-      await press(tester, LogicalKeyboardKey.f5);
-      await press(tester, LogicalKeyboardKey.enter);
-      expect(
-        find.textContaining(en ? 'Check Jobs' : 'seznam úloh'),
-        findsOneWidget,
-      );
       client.startError = null;
       await press(tester, LogicalKeyboardKey.f5);
       await press(tester, LogicalKeyboardKey.enter);
-      backend.jobs = [job(JobState.done, id: '3', error: 'changed')];
+      backend.jobs = [job(JobState.done, id: '2', error: 'changed')];
       backend.update();
       await tester.pumpAndSettle();
       expect(client.comparisons, hasLength(4));
