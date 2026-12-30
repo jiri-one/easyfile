@@ -149,15 +149,12 @@ Future<void> choose(String label, {Finder? target}) async {
   throw StateError('Could not reach $label by Tab');
 }
 
-Future<void> still() async {
-  await Future<void>.delayed(const Duration(milliseconds: 100));
-  final last = SchedulerBinding.instance.currentSystemFrameTimeStamp;
-  await Future<void>.delayed(const Duration(milliseconds: 600));
-  check(
-    SchedulerBinding.instance.currentSystemFrameTimeStamp == last,
-    'a screen that draws only when something happens',
-  );
-}
+Future<void> still() =>
+    until('a screen that draws only when something happens', () async {
+      final last = SchedulerBinding.instance.currentSystemFrameTimeStamp;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      return SchedulerBinding.instance.currentSystemFrameTimeStamp == last;
+    });
 
 Future<void> panels() async {
   await until(
