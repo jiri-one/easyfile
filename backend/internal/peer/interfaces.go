@@ -35,6 +35,9 @@ var Interfaces = func() ([]Interface, error) {
 	return out, nil
 }
 
+// Changed tells Respond that Interfaces have a new answer.
+var Changed = make(chan struct{}, 1)
+
 func Addresses(addr net.Addr) []string {
 	out := []string{}
 	if addr == nil {
@@ -51,13 +54,23 @@ func Addresses(addr net.Addr) []string {
 	if err != nil {
 		return out
 	}
+	var tunnels, long []string
 	for _, network := range networks {
 		for _, ip := range network.Addresses {
-			if ip.IsGlobalUnicast() {
-				out = append(out, net.JoinHostPort(ip.String(), port))
+			if !ip.IsGlobalUnicast() {
+				continue
+			}
+			// People type the first one, so it should be short and lead straight here.
+			list := &out
+			if ip.To4() == nil {
+				list = &long
+			} else if network.Network.Flags&net.FlagPointToPoint != 0 {
+				list = &tunnels
+			}
+			if address := net.JoinHostPort(ip.String(), port); !slices.Contains(*list, address) {
+				*list = append(*list, address)
 			}
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out)
+	return append(append(out, tunnels...), long...)
 }

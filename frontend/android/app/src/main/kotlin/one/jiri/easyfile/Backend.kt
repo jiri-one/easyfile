@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.os.Environment
@@ -55,24 +56,14 @@ object Backend {
         socket?.let { return it }
         val app = context.applicationContext
         val volumes = app.getSystemService(StorageManager::class.java)
-        val connectivity = app.getSystemService(ConnectivityManager::class.java)
-        val links = Links()
-        connectivity.activeNetwork?.let { network ->
-            connectivity.getLinkProperties(network)?.let { links.add(network, it) }
-        }
         // The host name of every phone is "localhost".
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path)
-            .put("Storage", roots(volumes)).put("Interfaces", links.list())
+            .put("Storage", roots(volumes))
         val error = start(options.toString().encodeToByteArray()).decodeToString()
         check(error.isEmpty()) { error }
         val path = File(app.filesDir, "backend.sock").path
         socket = path
-        connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), links)
-        volumes.registerStorageVolumeCallback(app.mainExecutor, object : StorageManager.StorageVolumeCallback() {
-            override fun onStateChanged(volume: StorageVolume) =
-                storage(roots(volumes).toString().encodeToByteArray())
-        })
         val main = Handler(Looper.getMainLooper())
         thread(name = "EasyFile state", isDaemon = true) {
             while (true) {
@@ -80,6 +71,16 @@ object Backend {
                 main.post { FileService.update(app, state) }
             }
         }
+        // Nobody can reach a phone over its mobile data.
+        val reachable = NetworkRequest.Builder().clearCapabilities()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .addTransportType(NetworkCapabilities.TRANSPORT_VPN).build()
+        app.getSystemService(ConnectivityManager::class.java).registerNetworkCallback(reachable, Links())
+        volumes.registerStorageVolumeCallback(app.mainExecutor, object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) =
+                storage(roots(volumes).toString().encodeToByteArray())
+        })
         return path
     }
 
@@ -94,24 +95,23 @@ object Backend {
     private class Links : ConnectivityManager.NetworkCallback() {
         private val entries = mutableMapOf<Network, JSONObject>()
 
-        fun list() = JSONArray(entries.values)
-
-        fun add(network: Network, properties: LinkProperties) {
-            val name = properties.interfaceName ?: return
-            val index = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: 0
-            val addresses = properties.linkAddresses.mapNotNull { it.address.hostAddress?.substringBefore('%') }
-            entries[network] = JSONObject().put("Name", name).put("Index", index)
-                .put("Addresses", JSONArray(addresses))
-        }
+        private fun report() = networks(JSONArray(entries.values).toString().encodeToByteArray())
 
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-            add(network, properties)
-            networks(list().toString().encodeToByteArray())
+            val name = properties.interfaceName ?: return
+            // The interface of a VPN can disappear in the meantime.
+            val (index, tunnel) = runCatching {
+                NetworkInterface.getByName(name)?.let { it.index to it.isPointToPoint }
+            }.getOrNull() ?: (0 to false)
+            val addresses = properties.linkAddresses.mapNotNull { it.address.hostAddress?.substringBefore('%') }
+            entries[network] = JSONObject().put("Name", name).put("Index", index).put("Tunnel", tunnel)
+                .put("Addresses", JSONArray(addresses))
+            report()
         }
 
         override fun onLost(network: Network) {
             entries.remove(network)
-            networks(list().toString().encodeToByteArray())
+            report()
         }
     }
 }

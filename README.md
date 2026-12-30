@@ -59,7 +59,7 @@ The APK is in `frontend/build/app/outputs/flutter-apk/`.
 1. On the machine with the files, run `easyfile-backend pair`, or open **Access from other machines** in the app, allow the access and choose **Show pairing code**.
 2. On the other one, press Ctrl+K, add a connection and enter the address and the code.
 
-The code works once and for ten minutes. Then the machines know each other by their keys. A machine that gets a new address in your network is found again by itself.
+The code works once and for ten minutes. Then the machines know each other by their keys. A machine that gets a new address in your network is found again by itself. A phone may need EasyFile on its screen for that.
 
 The paired machine can do in EasyFile everything that your account can do with the files there. Pair only machines you trust, and keep TCP port 13279 inside your network. `easyfile-backend devices` lists the paired machines and `easyfile-backend forget ID` removes one.
 

@@ -105,7 +105,7 @@ func (s *Server) setListen(enabled bool) error {
 			return s.Identity.ServerTLS(), nil
 		},
 	})
-	s.Identity.Respond(ctx, ln.Addr())
+	go s.Identity.Respond(ctx, ln.Addr())
 	n.server = &http.Server{
 		Handler: http.HandlerFunc(s.authenticated), ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,

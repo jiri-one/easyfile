@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -25,10 +26,19 @@ class MainActivity : FlutterActivity() {
         fun askNotifications() {
             visible?.askNotifications()
         }
+
+        /** Many phones drop the questions of paired machines that look for them unless an app wants them. */
+        fun answer(listening: Boolean) {
+            visible?.multicast?.run { if (listening) acquire() else release() }
+        }
     }
 
     private val programs by lazy { Programs(this) }
     private val worker = Executors.newSingleThreadExecutor()
+    private val multicast by lazy {
+        applicationContext.getSystemService(WifiManager::class.java)?.createMulticastLock("EasyFile")
+            ?.apply { setReferenceCounted(false) }
+    }
     private lateinit var host: MethodChannel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +62,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         visible = null
+        multicast?.release()
         super.onPause()
     }
 

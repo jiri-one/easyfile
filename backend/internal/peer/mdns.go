@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"maps"
 	"net"
 	"strconv"
 	"strings"
@@ -49,18 +50,48 @@ func routes() []route {
 
 func service(key string) string { return key + "._easyfile._tcp.local." }
 
+// Respond also answers in networks that come later, because a phone starts before its Wi-Fi.
 func (id *Identity) Respond(ctx context.Context, addr net.Addr) {
 	tcp, ok := addr.(*net.TCPAddr)
 	if !ok || tcp.IP.IsLoopback() {
 		return
 	}
-	for _, r := range routes() {
-		if !tcp.IP.IsUnspecified() && r.local != nil && !tcp.IP.Equal(r.local.IP) {
-			continue
+	type link struct {
+		network string
+		index   int
+	}
+	open := map[link]context.CancelFunc{}
+	for delay := time.Second; ; delay = min(2*delay, time.Minute) {
+		gone := maps.Clone(open)
+		for _, r := range routes() {
+			if !tcp.IP.IsUnspecified() && r.local != nil && !tcp.IP.Equal(r.local.IP) {
+				continue
+			}
+			key := link{network: r.network}
+			if r.iface != nil {
+				key.index = r.iface.Index
+			}
+			delete(gone, key)
+			if open[key] != nil {
+				continue
+			}
+			c, err := net.ListenMulticastUDP(r.network, r.iface, r.group)
+			if err == nil {
+				listening, stop := context.WithCancel(ctx)
+				open[key] = stop
+				go id.answer(listening, c, uint16(tcp.Port))
+			}
 		}
-		c, err := net.ListenMulticastUDP(r.network, r.iface, r.group)
-		if err == nil {
-			go id.answer(ctx, c, uint16(tcp.Port))
+		for key, stop := range gone {
+			stop()
+			delete(open, key)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-Changed:
+			delay = time.Second / 2
+		case <-time.After(delay):
 		}
 	}
 }
@@ -156,9 +187,13 @@ func (r route) lookup(ctx context.Context, key string) string {
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
-	if _, err = c.WriteToUDP(request, r.group); err != nil {
-		return ""
-	}
+	go func() {
+		// Wi-Fi does not notice that it lost a message for a whole group.
+		for err := error(nil); err == nil; time.Sleep(200 * time.Millisecond) {
+			_, err = c.WriteToUDP(request, r.group)
+		}
+		c.Close()
+	}()
 	var buf [1500]byte
 	for {
 		n, source, err := c.ReadFromUDP(buf[:])

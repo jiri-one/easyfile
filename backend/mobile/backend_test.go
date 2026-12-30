@@ -84,8 +84,11 @@ func TestService(t *testing.T) {
 		t.Fatalf("places: %v, %v", places, err)
 	}
 	address := &net.TCPAddr{Port: api.Port}
-	b.setNetworks([]network{{Name: "wifi", Index: 2, Addresses: []string{"192.0.2.1", "127.0.0.1", "fe80::1"}}})
-	if got := peer.Addresses(address); !slices.Equal(got, []string{"192.0.2.1:13279"}) {
+	b.setNetworks([]network{
+		{Name: "tun", Index: 3, Tunnel: true, Addresses: []string{"10.0.0.2"}},
+		{Name: "wifi", Index: 2, Addresses: []string{"192.0.2.1", "127.0.0.1", "fe80::1"}},
+	})
+	if got := peer.Addresses(address); !slices.Equal(got, []string{"192.0.2.1:13279", "10.0.0.2:13279"}) {
 		t.Fatal(got)
 	}
 	b.setNetworks(nil)

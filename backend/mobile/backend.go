@@ -23,15 +23,15 @@ import (
 var listen string
 
 type options struct {
-	Name       string
-	Dir        string
-	Storage    []string
-	Interfaces []network
+	Name    string
+	Dir     string
+	Storage []string
 }
 
 type network struct {
 	Name      string
 	Index     int
+	Tunnel    bool
 	Addresses []string
 }
 
@@ -48,6 +48,9 @@ func (b *backend) setNetworks(values []network) {
 	var list []peer.Interface
 	for _, v := range values {
 		n := peer.Interface{Network: net.Interface{Name: v.Name, Index: v.Index, Flags: net.FlagUp | net.FlagMulticast}}
+		if v.Tunnel {
+			n.Network.Flags |= net.FlagPointToPoint
+		}
 		for _, address := range v.Addresses {
 			if ip := net.ParseIP(address); ip.IsGlobalUnicast() {
 				n.Addresses = append(n.Addresses, ip)
@@ -58,6 +61,10 @@ func (b *backend) setNetworks(values []network) {
 		}
 	}
 	b.networks.Store(&list)
+	select {
+	case peer.Changed <- struct{}{}:
+	default:
+	}
 }
 
 func (b *backend) wake() {
@@ -72,7 +79,7 @@ func start(ctx context.Context, opts options) (*backend, error) {
 		return nil, errors.New("missing private directory or shared storage")
 	}
 	b := &backend{changed: make(chan struct{}, 1)}
-	b.setNetworks(opts.Interfaces)
+	b.setNetworks(nil)
 	b.storage.Store(&opts.Storage)
 	peer.Interfaces = func() ([]peer.Interface, error) { return *b.networks.Load(), nil }
 	dirs := config.Dirs{

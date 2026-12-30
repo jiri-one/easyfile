@@ -24,6 +24,7 @@ class FileService : Service() {
         private fun saved(context: Context) = context.getSharedPreferences("service", MODE_PRIVATE)
 
         fun update(context: Context, state: Progress) {
+            MainActivity.answer(state.listening)
             if (latest == state && service != null) return
             if (latest?.active != state.active) saved(context).edit().putBoolean("active", state.active).apply()
             latest = state
