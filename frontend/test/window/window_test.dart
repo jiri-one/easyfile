@@ -373,6 +373,53 @@ void main() {
     expect(tester.getTopRight(path).dx, closeTo(field.dx, 8));
   });
 
+  testWidgets('a mouse that rests on a cut name shows all of it', (
+    tester,
+  ) async {
+    final extension = '2.${'extension' * 4}';
+    final names = [
+      for (var i = 10; i < 90; i++) '$i ${'very long name ' * 8}end.mkv',
+    ];
+    final s = Screen();
+    s.client.entries = [
+      for (final name in ['1.txt', extension, ...names]) file(name),
+    ];
+    await s.show(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer();
+    addTearDown(mouse.removePointer);
+    Future<void> rest(String name) async {
+      final stem = name.substring(0, name.lastIndexOf('.'));
+      await mouse.moveTo(tester.getCenter(find.text(stem).first));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+    }
+
+    final hint = find.byWidgetPredicate(
+      (widget) =>
+          widget is RichText &&
+          ['1.txt', extension, ...names].contains(widget.text.toPlainText()),
+    );
+    await rest('1.txt');
+    expect(hint, findsNothing);
+    await rest(extension);
+    expect(find.text(extension), findsOneWidget);
+    await rest(names[2]);
+    expect(hint, findsOneWidget);
+    expect(find.text(names[2]), findsOneWidget);
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(hint, findsNothing);
+    await rest(names[3]);
+    expect(find.text(names[3]), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(find.textContaining('10 very long name'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+  });
+
   testWidgets('the location of a folder is copied the way it can be typed', (
     tester,
   ) async {

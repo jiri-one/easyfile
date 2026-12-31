@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -139,6 +140,50 @@ Widget markedValue(String value, bool larger) => Text(
   larger ? '▲ $value' : value,
   style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
 );
+
+/// Shows the whole [text] when the mouse rests on a child that had to cut it.
+class WholeText extends StatefulWidget {
+  const WholeText(this.text, {super.key, required this.child});
+  final String text;
+  final Widget child;
+
+  @override
+  State<WholeText> createState() => _WholeTextState();
+}
+
+class _WholeTextState extends State<WholeText> {
+  bool _cut = false;
+
+  bool _findCut() {
+    var cut = false;
+    void visit(RenderObject child) {
+      cut |= child is RenderParagraph && child.didExceedMaxLines;
+      child.visitChildren(visit);
+    }
+
+    visit(context.findRenderObject()!);
+    return cut;
+  }
+
+  void _offer(bool cut) {
+    if (cut != _cut) setState(() => _cut = cut);
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    // Rows that move under a resting mouse cause onEnter, but not onHover.
+    onHover: (_) => _offer(_findCut()),
+    onExit: (_) => _offer(false),
+    child: _cut
+        ? Tooltip(
+            message: widget.text,
+            waitDuration: const Duration(milliseconds: 500),
+            triggerMode: TooltipTriggerMode.manual,
+            child: widget.child,
+          )
+        : widget.child,
+  );
+}
 
 class ToolButton extends StatelessWidget {
   const ToolButton(this.icon, this.tooltip, this.onPressed, {super.key});

@@ -57,7 +57,11 @@ class _FileTableState extends State<FileTable> {
     super.dispose();
   }
 
-  void _reveal() => showRow(_scroll, _height, panel.cursor);
+  void _reveal() {
+    // A hint of a resting mouse would hide the rows that the keys go to.
+    Tooltip.dismissAllToolTips();
+    showRow(_scroll, _height, panel.cursor);
+  }
 
   int _turn(bool down) => turnPage(_scroll, _height, panel.cursor, down);
 
@@ -123,6 +127,7 @@ class _FileTableState extends State<FileTable> {
         ? t.panelFolder
         : formats.size(row.bytes);
     final compact = widths.length == 1;
+    final whole = [name, ?relative].map(displayName).join('\n');
     final icon = font.clamp(18.0, 30.0);
     final label = Row(
       children: [
@@ -161,36 +166,49 @@ class _FileTableState extends State<FileTable> {
       ],
     );
     final data = compact
-        ? Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              label,
-              Padding(
-                padding: EdgeInsets.only(left: icon + 10, right: 6),
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: dark
-                        ? Colors.white
-                        : cursor
-                        ? ink
-                        : secondaryInk,
+        ? WholeText(
+            whole,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                label,
+                Padding(
+                  padding: EdgeInsets.only(left: icon + 10, right: 6),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: dark
+                          ? Colors.white
+                          : cursor
+                          ? ink
+                          : secondaryInk,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(flex: 2, child: _fit(size)),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 3, child: _fit(date, right: true)),
+                      ],
+                    ),
                   ),
+                ),
+              ],
+            ),
+          )
+        : Row(
+            children: [
+              SizedBox(
+                height: double.infinity,
+                child: WholeText(
+                  whole,
                   child: Row(
                     children: [
-                      Expanded(flex: 2, child: _fit(size)),
-                      const SizedBox(width: 8),
-                      Expanded(flex: 3, child: _fit(date, right: true)),
+                      SizedBox(width: widths[0], child: label),
+                      _cell(displayName(row?.extension ?? ''), widths[1]),
                     ],
                   ),
                 ),
               ),
-            ],
-          )
-        : Row(
-            children: [
-              SizedBox(width: widths[0], child: label),
-              _cell(displayName(row?.extension ?? ''), widths[1]),
               _cell(size, widths[2], right: true),
               _cell(date, widths[3], fit: true),
             ],
