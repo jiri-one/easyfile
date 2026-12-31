@@ -73,7 +73,7 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 		s.mapJob(r.Context(), &spec)
 	}
 	var aliases jobs.Aliases
-	aliases.Sources, aliases.Dest = mount.Aliases(s.Dirs.MountInfo, s.net.connections.List(), original, spec)
+	aliases.Sources, aliases.Dest = mount.Aliases(r.Context(), s.Dirs.MountInfo, s.net.connections.List(), original, spec)
 	if spec.Kind == api.Sync && spec.Peer == nil {
 		if _, err := s.comparison(r.Context(), &api.Compare{Left: *spec.Base, Right: *spec.Dest}); err != nil {
 			writeError(w, err)

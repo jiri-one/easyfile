@@ -111,6 +111,14 @@ func TestMapWakesAutomount(t *testing.T) {
 	if text, _ := os.ReadFile(table); strings.Count(string(text), "nfs4") != 1 {
 		t.Fatalf("woken more than once: %s", text)
 	}
+	if err := os.WriteFile(table, []byte(idle), 0600); err != nil {
+		t.Fatal(err)
+	}
+	removal := api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: share + "/a"}}}
+	aliases, _ := Aliases(t.Context(), table, []api.Connection{{ID: "nas", Kind: api.EasyFile, Address: "nas"}}, removal, removal)
+	if len(aliases) != 1 || aliases[0] != locations[0] || removal.Sources[0].FS != "" {
+		t.Fatal(aliases, removal)
+	}
 }
 
 func TestNFSProbeSharedUntilStatReturns(t *testing.T) {
