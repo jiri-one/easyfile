@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -33,6 +31,8 @@ type mirror struct {
 	Ticket      api.Ticket
 	Push        bool
 	Sent        bool
+	Epoch       string `json:",omitempty"`
+	unsure      bool
 }
 
 type Peers interface {
@@ -303,6 +303,15 @@ func dispatchError(kind api.JobKind, err error) error {
 	return err
 }
 
+// Version 0.3.0 has no epoch. Under the same request it answers this order with the job of the first one, or finds nothing to remove.
+func harmless(kind api.JobKind) api.JobSpec {
+	other := api.Trash
+	if kind == api.Trash {
+		other = api.Delete
+	}
+	return api.JobSpec{Kind: other, Sources: []api.Location{{Path: "/" + rand.Text()}}}
+}
+
 func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, error) {
 	m := t.manager
 	var job api.Job
@@ -316,6 +325,10 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	}
 	if d.ID != "" {
 		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, url.Values{"follow": {"1"}}, nil, &job)
+		if files.CodeOf(err) == files.NotFound {
+			// A retry has to be a new order.
+			d.ID, d.unsure = "", true
+		}
 		return job, err
 	}
 	info, err := runner.Info(ctx)
@@ -331,19 +344,30 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 			}
 		}
 	}
+	if !d.unsure {
+		d.Epoch = info.Epoch
+	} else if d.Epoch == "" {
+		// Without an epoch the runner would start the order again.
+		d.Epoch = "unknown"
+	}
 	endpoint := "jobs"
 	var body any
 	query := url.Values{"request": {cmp.Or(input.Request, input.Job.ID)}, "follow": {"1"}}
-	if d.UndoID != "" {
+	switch {
+	case d.UndoID != "":
 		endpoint += "/" + d.UndoID + "/undo"
 		if input.Spec.Queue && d.Queue {
 			query.Set("queue", "1")
 		}
-	} else {
-		body, err = d.spec(ctx, places, input.Spec)
+	case d.unsure && info.Epoch == "":
+		body = harmless(input.Spec.Kind)
+	default:
+		order, err := d.spec(ctx, places, input.Spec)
 		if err != nil {
 			return job, err
 		}
+		order.Epoch = d.Epoch
+		body = order
 	}
 	d.Sent = true
 	if err = t.rememberRemote(ctx, *d); err != nil {
@@ -353,11 +377,20 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 		return job, err
 	}
 	err = runner.JSON(ctx, "POST", endpoint, query, body, &job)
+	if err == nil && job.Kind != input.Spec.Kind {
+		err = invalid
+	}
+	if !d.unsure && files.CodeOf(err) == files.Uncertain {
+		// The runner forgot another job after it told its epoch.
+		err = &files.Error{Code: files.Offline, Err: err}
+	}
+	d.unsure = err != nil && (d.unsure || remote.Lost(err))
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
 		if err := d.revoke(ctx, places); err != nil {
 			return job, err
 		}
+		d.unsure = false
 		if d.Push || input.Spec.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
@@ -377,6 +410,7 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 
 func (t *task) follow(ctx context.Context, d mirror, input record) {
 	m := t.manager
+	d.unsure = d.Sent && d.ID == ""
 	delay := time.Second
 	for ctx.Err() == nil {
 		m.mu.Lock()
@@ -392,6 +426,9 @@ func (t *task) follow(ctx context.Context, d mirror, input record) {
 		transient := files.CodeOf(err) == files.Offline
 		if e, ok := errors.AsType[*files.Error](err); ok && e.Path == "peer" {
 			transient = false
+		}
+		if err != nil && !transient && d.unsure {
+			err = &files.Error{Code: files.Uncertain, Err: err}
 		}
 		done := err == nil && job.Finished != 0 || err != nil && !transient
 		m.mu.Lock()
@@ -619,18 +656,11 @@ func (m *Manager) forward(t *task, r record, action string, answer api.Answer) e
 	case action == "retry" && len(d.After) > 0:
 		body = api.JobSpec{After: d.After}
 	}
-	var sent, answered atomic.Bool
-	if action == "retry" {
-		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
-			WroteRequest:         func(info httptrace.WroteRequestInfo) { sent.Store(info.Err == nil) },
-			GotFirstResponseByte: func() { answered.Store(true) },
-		})
-	}
 	if err == nil {
 		err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil)
 	}
 	// A runner may have accepted the retry even though the reply never arrived.
-	if err != nil && (!sent.Load() || answered.Load()) {
+	if err != nil && (action != "retry" || !remote.Lost(err)) {
 		if action == "retry" {
 			p, saveErr := m.retire(&d)
 			if p != nil {

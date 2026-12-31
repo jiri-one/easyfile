@@ -750,7 +750,7 @@ func TestFollowChecksJobBeforePublishing(t *testing.T) {
 			reply := api.Job{ID: "remote", Kind: api.Copy, State: api.Done, Finished: 1}
 			change(&reply)
 			got := run(t, reply)
-			if len(got.Errors) != 1 || got.Errors[0].Code != files.Invalid {
+			if len(got.Errors) != 1 || got.Errors[0].Code != files.Uncertain {
 				t.Fatal(got)
 			}
 		})

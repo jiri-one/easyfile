@@ -67,10 +67,13 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	owner := Machine(r.Context())
-	original := spec
+	owner, request, original := Machine(r.Context()), r.URL.Query().Get("request"), spec
 	if owner == "" {
 		s.mapJob(r.Context(), &spec)
+	} else if job, err := s.Jobs.Ordered(owner, request, spec.Epoch); job.ID != "" || err != nil {
+		// The machine with the files can be away by now, but the job already runs or has finished.
+		respondJob(w, r, job, err)
+		return
 	}
 	var aliases jobs.Aliases
 	aliases.Sources, aliases.Dest = mount.Aliases(r.Context(), s.Dirs.MountInfo, s.net.connections.List(), original, spec)
@@ -95,7 +98,7 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	job, err := s.Jobs.Submit(owner, spec, r.URL.Query().Get("request"), s.net.connections, aliases)
+	job, err := s.Jobs.Submit(owner, spec, request, s.net.connections, aliases)
 	respondJob(w, r, job, err)
 }
 

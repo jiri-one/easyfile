@@ -159,6 +159,68 @@ func TestJobOwnershipAndCancel(t *testing.T) {
 	}
 }
 
+func TestForgottenOrderEndsTheEpoch(t *testing.T) {
+	forget := func(t *testing.T, m *Manager, id string) { check(t, m.Action("device", id, "forget", api.Answer{})) }
+	for name, leave := range map[string]func(*testing.T, *Manager, *task){
+		"dismissed": func(t *testing.T, m *Manager, job *task) { forget(t, m, job.Job.ID) },
+		"old": func(_ *testing.T, m *Manager, job *task) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			job.Job.Finished = 1
+			m.prune()
+		},
+		"removed device": func(_ *testing.T, m *Manager, _ *task) { m.End("device") },
+		"removed device and a broken disk": func(t *testing.T, m *Manager, job *task) {
+			check(t, os.Remove(m.path(job.Job.ID)))
+			check(t, os.MkdirAll(m.path(job.Job.ID)+"/full", 0700))
+			m.End("device")
+		},
+		"stuck": func(t *testing.T, m *Manager, job *task) {
+			m.mu.Lock()
+			job.Job.Finished = 0
+			ctx := job.ctx
+			m.mu.Unlock()
+			m.detach(job, ctx)
+			forget(t, m, job.Job.ID)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			m := manager(t, dir)
+			order := func(request, epoch string) (api.Job, error) {
+				return m.Submit("device", api.JobSpec{Kind: api.Delete, Epoch: epoch, Sources: []api.Location{{Path: dir + "/" + request}}}, request, nil, Aliases{})
+			}
+			epoch := m.Epoch()
+			first, err := order("first", epoch)
+			check(t, err)
+			wait(t, m, first.ID, api.Done)
+			if again, err := order("first", "earlier"); err != nil || again.ID != first.ID || m.Epoch() != epoch {
+				t.Fatal(again, err)
+			}
+			leave(t, m, m.jobs[first.ID])
+			if _, err := order("first", epoch); files.CodeOf(err) != files.Uncertain || len(m.List("")) != 0 {
+				t.Fatal(err, m.List(""))
+			}
+			epoch = m.Epoch()
+			second, err := order("second", epoch)
+			check(t, err)
+			wait(t, m, second.ID, api.Done)
+			restarted := manager(t, dir)
+			if known, err := restarted.Ordered("device", "second", epoch); err != nil || known.ID != second.ID {
+				t.Fatal(known, err)
+			}
+			if _, err := restarted.Ordered("device", "third", epoch); files.CodeOf(err) != files.Uncertain {
+				t.Fatal(err)
+			}
+			started := restarted.Epoch()
+			forget(t, restarted, second.ID)
+			if restarted.Epoch() != started {
+				t.Fatal("an order of an earlier epoch ended this one")
+			}
+		})
+	}
+}
+
 func TestRestartMidDirectory(t *testing.T) {
 	for _, kind := range []api.JobKind{api.Move, api.Copy} {
 		t.Run(string(kind), func(t *testing.T) {

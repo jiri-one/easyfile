@@ -61,6 +61,7 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 		return nil, err
 	}
 	m := &Manager{changed: make(chan struct{}), dir: dir, resolver: resolver, publish: publish, jobs: make(map[string]*task)}
+	m.newEpoch()
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name.Name(), ".selection"); ok && name.Type().IsRegular() {
 			if _, err := os.Stat(m.path(id)); errors.Is(err, os.ErrNotExist) {
@@ -122,8 +123,7 @@ func (m *Manager) end(t *task) {
 		t.cancel()
 	}
 	if err := m.forget(t); err != nil {
-		delete(m.jobs, t.Job.ID)
-		m.changedOrder()
+		m.remove(t)
 		slog.Warn("Could not remove a revoked device's job record")
 	}
 }

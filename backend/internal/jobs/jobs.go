@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -32,6 +33,7 @@ type Manager struct {
 	publish  func(owner string, event api.Event)
 	ctx      context.Context
 	cancel   context.CancelFunc
+	epoch    atomic.Pointer[string]
 }
 
 type Aliases struct {
@@ -66,6 +68,7 @@ type record struct {
 	RetryLog     failureLog `json:",omitzero"`
 	Retry        []operations.Failure
 	Undo         *operations.Undo
+	epoch        string
 }
 
 type task struct {
@@ -125,14 +128,47 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	if !m.known(owner) {
 		return api.Job{}, &files.Error{Code: files.Unauthorized}
 	}
-	if request != "" {
-		for _, t := range m.jobs {
-			if t.Owner == owner && t.Request == request && t.Undo == nil {
-				return t.snapshot(), nil
-			}
+	if job, err := m.ordered(owner, request, spec.Epoch); job.ID != "" || err != nil {
+		return job, err
+	}
+	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases, epoch: m.Epoch()})
+}
+
+// Epoch lasts until an order that came during it leaves the list, because then it would look like one that never came.
+func (m *Manager) Epoch() string { return *m.epoch.Load() }
+
+func (m *Manager) newEpoch() {
+	next := rand.Text()
+	m.epoch.Store(&next)
+}
+
+func (m *Manager) Ordered(owner, request, epoch string) (api.Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ordered(owner, request, epoch)
+}
+
+func (m *Manager) ordered(owner, request, epoch string) (api.Job, error) {
+	if request == "" {
+		return api.Job{}, nil
+	}
+	for _, t := range m.jobs {
+		if t.Owner == owner && t.Request == request && t.Undo == nil {
+			return t.snapshot(), nil
 		}
 	}
-	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases})
+	if epoch != "" && epoch != m.Epoch() {
+		return api.Job{}, &files.Error{Code: files.Uncertain}
+	}
+	return api.Job{}, nil
+}
+
+func (m *Manager) remove(t *task) {
+	delete(m.jobs, t.Job.ID)
+	if t.epoch == m.Epoch() {
+		m.newEpoch()
+	}
+	m.changedOrder()
 }
 
 func (m *Manager) start(rec record) (api.Job, error) {
@@ -583,8 +619,7 @@ func (m *Manager) forget(t *task) error {
 	}
 	m.discardFailures(t.Job.ID, t.Overflow)
 	m.discardFailures(t.Job.ID, t.RetryLog)
-	delete(m.jobs, t.Job.ID)
-	m.changedOrder()
+	m.remove(t)
 	if m.publish != nil {
 		m.publish(t.Owner, api.Event{Type: api.JobRemoved, ID: t.Job.ID})
 	}

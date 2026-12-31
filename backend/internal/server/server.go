@@ -176,7 +176,7 @@ func (s *Server) settingsPath() string { return filepath.Join(s.Dirs.Config, "ba
 func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 	settings := s.Settings()
 	writeJSON(w, api.Info{
-		Name: settings.Name, API: api.Version, Version: Version, OS: runtime.GOOS, Queue: true,
+		Name: settings.Name, API: api.Version, Version: Version, OS: runtime.GOOS, Queue: true, Epoch: s.Jobs.Epoch(),
 		Key: s.Identity.Key(), Home: local.Encode(s.Local.Home),
 		Listening: settings.Listen && s.SetListen != nil,
 	})

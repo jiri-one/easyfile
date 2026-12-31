@@ -23,6 +23,7 @@ type Peer struct {
 
 type Info struct {
 	Queue     bool   `json:"queue,omitempty"`
+	Epoch     string `json:"epoch,omitempty"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	API       int    `json:"api"`
@@ -116,6 +117,7 @@ type JobSpec struct {
 	Conflicts Resolution      `json:"conflicts,omitempty"`
 	After     []string        `json:"after,omitempty"`
 	Identity  string          `json:"identity,omitempty"`
+	Epoch     string          `json:"epoch,omitempty"`
 }
 
 type Progress struct {

@@ -1,0 +1,438 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files"
+)
+
+type brokenLine struct {
+	swallow    bool
+	old, armed atomic.Bool
+	broken     chan struct{}
+	repair     func()
+	late       func() *httptest.ResponseRecorder
+}
+
+func breakLine(nas *Server, line *brokenLine) {
+	ordinary := nas.Mux
+	nas.Mux = http.NewServeMux()
+	line.broken = make(chan struct{})
+	repaired := make(chan struct{})
+	line.repair = sync.OnceFunc(func() { close(repaired) })
+	nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/jobs") && line.armed.CompareAndSwap(true, false) {
+			body, _ := io.ReadAll(r.Body)
+			line.late = func() *httptest.ResponseRecorder {
+				again := r.Clone(context.WithoutCancel(r.Context()))
+				again.Body = io.NopCloser(bytes.NewReader(body))
+				reply := httptest.NewRecorder()
+				ordinary.ServeHTTP(reply, again)
+				return reply
+			}
+			if !line.swallow {
+				line.late()
+			}
+			close(line.broken)
+			panic(http.ErrAbortHandler)
+		}
+		select {
+		case <-line.broken:
+			select {
+			case <-repaired:
+			case <-r.Context().Done():
+				return
+			}
+		default:
+		}
+		if line.old.Load() && r.URL.Path == "/v1/info" {
+			writeJSON(w, api.Info{API: api.Version, Key: nas.Identity.Key(), Queue: true})
+			return
+		}
+		ordinary.ServeHTTP(w, r)
+	})
+}
+
+func (l *brokenLine) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-l.broken:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no order")
+	}
+}
+
+func contentsOf(t *testing.T, root string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(name)
+		found[strings.TrimPrefix(name, root+"/")] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func putFiles(t *testing.T, root string, names map[string]string) {
+	t.Helper()
+	for name, text := range names {
+		if err := os.MkdirAll(filepath.Dir(root+"/"+name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, text, root+"/"+name)
+	}
+}
+
+// The user of the other machine clears its list while the line is broken.
+func forgetJob(t *testing.T, s *Server, id string) {
+	t.Helper()
+	if err := s.Jobs.Action("", id, "forget", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func uncertain(t *testing.T, s *Server, id string) {
+	t.Helper()
+	if job := waitJob(t, s, id, api.Failed); len(job.Errors) != 1 || job.Errors[0].Code != files.Uncertain {
+		t.Fatal(job)
+	}
+}
+
+type repeatedJob struct {
+	kind    api.JobKind
+	undo    bool
+	sources []string
+	dest    string
+	before  map[string]string
+	// What a second run would destroy.
+	added   map[string]string
+	removed string
+}
+
+func (x repeatedJob) order(t *testing.T, pc *Server, id, root string) api.Job {
+	t.Helper()
+	at := func(name string) api.Location { return api.Location{FS: id, Path: root + "/" + name} }
+	spec := api.JobSpec{Kind: x.kind}
+	for _, name := range x.sources {
+		spec.Sources = append(spec.Sources, at(name))
+	}
+	if x.dest != "" {
+		dest := at(x.dest)
+		spec.Dest = &dest
+		spec.Conflicts = api.Overwrite
+	}
+	if x.kind == api.Sync {
+		base := at("from")
+		spec.Base, spec.Conflicts = &base, ""
+	}
+	if x.undo {
+		return postJob(t, pc, "undo", nil)
+	}
+	return postJob(t, pc, "jobs", &spec)
+}
+
+func repeatedJobs(t *testing.T) []repeatedJob {
+	t.Helper()
+	var archive bytes.Buffer
+	w := zip.NewWriter(&archive)
+	if f, err := w.Create("data"); err != nil {
+		t.Fatal(err)
+	} else {
+		f.Write([]byte("unpacked"))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files := func(pairs ...string) map[string]string {
+		out := map[string]string{}
+		for i := 0; i < len(pairs); i += 2 {
+			out[pairs[i]] = pairs[i+1]
+		}
+		return out
+	}
+	return []repeatedJob{
+		{kind: api.Delete, sources: []string{"from"}, before: files("from/data", "old"), added: files("from/data", "new")},
+		{kind: api.Trash, sources: []string{"from"}, before: files("from/data", "old"), added: files("from/data", "new")},
+		{kind: api.Move, sources: []string{"from/data"}, dest: "to", before: files("from/data", "moved", "to/data", "old"), added: files("from/data", "new")},
+		{kind: api.Copy, sources: []string{"from/data"}, dest: "to", before: files("from/data", "copied", "to/data", "old"), added: files("to/data", "edited")},
+		{kind: api.Sync, sources: []string{"from/data"}, dest: "to", before: files("from/data", "synced", "to/other", ""), removed: "to/data"},
+		{kind: api.Pack, sources: []string{"from/one", "from/two"}, dest: "to/all.zip", before: files("from/one", "1", "from/two", "2", "to/all.zip", "old"), removed: "from/one"},
+		{kind: api.Unpack, sources: []string{"from/all.zip"}, dest: "to", before: files("from/all.zip", archive.String(), "to/data", "old"), added: files("to/data", "edited")},
+		{kind: api.Trash, undo: true, before: files("from/data", "copied", "to/other", ""), added: files("to/data", "new")},
+	}
+}
+
+func TestOrderAfterLostReply(t *testing.T) {
+	t.Parallel()
+	for _, x := range repeatedJobs(t) {
+		for _, y := range []struct {
+			name                             string
+			old, updated, forgotten, restart bool
+		}{
+			{name: "known"},
+			{name: "known to an old version", old: true, restart: true},
+			{name: "forgotten", forgotten: true, restart: true},
+			{name: "forgotten by an old version", old: true, forgotten: true},
+			{name: "forgotten before an update", old: true, updated: true, forgotten: true},
+		} {
+			t.Run(fmt.Sprintf("%s/undo=%t/%s", x.kind, x.undo, y.name), func(t *testing.T) {
+				t.Parallel()
+				pc, nas := testServer(t), testServer(t)
+				line := &brokenLine{}
+				line.old.Store(y.old)
+				breakLine(nas, line)
+				id := connectPeer(t, pc, nas, "nas", true)
+				defer func() { pc.Jobs.Close(); pc.closeNetwork() }()
+				defer line.repair()
+				root := t.TempDir()
+				putFiles(t, root, x.before)
+				if x.undo {
+					copied := x
+					copied.kind, copied.undo, copied.sources, copied.dest = api.Copy, false, []string{"from/data"}, "to"
+					waitJob(t, pc, copied.order(t, pc, id, root).ID, api.Done)
+				}
+				line.armed.Store(true)
+				job := x.order(t, pc, id, root)
+				line.wait(t)
+				if y.restart {
+					pc.Jobs.Close()
+				}
+				first := nas.Jobs.List("")[0]
+				if done := waitJob(t, nas, first.ID, api.Done); done.ErrorCount != 0 {
+					t.Fatal(done)
+				}
+				if y.forgotten {
+					forgetJob(t, nas, first.ID)
+				}
+				jobs := len(nas.Jobs.List(""))
+				putFiles(t, root, x.added)
+				if x.removed != "" {
+					if err := os.Remove(root + "/" + x.removed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				wanted := contentsOf(t, root)
+				if y.updated {
+					line.old.Store(false)
+				}
+				line.repair()
+				if y.restart {
+					pc = restartUndoServer(t, pc)
+				}
+				if y.forgotten {
+					uncertain(t, pc, job.ID)
+					if y.old && !y.updated && !x.undo {
+						jobs++
+						if asked := waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Done); asked.Errors[0].Code != files.NotFound {
+							t.Fatal(asked)
+						}
+					}
+				} else if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 {
+					t.Fatal(done)
+				}
+				if found := contentsOf(t, root); !maps.Equal(found, wanted) || len(nas.Jobs.List("")) != jobs {
+					t.Fatal(found, wanted, nas.Jobs.List(""))
+				}
+			})
+		}
+	}
+}
+
+func TestOrderThatDidNotArrive(t *testing.T) {
+	t.Parallel()
+	for _, old := range []bool{false, true} {
+		t.Run(fmt.Sprint("old=", old), func(t *testing.T) {
+			t.Parallel()
+			pc, nas := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			line := &brokenLine{swallow: true}
+			line.old.Store(old)
+			breakLine(nas, line)
+			id := connectPeer(t, pc, nas, "nas", true)
+			root := t.TempDir()
+			putFiles(t, root, map[string]string{"from/data": "old"})
+			line.armed.Store(true)
+			job := repeatedJob{kind: api.Delete, sources: []string{"from"}}.order(t, pc, id, root)
+			line.wait(t)
+			line.repair()
+			if old {
+				uncertain(t, pc, job.ID)
+			} else {
+				if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 || len(contentsOf(t, root)) != 0 {
+					t.Fatal(done)
+				}
+				forgetJob(t, nas, nas.Jobs.List("")[0].ID)
+				putFiles(t, root, map[string]string{"from/data": "new"})
+			}
+			jobs := len(nas.Jobs.List(""))
+			reply := line.late()
+			if !old && !strings.Contains(reply.Body.String(), string(files.Uncertain)) {
+				t.Fatal(reply)
+			}
+			time.Sleep(50 * time.Millisecond)
+			if len(contentsOf(t, root)) != 1 || len(nas.Jobs.List("")) != jobs {
+				t.Fatal("a late order was carried out", nas.Jobs.List(""))
+			}
+		})
+	}
+}
+
+func TestOrderThatWasNotAccepted(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		name         string
+		old, refused bool
+	}{{"another job forgotten", false, false}, {"refused", false, true}, {"refused by an old version", true, true}} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			pc, nas := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			info := &brokenLine{}
+			info.old.Store(x.old)
+			breakLine(nas, info)
+			line := nas.Mux
+			nas.Mux = http.NewServeMux()
+			nas.Mux.Handle("/", line)
+			root := t.TempDir()
+			putFiles(t, root, map[string]string{"from/data": "old", "other": "old"})
+			other := cleanJob(t, nas, "jobs", &api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: root + "/other"}}})
+			var orders atomic.Int32
+			nas.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+				if orders.Add(1) == 1 {
+					forgetJob(t, nas, other.ID)
+					if x.refused {
+						writeError(w, &files.Error{Code: files.Offline})
+						return
+					}
+				}
+				line.ServeHTTP(w, r)
+			})
+			id := connectPeer(t, pc, nas, "nas", true)
+			job := repeatedJob{kind: api.Delete, sources: []string{"from"}}.order(t, pc, id, root)
+			if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 || len(done.Errors) != 0 {
+				t.Fatal(done)
+			}
+			if len(contentsOf(t, root)) != 0 || len(nas.Jobs.List("")) != 1 || orders.Load() != 2 {
+				t.Fatal(nas.Jobs.List(""), orders.Load())
+			}
+		})
+	}
+}
+
+func TestDirectOrderAfterLostReply(t *testing.T) {
+	t.Parallel()
+	for _, x := range []struct {
+		name               string
+		swallow, forgotten bool
+		moved              string
+	}{{"known", false, false, "first"}, {"forgotten", false, true, "first"}, {"did not arrive", true, false, "second"}} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			pc, phone, nas := testServer(t), testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			var away atomic.Bool
+			reachable := phone.Mux
+			phone.Mux = http.NewServeMux()
+			phone.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if away.Load() && strings.HasPrefix(r.URL.Path, "/v1/stat") {
+					panic(http.ErrAbortHandler)
+				}
+				reachable.ServeHTTP(w, r)
+			})
+			line := &brokenLine{swallow: x.swallow}
+			breakLine(nas, line)
+			from, to := connectPeer(t, pc, phone, "phone", true), connectPeer(t, pc, nas, "nas", true)
+			source, target := t.TempDir(), t.TempDir()
+			writeFiles(t, "first", source+"/data")
+			line.armed.Store(true)
+			job := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
+				Sources: []api.Location{{FS: from, Path: source + "/data"}}, Dest: &api.Location{FS: to, Path: target}})
+			line.wait(t)
+			if !x.swallow {
+				first := nas.Jobs.List("")[0].ID
+				if done := waitJob(t, nas, first, api.Done); done.ErrorCount != 0 {
+					t.Fatal(done)
+				}
+				if x.forgotten {
+					forgetJob(t, nas, first)
+				}
+			}
+			writeFiles(t, "second", source+"/data")
+			away.Store(true)
+			line.repair()
+			if x.forgotten {
+				uncertain(t, pc, job.ID)
+			} else if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 {
+				t.Fatal(done)
+			}
+			if moved := contentsOf(t, target); moved["data"] != x.moved || len(contentsOf(t, source)) != 1 != x.swallow {
+				t.Fatal(moved, contentsOf(t, source))
+			}
+			waitForRevocation(t, phone)
+		})
+	}
+}
+
+func TestForgottenJobCanBeOrderedAgain(t *testing.T) {
+	t.Parallel()
+	pc, nas := testServer(t), testServer(t)
+	defer func() { pc.Jobs.Close(); pc.closeNetwork() }()
+	ordinary := nas.Mux
+	nas.Mux = http.NewServeMux()
+	nas.Mux.Handle("/", ordinary)
+	followed := make(chan string, 1000)
+	nas.Mux.HandleFunc("GET /v1/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		followed <- r.PathValue("id")
+		ordinary.ServeHTTP(w, r)
+	})
+	move, removal := holdMove(t, pc, nas)
+	removed := postJob(t, pc, "jobs", &removal)
+	second := jobOnRunner(t, nas, api.Waiting, 2)
+	for <-followed != second.ID {
+	}
+	pc.Jobs.Close()
+	first := nas.Jobs.List("")[1]
+	answerJob(t, nas, first.ID, api.Overwrite)
+	for _, job := range []api.Job{first, second} {
+		waitJob(t, nas, job.ID, api.Done)
+		forgetJob(t, nas, job.ID)
+	}
+	source := move.Sources[0].Path
+	putFiles(t, filepath.Dir(source), map[string]string{"data": "newest"})
+	pc = restartUndoServer(t, pc)
+	uncertain(t, pc, move.ID)
+	uncertain(t, pc, removed.ID)
+	call(t, pc, "POST", "jobs/"+removed.ID+"/retry", "", 400)
+	call(t, pc, "POST", "jobs/"+move.ID+"/retry", "", 204)
+	waitJob(t, pc, move.ID, api.Asking)
+	left, _ := os.ReadFile(source)
+	moved, _ := os.ReadFile(move.Dest.Path + "/data")
+	if string(left) != "newest" || string(moved) != "new" || len(nas.Jobs.List("")) != 1 {
+		t.Fatal(string(left), string(moved), nas.Jobs.List(""))
+	}
+}

@@ -55,6 +55,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 | `no_trash` | 409 | this place has no trash |
 | `busy` | 409 | an earlier operation has to finish first |
 | `unfinished` | 409 | a removal left everything in place because an earlier job did not finish cleanly |
+| `uncertain` | 409 | the other machine may have carried out the order already and cannot tell any more |
 | `too_large` | 413 | the request names too many files |
 | `unsupported` | 422 | the place cannot do this |
 | `no_space` | 507 | the disk is full |
@@ -72,7 +73,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 `GET /v1/info`
 
 ```json
-{"name": "desktop", "version": "0.3.0", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false, "queue": true}
+{"name": "desktop", "version": "0.3.0", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false, "queue": true, "epoch": "K7Q…"}
 ```
 
 `GET /v1/settings`, `PUT /v1/settings` — socket only
@@ -305,11 +306,21 @@ A backend following a job reports `invalid` for unknown kinds, states or error c
 
 Before moving onto an existing target through another connection, the runner checks once per folder pair whether both views show the same files. It creates a marker in the target folder with an `easyfile-probe-` prefix and a 26-character base32 suffix derived from the job ID and target folder. A push uses an empty unfinished file with this part ID. A resumed job reuses and removes its marker. With a move or write ticket, `GET /v1/stat?path=…&probe=easyfile-probe-…` answers only `{"probe":true}` or `{"probe":false}` for a marker in the selected folder or beside the selected file. If the folders coincide or the check fails, the original stays.
 
+### Lost replies
+
+An order can arrive while its reply is lost. A backend therefore sends it with a unique `request` in the query of `POST /v1/jobs` and repeats it under the same one until an answer comes. A runner that still has the job of the first order in its list returns that job. An order that certainly did not reach the runner is sent again too, so a short outage only makes the job wait.
+
+The runner can have forgotten the job in the meantime. Carrying the order out again could then delete or overwrite files that came later. The order carries the `epoch` that the runner had in `GET /v1/info` before the first attempt. The epoch changes whenever the backend starts, and when a job ordered since the last change leaves the list. If the runner has no job for the `request` and its epoch is another one, it starts nothing and returns `uncertain`.
+
+The job here then ends as `failed` with `uncertain` and nothing is sent again on its own. The same happens when the runner forgets a job before its result arrives here, and when any other final error follows a lost reply. A retry sends a new order. A permanent delete has to be ordered again with the current selection.
+
+An older runner has no `epoch`. After a lost reply it gets a harmless order under the same `request`, the removal of a random path that does not exist. It returns the job it still has. Otherwise the job here ends with `uncertain` and the harmless one stays in the list of the runner with `not_found`.
+
 ### Undo
 
 Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last rename, move, copy, new folder or trash from the history and returns a job. The history holds finished operations in the order in which they started. Both requests fail with `busy` while a later job is `flushing` or an earlier undo is running. An undo also fails with `busy` if the last entry changes before the backend has prepared it. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
 
-The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry.
+The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry. Repeating an undo after a lost reply cannot reverse the job twice, because the first request takes its entry from the history.
 
 ## Events
 
