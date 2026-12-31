@@ -71,6 +71,7 @@ Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho 
 |---|---|
 | Tab | Druhý panel |
 | Písmena | Skok na název; ↑ a ↓ jdou na další shodu |
+| Page Up / Page Down, boční tlačítka BOOX Leaf2 | Předchozí / další stránka |
 | Enter / Ctrl+Enter | Otevřít / otevřít pomocí… |
 | Backspace, Alt+← / → | Nadřazená složka, zpět a vpřed |
 | Ctrl+← / → | Otevřít složku v levém / pravém panelu |

@@ -71,6 +71,7 @@ Removing is not enough for a **lost or stolen machine**, because it could read t
 |---|---|
 | Tab | The other panel |
 | Letters | Jump to the name; ↑ and ↓ go to the next match |
+| Page Up / Page Down, the side buttons of a BOOX Leaf2 | Previous / next page |
 | Enter / Ctrl+Enter | Open / open with… |
 | Backspace, Alt+← / → | Parent folder, back and forward |
 | Ctrl+← / → | Open the folder in the left / right panel |

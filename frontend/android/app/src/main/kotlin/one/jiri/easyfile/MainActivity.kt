@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
@@ -65,6 +66,19 @@ class MainActivity : FlutterActivity() {
         visible = null
         multicast?.release()
         super.onPause()
+    }
+
+    /** The page buttons of the BOOX Leaf2 send volume keys. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val page = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> KeyEvent.KEYCODE_PAGE_UP
+            KeyEvent.KEYCODE_VOLUME_DOWN -> KeyEvent.KEYCODE_PAGE_DOWN
+            else -> null
+        }
+        if (page == null || Build.MODEL != "Leaf2") return super.dispatchKeyEvent(event)
+        return super.dispatchKeyEvent(event.run {
+            KeyEvent(downTime, eventTime, action, page, repeatCount, metaState, deviceId, 0, flags, source)
+        })
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
