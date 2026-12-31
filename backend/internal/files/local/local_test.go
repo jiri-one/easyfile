@@ -224,6 +224,24 @@ func TestResumeEmptyPartButNeverWriteThroughAnotherName(t *testing.T) {
 	}
 }
 
+func TestCancelledJobLeavesTheFile(t *testing.T) {
+	name := t.TempDir() + "/file"
+	if err := os.WriteFile(name, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f := &FS{}
+	for _, err := range []error{f.Remove(ctx, name), f.Rename(ctx, name, name+"2", false)} {
+		if !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(name); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestOptionalMetadataDoesNotHideIOErrors(t *testing.T) {
 	for _, err := range []error{syscall.EPERM, syscall.ENOTSUP, syscall.EINVAL, syscall.ENOSYS} {
 		if MetadataError(&os.PathError{Err: err}) != nil {

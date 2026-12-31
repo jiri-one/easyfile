@@ -1,6 +1,7 @@
 package local
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -348,6 +349,10 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 			return err
 		}
 	}
+	// A cancelled job can wake up here after a later one has used these names.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	src, dst := Decode(from), Decode(to)
 	err := rename(src, dst, files.Replacement(ctx, replace))
 	if (err == nil || err == unix.EEXIST && !replace) && caseChange(src, dst) {
@@ -401,7 +406,7 @@ func singleName(dir, name, target string) bool {
 }
 
 func (f *FS) Remove(ctx context.Context, path string) error {
-	if err := check(path); err != nil {
+	if err := cmp.Or(check(path), ctx.Err()); err != nil {
 		return err
 	}
 	name := Decode(path)
