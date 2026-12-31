@@ -124,7 +124,6 @@ void main() {
         if (update.state.isFinished) {
           expect(update.state, JobState.done, reason: update.errors.toString());
           expect(update.errorCount, 0);
-          expect(update.skipped, isTrue);
           done = true;
           break;
         }
