@@ -389,7 +389,7 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	}
 	if !d.unsure && files.CodeOf(err) == files.Uncertain {
 		// The runner forgot another job after it told its epoch.
-		err = &files.Error{Code: files.Offline, Err: err}
+		return t.poll(ctx, d, input)
 	}
 	d.unsure = err != nil && (d.unsure || remote.Lost(err))
 	e, ok := errors.AsType[*files.Error](err)

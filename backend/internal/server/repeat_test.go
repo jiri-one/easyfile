@@ -419,6 +419,8 @@ func TestOrderThatWasNotAccepted(t *testing.T) {
 						writeError(w, &files.Error{Code: files.Offline})
 						return
 					}
+				} else if !x.refused && len(pc.Jobs.List("")[0].Errors) != 0 {
+					t.Error("the job waits for a machine that answers", pc.Jobs.List(""))
 				}
 				line.ServeHTTP(w, r)
 			})
