@@ -2,7 +2,9 @@ package jobs
 
 import (
 	"context"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,22 +28,13 @@ func (r *record) unfinished() bool {
 }
 
 func (r *record) clean() bool {
+	skipped := r.Job.Skipped
 	// Older runners cannot report a skipped conflict.
-	if r.Remote != nil && !r.Remote.Queue && !r.removal() && r.Undo == nil && r.Spec.Kind != api.Sync {
-		rule := r.Spec.Conflicts
-		if r.Answer.Conflicts != "" {
-			rule = r.Answer.Conflicts
-		}
-		if rule != api.Overwrite && rule != api.Rename {
-			return false
-		}
-		for _, choice := range r.Answer.Files {
-			if choice != api.Overwrite && choice != api.Rename {
-				return false
-			}
-		}
+	if r.Remote != nil && !r.Remote.Queue {
+		rules := append(slices.Collect(maps.Values(r.Answer.Files)), r.Answer.Conflicts, r.Spec.Conflicts)
+		skipped = slices.Contains(rules, api.Skip) || slices.Contains(rules, api.Newer)
 	}
-	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped
+	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !skipped
 }
 
 func (m *Manager) machine(id string) string {

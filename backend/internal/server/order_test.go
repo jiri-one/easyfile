@@ -77,10 +77,7 @@ func TestRemovalKeepsRemoteAfter(t *testing.T) {
 	}
 }
 
-func TestOldRunnerWaitsHere(t *testing.T) {
-	pc, nas := testServer(t), testServer(t)
-	defer pc.closeNetwork()
-	defer pc.Jobs.Close()
+func pretendOld(nas *Server) chan struct{} {
 	ordinary := nas.Mux
 	nas.Mux = http.NewServeMux()
 	nas.Mux.Handle("/", ordinary)
@@ -89,6 +86,42 @@ func TestOldRunnerWaitsHere(t *testing.T) {
 		writeJSON(w, api.Info{API: api.Version, Key: nas.Identity.Key()})
 		info <- struct{}{}
 	})
+	return info
+}
+
+func TestOldRunnerDoesNotReportSkippedFiles(t *testing.T) {
+	for _, tc := range []struct {
+		there  bool
+		choice api.Resolution
+		want   api.JobState
+	}{
+		{false, api.Overwrite, api.Done},
+		{false, api.Skip, api.Failed},
+		{true, api.Overwrite, api.Failed},
+	} {
+		pc, nas := testServer(t), testServer(t)
+		defer pc.closeNetwork()
+		defer pc.Jobs.Close()
+		pretendOld(nas)
+		move, removal := holdMove(t, pc, nas)
+		job := postJob(t, pc, "jobs", &removal)
+		at, id := pc, move.ID
+		if tc.there {
+			at, id = nas, nas.Jobs.List("")[0].ID
+		}
+		if err := at.Jobs.Action("", id, "answer", api.Answer{Conflicts: tc.choice}); err != nil {
+			t.Fatal(err)
+		}
+		waitJob(t, pc, move.ID, api.Done)
+		waitJob(t, pc, job.ID, tc.want)
+	}
+}
+
+func TestOldRunnerWaitsHere(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	info := pretendOld(nas)
 	move, removal := holdMove(t, pc, nas)
 	for len(info) > 0 {
 		<-info

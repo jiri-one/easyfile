@@ -385,6 +385,10 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.addError(api.Location{}, err)
 		default:
 			t.waiting = nil
+			if !d.Queue && t.Job.State == api.Asking && job.State != api.Asking && t.Answer.Conflicts == "" {
+				// Another app answered, and an older runner does not say how.
+				t.Answer.Conflicts = api.Skip
+			}
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
 			job.Started, job.Undo, job.Base = t.Job.Started, t.Job.Undo, t.Job.Base
 			t.Job = job
