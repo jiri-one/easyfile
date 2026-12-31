@@ -45,6 +45,7 @@ type Server struct {
 	Busy          func() bool
 	InitialEvents func() []api.Event
 	Notify        func()
+	Started       chan struct{}
 	settingsMu    sync.RWMutex
 	changeMu      sync.Mutex
 	settings      api.Settings
@@ -57,7 +58,7 @@ func New(d config.Dirs) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		Dirs: d, Identity: id, Mux: http.NewServeMux(),
+		Dirs: d, Identity: id, Mux: http.NewServeMux(), Started: make(chan struct{}),
 		Local: &local.FS{Home: d.Home, DataDir: d.Data, MountInfo: d.MountInfo, Storage: d.Storage, Changed: d.Changed},
 	}
 	host, _ := os.Hostname()

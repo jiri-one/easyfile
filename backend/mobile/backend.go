@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync/atomic"
-	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
@@ -106,23 +105,15 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	})
 	b.done = make(chan error, 1)
 	go func() { b.done <- s.Serve(ctx, 0) }()
-	for {
-		select {
-		case err := <-b.done:
-			if err == nil {
-				err = context.Canceled
-			}
-			return nil, err
-		case <-time.After(5 * time.Millisecond):
-			conn, err := net.DialTimeout("unix", dirs.Socket, time.Second)
-			if err == nil {
-				conn.Close()
-				b.wake()
-				return b, nil
-			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
+	select {
+	case err := <-b.done:
+		if err == nil {
+			err = context.Canceled
 		}
+		return nil, err
+	case <-s.Started:
+		b.wake()
+		return b, nil
 	}
 }
 

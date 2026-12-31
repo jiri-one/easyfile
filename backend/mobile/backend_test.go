@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -57,6 +58,25 @@ func TestLoopbackListener(t *testing.T) {
 	if conn, err := net.DialTCP("tcp", nil, address); err == nil {
 		conn.Close()
 		t.Fatal("accepted a connection after the stop")
+	}
+}
+
+func TestFailedStart(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	interfaces, resolver := peer.Interfaces, net.DefaultResolver
+	listen = "phone.invalid:0"
+	// The slow lookup holds the backend when its socket is already open.
+	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		time.Sleep(50 * time.Millisecond)
+		return nil, errors.New("offline")
+	}}
+	t.Cleanup(func() {
+		peer.Interfaces, net.DefaultResolver = interfaces, resolver
+		listen = ""
+	})
+	if _, err := start(t.Context(), options{Name: "phone", Dir: dir, Storage: []string{dir}}); err == nil {
+		t.Fatal("reported a backend that did not start")
 	}
 }
 

@@ -95,6 +95,7 @@ func (s *Server) Serve(ctx context.Context, idle time.Duration) error {
 	}
 	stop := context.AfterFunc(ctx, func() { srv.Close() })
 	defer stop()
+	close(s.Started)
 	err = srv.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
