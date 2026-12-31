@@ -54,6 +54,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 | `mounted` | 409 | a mount at or below this folder prevents moving, trashing or deleting it. `path` names the mount |
 | `no_trash` | 409 | this place has no trash |
 | `busy` | 409 | an earlier operation has to finish first |
+| `unfinished` | 409 | a removal left everything in place because an earlier job did not finish cleanly |
 | `too_large` | 413 | the request names too many files |
 | `unsupported` | 422 | the place cannot do this |
 | `no_space` | 507 | the disk is full |
@@ -71,7 +72,7 @@ An error has an HTTP status of 400 or more. Its optional `path` identifies the r
 `GET /v1/info`
 
 ```json
-{"name": "desktop", "version": "0.2.3", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false}
+{"name": "desktop", "version": "0.2.3", "api": 1, "os": "linux", "key": "3fq…", "home": "/home/ann", "listening": false, "queue": true}
 ```
 
 `GET /v1/settings`, `PUT /v1/settings` — socket only
@@ -135,7 +136,7 @@ For a remote folder opened through `localpath`, the Linux mount resolves decoded
 
 ## Jobs
 
-A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. Removing an original during a move counts as progress. Losing or replacing a destination disk during a flush counts as an interruption. An orderly shutdown clears the count. Restarts while paused or waiting for a connection do not count. Local trash, delete and undo jobs fail on interruption, except for a removal that has not begun because of its `after`. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
+A job belongs to the backend that runs it, goes on when nobody watches and waits when the other machine is away. After a restart the backend resumes interrupted jobs where possible. Three interruptions without new confirmed progress leave a job `failed`. Removing an original during a move counts as progress. Losing or replacing a destination disk during a flush counts as an interruption. An orderly shutdown clears the count. Restarts while paused or waiting for a connection or an earlier job do not count. Local trash, delete and undo jobs fail on interruption. A job still waiting its turn resumes the wait. When there is no space to save a new `delete` or `trash` job, it runs in memory and disappears from the job list after a restart.
 
 `POST /v1/jobs` starts one and returns it:
 
@@ -215,7 +216,7 @@ A **job** has this form.
 | `scanning` | counts the files and looks for conflicts |
 | `asking` | waits for an answer about `conflicts`, before anything is written |
 | `running` | |
-| `waiting` | a machine or disk is away, the original folder is missing, or a part is busy. The last entry in `errors` gives the reason. The job retries automatically. Without an entry, a removal waits for the jobs in its `after`. |
+| `waiting` | a machine or disk is away, the original folder is missing, or a part is busy. The last entry in `errors` gives the reason. The job retries automatically. With an empty `errors` array the job is waiting for an earlier job. |
 | `paused` | |
 | `done` | finished; `errorCount` files failed |
 | `failed` | could not go on at all |
@@ -228,7 +229,7 @@ A **job** has this form.
 | `GET /v1/jobs`, `GET /v1/jobs/{id}` | |
 | `POST /v1/jobs/{id}/pause`, `…/resume`, `…/cancel` | |
 | `POST /v1/jobs/{id}/answer` | `{"conflicts": "skip", "files": {"a/b.txt": "overwrite"}}`. `files` decides single paths, `conflicts` the rest. |
-| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` permanent delete returns `invalid`. Start a new delete with the current selection. Other `failed` or `cancelled` jobs resume with their previous answers. A job that is `done` retries its failed items, or everything when items have left the source of a resumed copy. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
+| `POST /v1/jobs/{id}/retry` | A `failed` or `cancelled` permanent delete returns `invalid` unless it failed with `unfinished` before it began. Start a new delete with the current selection. Other `failed` or `cancelled` jobs resume with their previous answers. A job that is `done` retries its failed items, or everything when items have left the source of a resumed copy. A failed directory removal retries the empty directory alone and an unreadable directory is scanned again. Packing rebuilds the whole archive and replaces its previous output automatically unless that output changed. |
 | `DELETE /v1/jobs/{id}` | Forgets a finished job. |
 
 An orderly shutdown keeps resumable parts. The first 16 of the 32 hexadecimal digits in a temporary name identify the job. Cancellation, forgetting a failed job and expiry of its history remove its abandoned files when the destination is reachable. If a system call blocks, the job is marked `cancelled` after two seconds and can be forgotten while the worker returns.
@@ -238,6 +239,32 @@ A job waiting for its machine before dispatch can be cancelled immediately. Canc
 The backend that started a job records its own start and finish times. A finished job can be forgotten here even if its machine is offline or the connection has been removed. A retry that the runner refuses leaves the previous result in place and releases the new ticket. If the retry was sent and the answer was lost, the backend follows the job on the runner.
 
 The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass. If a full disk prevents saving a cancellation, the request returns `no_space` and the change holds only in memory.
+
+### Order
+
+Jobs run side by side. A new job waits for an earlier unfinished job in any of these cases.
+
+- They share a source and either job takes it away. Moves, trash, permanent deletion and undo take their sources. Other jobs read theirs.
+- The new job writes where the earlier job takes something away.
+- The new job reads, takes or writes what the earlier job writes.
+
+A folder includes everything below it. A copy or move writes to the names its sources get in `dest`, including a supplied `name`. A `sync` writes to the relative paths below `dest`. A `pack` writes to the archive. An `unpack` writes to its whole destination folder, but two unpack jobs can run together. Two copies can read the same folder or write different names in the same folder. A file can arrive in a folder while a backup reads it.
+
+The backend compares paths. All EasyFile connections to one machine count as the same machine. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
+
+With `"queue": true` in `POST /v1/jobs`, a job also waits for every earlier unfinished job of the same owner. Use `POST /v1/undo?queue=1` for the same effect on an undo. A retry takes a new place in the order in either mode. A waiting job can be paused, resumed or cancelled.
+
+A **removal** is a `trash` or `delete` job other than an undo. If it waits because of shared sources, the earlier job must finish **cleanly**. Its state must be `done`, with no errors and nothing skipped. A job reports `"skipped": true` when a `skip` or `newer` rule or answer left something out. Files recognised as already unpacked do not count. Any removal can also name jobs that must finish cleanly in `after`, even without `base`. Other waits end as soon as the earlier job ends, whatever its result.
+
+If a required job is missing or did not finish cleanly, the removal leaves everything in place and ends as `failed` with `unfinished`. Retrying it can help only after the earlier job has been retried successfully. Forgetting the failed job does not clear this condition. To remove the files anyway, start a new removal.
+
+The same protection applies if a job with common sources ended less than ten seconds before the removal was ordered and reported errors. A cancellation, a skip alone or a previous removal does not trigger this rule. This allows permanent deletion after `no_trash`.
+
+The backend receiving the order checks all jobs it knows about, including jobs from other owners and jobs running elsewhere. If every prerequisite is confirmed on the same machine that will run the new job, the backend sends the job there immediately. The runner receives its own job IDs in `after` for the jobs that must finish cleanly. Once the runner has the order, it can finish both jobs with the first machine switched off. It advertises this support with `"queue": true` in `GET /v1/info`.
+
+The receiving backend waits locally while a prerequisite is unconfirmed or runs elsewhere, for direct transfers and undo, and with older runners. Only the runner knows what a remote undo touches. A removal on that machine therefore waits for any unfinished undo there to finish cleanly. A remote retry is sent immediately and returns `busy` if it would have to wait elsewhere.
+
+An older runner cannot report skipped conflicts. If the earlier job allowed skipping and the removal needs proof of a clean finish, the removal fails with `unfinished` even when the runner reports success.
 
 ### Where a job runs
 
@@ -488,4 +515,4 @@ Files to remove go to ordinary `trash` and `delete` jobs, one for each side. Wit
 
 `seen` then names every source. A file or link must still be the same version. A folder must still give the same `tree`, counted without `leaveOut` and in the way of a comparison, and hold nothing that a comparison leaves out or cannot read. Everything else stays and is reported as `changed`.
 
-`after` lists the `sync` jobs of the same comparison, so that nothing disappears before it is copied. The removal is `waiting` until they end. When one of them is missing, stopped or has an error, the removal ends as `cancelled`.
+`after` lists the `sync` jobs of the same comparison, so that nothing disappears before it is copied. If any of them is missing or fails to finish cleanly, the removal fails with `unfinished` as described under [Order](#order).
