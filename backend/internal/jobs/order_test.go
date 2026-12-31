@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -356,7 +357,24 @@ func TestRejectedRetryDoesNotRunAfterRestart(t *testing.T) {
 	unfinished(t, m, next)
 }
 
+// The size limit stops every file of the process, also the log that go test keeps for its cache.
+func inOwnProcess(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv("EASYFILE_TEST_ALONE") != "" {
+		return true
+	}
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+	child.Env = append(os.Environ(), "EASYFILE_TEST_ALONE=1")
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	return false
+}
+
 func TestRemovalRunsOnceOnFullDisk(t *testing.T) {
+	if !inOwnProcess(t) {
+		return
+	}
 	state, name := t.TempDir(), t.TempDir()+"/data"
 	var limit unix.Rlimit
 	check(t, unix.Getrlimit(unix.RLIMIT_FSIZE, &limit))
@@ -567,6 +585,9 @@ func TestLegacySkipOutlivesPruning(t *testing.T) {
 }
 
 func TestLegacyRemovalCancelledOnFullDisk(t *testing.T) {
+	if !inOwnProcess(t) {
+		return
+	}
 	state, _ := legacyAfter(t)
 	var limit unix.Rlimit
 	check(t, unix.Getrlimit(unix.RLIMIT_FSIZE, &limit))

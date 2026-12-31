@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -66,6 +67,17 @@ func mountPlace(t *testing.T, place files.FS) (*Mount, string) {
 		t.Fatal(err)
 	}
 	return m, name
+}
+
+// A preemption signal of the Go runtime would interrupt a close that saves the file.
+// Starting a program, also for mounting, ends the hold.
+func holdSignals(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	mask := unix.Sigset_t{Val: [16]uint64{1 << (unix.SIGURG - 1)}}
+	if err := unix.PthreadSigmask(unix.SIG_BLOCK, &mask, nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWatchTellsThatDiskWentAway(t *testing.T) {
@@ -171,6 +183,7 @@ func TestMountedReadAndEdit(t *testing.T) {
 	if err != nil || !bytes.Equal(got, data[:2048]) {
 		t.Fatal("remote edit", len(got), err)
 	}
+	holdSignals(t)
 	if err = os.WriteFile(filepath.Dir(name)+"/new", []byte("created"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -305,6 +318,7 @@ func TestMountedSaveChecksVersionAtCommit(t *testing.T) {
 	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	holdSignals(t)
 	if err := os.WriteFile(name, []byte("my edit"), 0600); !errors.Is(err, syscall.ESTALE) {
 		t.Fatal(err)
 	}
