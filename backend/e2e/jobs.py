@@ -231,6 +231,34 @@ def test_delete_on_full_state_disk(c):
 
 
 @tmpfs
+def test_cancel_removal_on_full_state_disk(c):
+    pc, filler = c.pc, c.disk / 'large'
+    pc.end()
+    pc.env['XDG_STATE_HOME'] = str(c.disk)
+    pc.start()
+    source, dest = pc.home / 'source', pc.home / 'dest'
+    for folder in (source, dest):
+        folder.mkdir()
+        (folder / 'file').write_text(folder.name)
+    move = pc.start_job('move', [source / 'file'], dest)
+    pc.wait(move, {'asking'})
+    removal = pc.start_job('delete', [source])
+    assert removal['state'] == 'waiting'
+    big_file(filler, shutil.disk_usage(c.disk).free)
+    pc.post(f"/v1/jobs/{removal['id']}/cancel")
+    pc.crash()
+    filler.unlink()
+    pc.start()
+    pc.wait(move, {'asking'})
+    for job in pc.get('/v1/jobs'):
+        if job['id'] == removal['id']:
+            assert job['state'] == 'cancelled', job
+    pc.post(f"/v1/jobs/{move['id']}/answer", conflicts='overwrite')
+    success(pc.wait(move))
+    assert source.is_dir() and (dest / 'file').read_text() == 'source'
+
+
+@tmpfs
 def test_retry_whole_job_after_disk_fills(c):
     pc, target = c.pc, c.disk
     sources = [pc.home / name for name in ('one', 'two', 'three')]

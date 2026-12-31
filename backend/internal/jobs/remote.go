@@ -437,7 +437,7 @@ func (m *Manager) cancelDirect(t *task) (mirror, *revocation, error) {
 		return mirror{}, nil, notFound
 	}
 	if t.Job.Finished != 0 || t.ctx.Err() != nil {
-		return mirror{}, nil, invalid
+		return mirror{}, nil, nil
 	}
 	d := *t.Remote
 	// A lost reply can hide a running job that has no ticket to revoke.
@@ -449,8 +449,7 @@ func (m *Manager) cancelDirect(t *task) (mirror, *revocation, error) {
 	t.Remote = &d
 	t.Job.State = api.Cancelled
 	t.waiting = nil
-	t.finish()
-	return d, p, err
+	return d, p, errors.Join(err, t.finish())
 }
 
 func (m *Manager) stopRunner(t *task, d mirror) {

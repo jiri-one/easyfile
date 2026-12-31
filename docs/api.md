@@ -238,7 +238,9 @@ A job waiting for its machine before dispatch can be cancelled immediately. Canc
 
 The backend that started a job records its own start and finish times. A finished job can be forgotten here even if its machine is offline or the connection has been removed. A retry that the runner refuses leaves the previous result in place and releases the new ticket. If the retry was sent and the answer was lost, the backend follows the job on the runner.
 
-The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass. If a full disk prevents saving a cancellation, the request returns `no_space` and the change holds only in memory.
+The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass.
+
+Before confirming a cancellation the backend saves it. If the disk is full, the backend removes the old record so the job cannot start again. The job can then disappear from the list after a restart. If both saving and removing fail, or there is no space to save a pending ticket removal, the request reports an error.
 
 ### Order
 

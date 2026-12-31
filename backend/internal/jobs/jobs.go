@@ -277,7 +277,7 @@ func (t *task) run(input record) {
 	t.finish()
 }
 
-func (t *task) finish() {
+func (t *task) finish() error {
 	m := t.manager
 	t.Restarts = 0
 	t.Job.Finished = time.Now().UnixNano()
@@ -286,12 +286,14 @@ func (t *task) finish() {
 	t.Job.Current = ""
 	t.Job.Conflicts = []api.Conflict{}
 	t.Job.ConflictCount = 0
-	if err := t.save(); err != nil {
+	err := t.save()
+	if err != nil {
 		t.addError(api.Location{}, err)
 	}
 	t.emit()
 	m.changedOrder()
 	m.prune()
+	return err
 }
 
 func (t *task) snapshot() api.Job {
@@ -498,7 +500,9 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 		ctx := t.ctx
 		t.cancel()
 		time.AfterFunc(2*time.Second, func() { m.detach(t, ctx) })
-		return nil
+		// A crash can stop the worker before it has a chance to save the cancellation.
+		next.Job.State, next.Job.Finished = api.Cancelled, time.Now().UnixNano()
+		return t.write(next)
 	case "answer":
 		if next.Job.State != api.Asking || !operations.ResolutionValid(answer.Conflicts) {
 			return invalid
@@ -583,9 +587,25 @@ func (t *task) write(r record) error {
 	if t.volatile {
 		return nil
 	}
+	if t.stored == api.Cancelled && t.Job.Finished == 0 && r.Job.Finished == 0 {
+		return invalid
+	}
 	if r.SplitSources {
 		r.Spec.Sources, r.Spec.Seen, r.Job.Sources, r.Aliases.Sources = nil, nil, nil, nil
 	}
 	t.stored = r.Job.State
-	return config.Save(t.manager.path(r.Job.ID), r)
+	name := t.manager.path(r.Job.ID)
+	err := config.Save(name, r)
+	if err != nil && r.Job.State == api.Cancelled {
+		// A missing record is safer than a deletion that starts again.
+		if removed := os.Remove(name); removed == nil || errors.Is(removed, os.ErrNotExist) {
+			dir, openErr := os.Open(t.manager.dir)
+			if openErr != nil {
+				return openErr
+			}
+			defer dir.Close()
+			return dir.Sync()
+		}
+	}
+	return err
 }
