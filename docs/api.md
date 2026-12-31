@@ -312,15 +312,17 @@ An order can arrive while its reply is lost. A backend therefore sends it with a
 
 The runner can have forgotten the job in the meantime. Carrying the order out again could then delete or overwrite files that came later. The order carries the `epoch` that the runner had in `GET /v1/info` before the first attempt. The epoch changes whenever the backend starts, and when a job ordered since the last change leaves the list. If the runner has no job for the `request` and its epoch is another one, it starts nothing and returns `uncertain`.
 
-The job here then ends as `failed` with `uncertain` and nothing is sent again on its own. The same happens when the runner forgets a job before its result arrives here, and when any other final error follows a lost reply. A retry sends a new order. A permanent delete has to be ordered again with the current selection.
+The job here then ends as `failed` with `uncertain` and nothing is sent again on its own. The same happens when the runner forgets a job before its result arrives here, and when any other final error follows a lost reply. A retry sends a new order. A permanent delete has to be ordered again with the current selection and an undo cannot be repeated.
 
-An older runner has no `epoch`. After a lost reply it gets a harmless order under the same `request`, the removal of a random path that does not exist. It returns the job it still has. Otherwise the job here ends with `uncertain` and the harmless one stays in the list of the runner with `not_found`.
+Until the outcome is known, a direct transfer does not try the other direction. It waits for the runner to reach the other machine.
+
+When `GET /v1/info` tells another epoch than before the first attempt, the order itself is not sent again. The runner gets a harmless one under the same `request`, the removal of a random path that does not exist, and returns the job of the first order if it still has it. An older runner has no `epoch` and is asked in the same way. If it does not have the job, the harmless one stays in its list with `not_found` and the job here ends with `uncertain`.
 
 ### Undo
 
 Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last rename, move, copy, new folder or trash from the history and returns a job. The history holds finished operations in the order in which they started. Both requests fail with `busy` while a later job is `flushing` or an earlier undo is running. An undo also fails with `busy` if the last entry changes before the backend has prepared it. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
 
-The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry. Repeating an undo after a lost reply cannot reverse the job twice, because the first request takes its entry from the history.
+The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job and `epoch` in the query. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry. An older runner ignores `epoch`. After a lost reply it can reverse an earlier run of the same job as well, if that job was retried.
 
 ## Events
 

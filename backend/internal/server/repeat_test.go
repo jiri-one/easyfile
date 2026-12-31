@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,11 +24,11 @@ import (
 )
 
 type brokenLine struct {
-	swallow    bool
-	old, armed atomic.Bool
-	broken     chan struct{}
-	repair     func()
-	late       func() *httptest.ResponseRecorder
+	swallow               bool
+	old, armed, downgrade atomic.Bool
+	broken                chan struct{}
+	repair                func()
+	late                  func() *httptest.ResponseRecorder
 }
 
 func breakLine(nas *Server, line *brokenLine) {
@@ -37,7 +38,14 @@ func breakLine(nas *Server, line *brokenLine) {
 	repaired := make(chan struct{})
 	line.repair = sync.OnceFunc(func() { close(repaired) })
 	nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/jobs") && line.armed.CompareAndSwap(true, false) {
+		order := r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/jobs")
+		if order && line.downgrade.CompareAndSwap(true, false) {
+			line.old.Store(true)
+		}
+		if order && line.old.Load() {
+			ignoreEpoch(r)
+		}
+		if order && line.armed.CompareAndSwap(true, false) {
 			body, _ := io.ReadAll(r.Body)
 			line.late = func() *httptest.ResponseRecorder {
 				again := r.Clone(context.WithoutCancel(r.Context()))
@@ -61,12 +69,24 @@ func breakLine(nas *Server, line *brokenLine) {
 			}
 		default:
 		}
-		if line.old.Load() && r.URL.Path == "/v1/info" {
+		if r.URL.Path == "/v1/info" && line.old.Load() {
 			writeJSON(w, api.Info{API: api.Version, Key: nas.Identity.Key(), Queue: true})
 			return
 		}
 		ordinary.ServeHTTP(w, r)
 	})
+}
+
+func ignoreEpoch(r *http.Request) {
+	query := r.URL.Query()
+	query.Del("epoch")
+	r.URL.RawQuery = query.Encode()
+	var order map[string]json.RawMessage
+	if json.NewDecoder(r.Body).Decode(&order) == nil {
+		delete(order, "epoch")
+		body, _ := json.Marshal(order)
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	}
 }
 
 func (l *brokenLine) wait(t *testing.T) {
@@ -188,14 +208,15 @@ func TestOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range repeatedJobs(t) {
 		for _, y := range []struct {
-			name                             string
-			old, updated, forgotten, restart bool
+			name                                         string
+			old, updated, downgraded, forgotten, restart bool
 		}{
 			{name: "known"},
 			{name: "known to an old version", old: true, restart: true},
 			{name: "forgotten", forgotten: true, restart: true},
 			{name: "forgotten by an old version", old: true, forgotten: true},
 			{name: "forgotten before an update", old: true, updated: true, forgotten: true},
+			{name: "forgotten before a downgrade", downgraded: true, forgotten: true},
 		} {
 			t.Run(fmt.Sprintf("%s/undo=%t/%s", x.kind, x.undo, y.name), func(t *testing.T) {
 				t.Parallel()
@@ -237,13 +258,14 @@ func TestOrderAfterLostReply(t *testing.T) {
 				if y.updated {
 					line.old.Store(false)
 				}
+				line.downgrade.Store(y.downgraded)
 				line.repair()
 				if y.restart {
 					pc = restartUndoServer(t, pc)
 				}
 				if y.forgotten {
 					uncertain(t, pc, job.ID)
-					if y.old && !y.updated && !x.undo {
+					if line.old.Load() && !x.undo {
 						jobs++
 						if asked := waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Done); asked.Errors[0].Code != files.NotFound {
 							t.Fatal(asked)
@@ -257,6 +279,49 @@ func TestOrderAfterLostReply(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestUndoAfterLostReply(t *testing.T) {
+	t.Parallel()
+	for _, swallow := range []bool{false, true} {
+		t.Run(fmt.Sprint("swallow=", swallow), func(t *testing.T) {
+			t.Parallel()
+			pc, nas := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			line := &brokenLine{swallow: swallow}
+			breakLine(nas, line)
+			id := connectPeer(t, pc, nas, "nas", true)
+			root := t.TempDir()
+			putFiles(t, root, map[string]string{"from/first": "1", "to/other": ""})
+			twice := repeatedJob{kind: api.Copy, sources: []string{"from/first", "from/second"}, dest: "to"}.order(t, pc, id, root)
+			if half := waitJob(t, pc, twice.ID, api.Done); half.ErrorCount != 1 {
+				t.Fatal(half)
+			}
+			putFiles(t, root, map[string]string{"from/second": "2"})
+			call(t, pc, "POST", "jobs/"+twice.ID+"/retry", "", 204)
+			if whole := waitJob(t, pc, twice.ID, api.Done); whole.ErrorCount != 0 {
+				t.Fatal(whole)
+			}
+			line.armed.Store(true)
+			undo := postJob(t, pc, "undo", nil)
+			line.wait(t)
+			if !swallow {
+				last := nas.Jobs.List("")[0].ID
+				waitJob(t, nas, last, api.Done)
+				forgetJob(t, nas, last)
+			}
+			line.repair()
+			if swallow {
+				waitJob(t, pc, undo.ID, api.Done)
+			} else {
+				uncertain(t, pc, undo.ID)
+			}
+			if left := contentsOf(t, root+"/to"); left["first"] != "1" || len(left) != 2 {
+				t.Fatal("one undo reversed two runs", left)
+			}
+		})
 	}
 }
 
@@ -346,28 +411,42 @@ func TestOrderThatWasNotAccepted(t *testing.T) {
 func TestDirectOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
-		name               string
-		swallow, forgotten bool
-		moved              string
-	}{{"known", false, false, "first"}, {"forgotten", false, true, "first"}, {"did not arrive", true, false, "second"}} {
+		name                     string
+		swallow, forgotten, late bool
+		moved                    string
+	}{
+		{"known", false, false, false, "first"},
+		{"forgotten", false, true, false, "first"},
+		{"did not arrive", true, false, false, "second"},
+		{"arrived behind the second one", true, false, true, "first"},
+	} {
 		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
 			pc, phone, nas := testServer(t), testServer(t), testServer(t)
 			defer pc.closeNetwork()
 			defer pc.Jobs.Close()
+			source, target := t.TempDir(), t.TempDir()
+			line := &brokenLine{swallow: x.swallow}
 			var away atomic.Bool
 			reachable := phone.Mux
 			phone.Mux = http.NewServeMux()
 			phone.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				if away.Load() && strings.HasPrefix(r.URL.Path, "/v1/stat") {
-					panic(http.ErrAbortHandler)
+				if !strings.HasPrefix(r.URL.Path, "/v1/stat") || !away.Load() {
+					reachable.ServeHTTP(w, r)
+					return
 				}
-				reachable.ServeHTTP(w, r)
+				if x.swallow {
+					away.Store(false)
+				}
+				if x.late {
+					line.late()
+					waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Done)
+					writeFiles(t, "second", source+"/data")
+				}
+				panic(http.ErrAbortHandler)
 			})
-			line := &brokenLine{swallow: x.swallow}
 			breakLine(nas, line)
 			from, to := connectPeer(t, pc, phone, "phone", true), connectPeer(t, pc, nas, "nas", true)
-			source, target := t.TempDir(), t.TempDir()
 			writeFiles(t, "first", source+"/data")
 			line.armed.Store(true)
 			job := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
@@ -382,7 +461,9 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 					forgetJob(t, nas, first)
 				}
 			}
-			writeFiles(t, "second", source+"/data")
+			if !x.late {
+				writeFiles(t, "second", source+"/data")
+			}
 			away.Store(true)
 			line.repair()
 			if x.forgotten {
@@ -390,8 +471,9 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 			} else if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 {
 				t.Fatal(done)
 			}
-			if moved := contentsOf(t, target); moved["data"] != x.moved || len(contentsOf(t, source)) != 1 != x.swallow {
-				t.Fatal(moved, contentsOf(t, source))
+			moved, left := contentsOf(t, target), contentsOf(t, source)
+			if moved["data"] != x.moved || (len(left) == 0) != (x.moved == "second") || len(phone.Jobs.List("")) != 0 {
+				t.Fatal(moved, left, phone.Jobs.List(""))
 			}
 			waitForRevocation(t, phone)
 		})

@@ -303,13 +303,13 @@ func dispatchError(kind api.JobKind, err error) error {
 	return err
 }
 
-// Version 0.3.0 has no epoch. Under the same request it answers this order with the job of the first one, or finds nothing to remove.
-func harmless(kind api.JobKind) api.JobSpec {
+// Under the request of an order that must not start again, it returns the job of that order or finds nothing to remove.
+func harmless(kind api.JobKind, epoch string) api.JobSpec {
 	other := api.Trash
 	if kind == api.Trash {
 		other = api.Delete
 	}
-	return api.JobSpec{Kind: other, Sources: []api.Location{{Path: "/" + rand.Text()}}}
+	return api.JobSpec{Kind: other, Sources: []api.Location{{Path: "/" + rand.Text()}}, Epoch: epoch}
 }
 
 func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, error) {
@@ -356,11 +356,12 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	switch {
 	case d.UndoID != "":
 		endpoint += "/" + d.UndoID + "/undo"
+		query.Set("epoch", d.Epoch)
 		if input.Spec.Queue && d.Queue {
 			query.Set("queue", "1")
 		}
-	case d.unsure && info.Epoch == "":
-		body = harmless(input.Spec.Kind)
+	case d.unsure && d.Epoch != info.Epoch:
+		body = harmless(input.Spec.Kind, d.Epoch)
 	default:
 		order, err := d.spec(ctx, places, input.Spec)
 		if err != nil {
@@ -387,10 +388,13 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	d.unsure = err != nil && (d.unsure || remote.Lost(err))
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
+		if d.unsure {
+			// The first order can still start there, so nothing may go the other way.
+			return job, &files.Error{Code: files.Offline, Err: err}
+		}
 		if err := d.revoke(ctx, places); err != nil {
 			return job, err
 		}
-		d.unsure = false
 		if d.Push || input.Spec.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}

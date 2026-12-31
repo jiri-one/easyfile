@@ -127,7 +127,8 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "undo" {
-		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"), r.URL.Query().Get("queue") == "1", 0, nil)
+		q := r.URL.Query()
+		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), q.Get("request"), q.Get("epoch"), q.Get("queue") == "1", 0, nil)
 		respondJob(w, r, job, err)
 		return
 	}

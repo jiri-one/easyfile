@@ -131,7 +131,7 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	if job, err := m.ordered(owner, request, spec.Epoch); job.ID != "" || err != nil {
 		return job, err
 	}
-	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases, epoch: m.Epoch()})
+	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases})
 }
 
 // Epoch lasts until an order that came during it leaves the list, because then it would look like one that never came.
@@ -153,7 +153,7 @@ func (m *Manager) ordered(owner, request, epoch string) (api.Job, error) {
 		return api.Job{}, nil
 	}
 	for _, t := range m.jobs {
-		if t.Owner == owner && t.Request == request && t.Undo == nil {
+		if t.Owner == owner && t.Request == request {
 			return t.snapshot(), nil
 		}
 	}
@@ -198,6 +198,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	if rec.Keys == nil {
 		rec.Keys = m.keys()
 	}
+	rec.epoch = m.Epoch()
 	m.order(&rec)
 	t := &task{manager: m, record: rec}
 	if err := t.create(); err != nil {

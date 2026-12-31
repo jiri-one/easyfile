@@ -393,10 +393,10 @@ func (m *Manager) UndoPlaces() (started int64, places []api.Location) {
 }
 
 func (m *Manager) Undo(queue bool, started int64, aliases []api.Location) (api.Job, error) {
-	return m.UndoJob("", "", "", queue, started, aliases)
+	return m.UndoJob("", "", "", "", queue, started, aliases)
 }
 
-func (m *Manager) UndoJob(owner, id, request string, queue bool, started int64, aliases []api.Location) (api.Job, error) {
+func (m *Manager) UndoJob(owner, id, request, epoch string, queue bool, started int64, aliases []api.Location) (api.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if (owner == "") != (id == "") || !m.known(owner) {
@@ -404,11 +404,9 @@ func (m *Manager) UndoJob(owner, id, request string, queue bool, started int64, 
 	}
 	if request != "" {
 		request = id + "/" + request
-		for _, t := range m.jobs {
-			if t.Owner == owner && t.Undo != nil && t.Request == request {
-				return t.snapshot(), nil
-			}
-		}
+	}
+	if job, err := m.ordered(owner, request, epoch); job.ID != "" || err != nil {
+		return job, err
 	}
 	i := m.lastUndo(owner, id)
 	if owner == "" {
