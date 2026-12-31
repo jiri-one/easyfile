@@ -11,13 +11,18 @@ the service runs from boot and stays up after logout.
 
 ```sh
 go build -o "$HOME/.local/bin/easyfile-backend" ./cmd/easyfile-backend
+sudo ln -s "$HOME/.local/bin/easyfile-backend" /usr/local/bin/
 install -Dm644 packaging/easyfile-backend.service "$HOME/.config/systemd/user/easyfile-backend.service"
 loginctl enable-linger
 systemctl --user daemon-reload
 systemctl --user enable --now easyfile-backend
-~/.local/bin/easyfile-backend pair
-~/.local/bin/easyfile-backend devices
+easyfile-backend pair
+easyfile-backend devices
 ```
+
+The link puts the command on the `PATH`, also for
+`ssh nas easyfile-backend pair`. Updates replace only the file in the home
+folder and need no root.
 
 Run the commands as the same user over SSH. The CLI uses the service's Unix
 socket in `$XDG_RUNTIME_DIR/easyfile`. `easyfile-backend forget ID` stops
