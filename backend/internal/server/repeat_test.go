@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -133,6 +134,18 @@ func forgetJob(t *testing.T, s *Server, id string) {
 	}
 }
 
+func waitOffline(t *testing.T, s *Server, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		for _, c := range s.net.connections.List() {
+			if c.ID == id && c.State == api.Offline {
+				return
+			}
+		}
+	}
+	t.Fatal("the connection is not broken")
+}
+
 func uncertain(t *testing.T, s *Server, id string) {
 	t.Helper()
 	if job := waitJob(t, s, id, api.Failed); len(job.Errors) != 1 || job.Errors[0].Code != files.Uncertain {
@@ -208,10 +221,11 @@ func TestOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range repeatedJobs(t) {
 		for _, y := range []struct {
-			name                                                 string
-			old, updated, downgraded, forgotten, newKey, restart bool
+			name                                                       string
+			gone, old, updated, downgraded, forgotten, newKey, restart bool
 		}{
 			{name: "known"},
+			{name: "known, its folders are gone", gone: true},
 			{name: "known to an old version", old: true, restart: true},
 			{name: "forgotten", forgotten: true, restart: true},
 			{name: "forgotten by an old version", old: true, forgotten: true},
@@ -252,6 +266,11 @@ func TestOrderAfterLostReply(t *testing.T) {
 				putFiles(t, root, x.added)
 				if x.removed != "" {
 					if err := os.Remove(root + "/" + x.removed); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if y.gone {
+					if err := errors.Join(os.RemoveAll(root+"/from"), os.RemoveAll(root+"/to")); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -418,38 +437,55 @@ func TestOrderThatWasNotAccepted(t *testing.T) {
 func TestDirectOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
-		name                                       string
-		swallow, running, forgotten, late, offline bool
+		name                                                     string
+		swallow, running, forgotten, old, late, offline, restart bool
+		cut                                                      string
 	}{
 		{name: "running", running: true},
 		{name: "forgotten", forgotten: true},
+		{name: "forgotten by an old version", forgotten: true, old: true},
 		{name: "arrived behind the second one", swallow: true, late: true},
 		{name: "did not arrive", swallow: true, offline: true},
+		{name: "did not arrive before a restart", swallow: true, restart: true},
 		{name: "has to go the other way", swallow: true},
+		{name: "has to go the other way after an unanswered revocation", swallow: true, cut: "DELETE"},
+		{name: "has to go the other way and gets lost there", swallow: true, cut: "POST"},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
 			pc, phone, nas := testServer(t), testServer(t), testServer(t)
-			defer pc.closeNetwork()
-			defer pc.Jobs.Close()
+			defer func() { pc.Jobs.Close(); pc.closeNetwork() }()
 			source, target := t.TempDir(), t.TempDir()
 			line := &brokenLine{swallow: x.swallow}
-			var away atomic.Bool
+			line.old.Store(x.old)
+			var away, refused, cut atomic.Bool
+			asked := make(chan struct{}, 1)
 			reachable := phone.Mux
 			phone.Mux = http.NewServeMux()
 			phone.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				revoked := x.offline && r.Method == "DELETE"
-				if !away.Load() || !revoked && !strings.HasPrefix(r.URL.Path, "/v1/stat") {
+				switch {
+				case away.Load() && strings.HasPrefix(r.URL.Path, "/v1/stat"):
+					refused.Store(true)
+					if x.late {
+						away.Store(false)
+						line.late()
+						waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Done)
+						writeFiles(t, "second", source+"/data")
+					}
+				case away.Load() && x.offline:
+				case away.Load() && x.cut == r.Method && !cut.Swap(true):
+					if r.Method == "DELETE" {
+						reachable.ServeHTTP(httptest.NewRecorder(), r)
+					}
+				default:
 					reachable.ServeHTTP(w, r)
+					if refused.Load() {
+						select {
+						case asked <- struct{}{}:
+						default:
+						}
+					}
 					return
-				}
-				if x.late || revoked {
-					away.Store(false)
-				}
-				if x.late {
-					line.late()
-					waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Done)
-					writeFiles(t, "second", source+"/data")
 				}
 				panic(http.ErrAbortHandler)
 			})
@@ -478,11 +514,25 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 				writeFiles(t, "second", source+"/data")
 			}
 			away.Store(true)
+			if x.cut != "" {
+				pc = restartUndoServer(t, pc)
+			}
 			line.repair()
 			if x.running {
 				waitJob(t, pc, job.ID, api.Asking)
 				away.Store(false)
 				answerJob(t, pc, job.ID, api.Overwrite)
+			} else if x.offline {
+				waitOffline(t, pc, from)
+				away.Store(false)
+			} else if x.restart {
+				select {
+				case <-asked:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the order was not repeated")
+				}
+				away.Store(false)
+				pc = restartUndoServer(t, pc)
 			}
 			if x.forgotten {
 				uncertain(t, pc, job.ID)
@@ -494,7 +544,7 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 				left = 0
 			} else if x.swallow && !x.late {
 				wanted, left = "second", 0
-				if !x.offline {
+				if !x.offline && !x.restart {
 					pushed = 1
 				}
 			}
