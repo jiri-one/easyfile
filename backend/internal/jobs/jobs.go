@@ -143,6 +143,12 @@ func (m *Manager) newEpoch() {
 	m.epoch.Store(&next)
 }
 
+func (m *Manager) Ordered(owner, request, epoch string) (api.Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ordered(owner, request, epoch)
+}
+
 func (m *Manager) ordered(owner, request, epoch string) (api.Job, error) {
 	if request == "" {
 		return api.Job{}, nil

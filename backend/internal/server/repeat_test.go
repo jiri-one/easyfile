@@ -493,7 +493,10 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 			if x.running {
 				left = 0
 			} else if x.swallow && !x.late {
-				wanted, left, pushed = "second", 0, 1
+				wanted, left = "second", 0
+				if !x.offline {
+					pushed = 1
+				}
 			}
 			if moved := contentsOf(t, target)["data"]; moved != wanted || len(contentsOf(t, source)) != left || len(phone.Jobs.List("")) != pushed {
 				t.Fatal(moved, contentsOf(t, source), phone.Jobs.List(""))
