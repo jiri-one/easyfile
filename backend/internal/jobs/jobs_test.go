@@ -187,29 +187,29 @@ func TestForgottenOrderEndsTheEpoch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			m := manager(t, dir)
-			order := func(request, epoch string) (api.Job, error) {
+			order := func(m *Manager, request, epoch string) (api.Job, error) {
 				return m.Submit("device", api.JobSpec{Kind: api.Delete, Epoch: epoch, Sources: []api.Location{{Path: dir + "/" + request}}}, request, nil, Aliases{})
 			}
 			epoch := m.Epoch("device")
-			first, err := order("first", epoch)
+			first, err := order(m, "first", epoch)
 			check(t, err)
 			wait(t, m, first.ID, api.Done)
-			if again, err := order("first", "earlier"); err != nil || again.ID != first.ID || m.Epoch("device") != epoch {
+			if again, err := order(m, "first", "earlier"); err != nil || again.ID != first.ID || m.Epoch("device") != epoch {
 				t.Fatal(again, err)
 			}
 			leave(t, m, m.jobs[first.ID])
-			if _, err := order("first", epoch); files.CodeOf(err) != files.Uncertain || len(m.List("")) != 0 {
+			if _, err := order(m, "first", epoch); files.CodeOf(err) != files.Uncertain || len(m.List("")) != 0 {
 				t.Fatal(err, m.List(""))
 			}
 			epoch = m.Epoch("device")
-			second, err := order("second", epoch)
+			second, err := order(m, "second", epoch)
 			check(t, err)
 			wait(t, m, second.ID, api.Done)
 			restarted := manager(t, dir)
-			if known, err := restarted.Ordered("device", "second", epoch); err != nil || known.ID != second.ID {
+			if known, err := order(restarted, "second", epoch); err != nil || known.ID != second.ID {
 				t.Fatal(known, err)
 			}
-			if _, err := restarted.Ordered("device", "third", epoch); files.CodeOf(err) != files.Uncertain {
+			if _, err := order(restarted, "third", epoch); files.CodeOf(err) != files.Uncertain {
 				t.Fatal(err)
 			}
 			started := restarted.Epoch("device")

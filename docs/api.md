@@ -314,9 +314,9 @@ The runner can have forgotten the job in the meantime. Carrying the order out ag
 
 The job here then ends as `failed` with `uncertain` and nothing is sent again on its own. The same happens when the runner forgets a job before its result arrives here, and when any other final error follows a lost reply. A retry sends a new order. A permanent delete has to be ordered again with the current selection and an undo cannot be repeated.
 
-Until the outcome is known, a direct transfer does not try the other direction. It waits for the runner to reach the other machine.
-
 When `GET /v1/info` tells another epoch than before the first attempt, the order itself is not sent again. The runner gets a harmless one under the same `request`, the removal of a random path that does not exist, and returns the job of the first order if it still has it. An older runner has no `epoch` and is asked in the same way. If it does not have the job, the harmless one stays in its list with `not_found` and the job here ends with `uncertain`.
+
+While the outcome of a direct transfer is not known, nothing goes in the other direction. If the runner cannot reach the other machine, it gets the harmless order as well. In the same epoch that one takes the `request`, so the first order cannot start there any more and the transfer can go the other way.
 
 ### Undo
 

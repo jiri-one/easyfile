@@ -418,14 +418,14 @@ func TestOrderThatWasNotAccepted(t *testing.T) {
 func TestDirectOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
-		name                     string
-		swallow, forgotten, late bool
-		moved                    string
+		name                              string
+		swallow, forgotten, late, offline bool
 	}{
-		{"known", false, false, false, "first"},
-		{"forgotten", false, true, false, "first"},
-		{"did not arrive", true, false, false, "second"},
-		{"arrived behind the second one", true, false, true, "first"},
+		{name: "known"},
+		{name: "forgotten", forgotten: true},
+		{name: "arrived behind the second one", swallow: true, late: true},
+		{name: "did not arrive", swallow: true, offline: true},
+		{name: "has to go the other way", swallow: true},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
@@ -438,11 +438,12 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 			reachable := phone.Mux
 			phone.Mux = http.NewServeMux()
 			phone.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				if !strings.HasPrefix(r.URL.Path, "/v1/stat") || !away.Load() {
+				revoked := x.offline && r.Method == "DELETE"
+				if !away.Load() || !revoked && !strings.HasPrefix(r.URL.Path, "/v1/stat") {
 					reachable.ServeHTTP(w, r)
 					return
 				}
-				if x.swallow {
+				if x.late || revoked {
 					away.Store(false)
 				}
 				if x.late {
@@ -478,11 +479,26 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 			} else if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 {
 				t.Fatal(done)
 			}
-			moved, left := contentsOf(t, target), contentsOf(t, source)
-			if moved["data"] != x.moved || (len(left) == 0) != (x.moved == "second") || len(phone.Jobs.List("")) != 0 {
-				t.Fatal(moved, left, phone.Jobs.List(""))
+			wanted, left, pushed := "first", 1, 0
+			if x.swallow && !x.late {
+				wanted, left = "second", 0
+				if !x.offline {
+					pushed = 1
+				}
+			}
+			if moved := contentsOf(t, target)["data"]; moved != wanted || len(contentsOf(t, source)) != left || len(phone.Jobs.List("")) != pushed {
+				t.Fatal(moved, contentsOf(t, source), phone.Jobs.List(""))
 			}
 			waitForRevocation(t, phone)
+			if pushed == 1 {
+				away.Store(false)
+				writeFiles(t, "third", source+"/data")
+				line.late()
+				time.Sleep(50 * time.Millisecond)
+				if len(contentsOf(t, source)) != 1 || len(nas.Jobs.List("")) != 1 {
+					t.Fatal("a late order was carried out", nas.Jobs.List(""))
+				}
+			}
 		})
 	}
 }
