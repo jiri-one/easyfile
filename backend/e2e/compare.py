@@ -110,7 +110,8 @@ def test_removal_follows_copies(c):
 
     refused = pc.run('sync', [pc.home / 'taken'], target, base=location(pc.home))
     assert [e['code'] for e in refused['errors']] == ['exists'], refused
-    assert pc.wait(remove(refused))['state'] == 'cancelled' and extra.exists()
+    stopped = pc.wait(remove(refused))
+    assert stopped['state'] == 'failed' and stopped['errors'][0]['code'] == 'unfinished' and extra.exists()
     copy = pc.start_job('sync', [pc.home / 'copied'], target, base=location(pc.home))
     c.line.clear()
     removal = remove(copy)

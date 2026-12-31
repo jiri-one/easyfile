@@ -743,3 +743,91 @@ def test_retry_with_offline_runner(c):
     success(pc.wait(job))
     assert (server.home / 'file').read_text() == 'nas'
     wait_for(lambda: not tickets(nas), 'ticket removal after a successful retry')
+
+
+def test_move_then_delete(c):
+    pc, nas = c.pc, c.nas
+    for at, to in ((pc, pc), (pc, nas), (nas, pc), (nas, c.server)):
+        name = f'{at.name}-{to.name}'
+        source, target = at.home / name, to.home / (name + '-out')
+        source.mkdir()
+        target.mkdir()
+        for item, data in (('one', 'original'), ('two', 'next')):
+            (source / item).write_text(data)
+        (target / 'one').write_text('old')
+        src, dst = ('local' if machine is pc else machine.name for machine in (at, to))
+        move = pc.start_job('move', [(src, source / item) for item in ('one', 'two')], (dst, target))
+        pc.wait(move, {'asking'})
+        removal = pc.start_job('delete', [(src, source)])
+        assert removal['state'] == 'waiting', removal
+        if at is nas:
+            pc.crash()
+            pc.start()
+            pc.wait(move, {'asking'})
+            pc.wait(removal, {'waiting'})
+        assert (source / 'two').read_text() == 'next'
+        pc.post(f"/v1/jobs/{move['id']}/answer", conflicts='overwrite')
+        success(pc.wait(move))
+        success(pc.wait(removal))
+        assert not source.exists()
+        assert (target / 'one').read_text() == 'original'
+        assert (target / 'two').read_text() == 'next'
+
+
+def test_remote_removal_survives_disconnect(c):
+    pc, nas = c.pc, c.nas
+    assert nas.info['queue']
+    for answer in ('overwrite', 'skip'):
+        source, target = nas.home / answer, nas.home / (answer + '-out')
+        source.mkdir()
+        target.mkdir()
+        (source / 'data').write_text('original')
+        (target / 'data').write_text('old')
+        move = pc.start_job('move', [('nas', source / 'data')], ('nas', target))
+        pc.wait(move, {'asking'})
+        removal = pc.start_job('delete', [('nas', source)])
+        assert removal['state'] == 'waiting', removal
+
+        def pending():
+            return {job['kind']: job for job in nas.get('/v1/jobs') if not job['finished']}
+
+        wait_for(lambda: 'delete' in pending(), 'the removal on the runner')
+        pc.crash()
+        jobs = pending()
+        assert jobs['delete']['state'] == 'waiting', jobs
+        nas.crash()
+        nas.start()
+        nas.wait(jobs['move'], {'asking'})
+        nas.wait(jobs['delete'], {'waiting'})
+        nas.post(f"/v1/jobs/{jobs['move']['id']}/answer", conflicts=answer)
+        success(nas.wait(jobs['move']))
+        done = nas.wait(jobs['delete'])
+        if answer == 'overwrite':
+            success(done)
+            assert not source.exists() and (target / 'data').read_text() == 'original'
+        else:
+            assert done['state'] == 'failed' and done['errors'][0]['code'] == 'unfinished', done
+            assert (source / 'data').read_text() == 'original'
+        pc.start()
+        assert pc.wait(move).get('skipped', False) == (answer == 'skip')
+        assert pc.wait(removal)['errors'] == done['errors']
+
+
+def test_remote_queue(c):
+    pc, nas = c.pc, c.nas
+    target = nas.home / 'target'
+    target.mkdir()
+    for name in ('a', 'b', 'c'):
+        (nas.home / name).write_text('original')
+        (target / name).write_text('old')
+        pc.start_job('copy', [('nas', nas.home / name)], ('nas', target), queue=True)
+    wait_for(lambda: len(nas.get('/v1/jobs')) == 3, 'all three jobs on the runner')
+    pc.crash()
+    for i, name in enumerate(('a', 'b', 'c')):
+        queued = sorted((job for job in nas.get('/v1/jobs') if not job['finished']), key=lambda job: job['started'])
+        assert len(queued) == 3 - i and all(j['state'] == 'waiting' for j in queued[1:]), queued
+        job = nas.wait(queued[0], {'asking'})
+        assert job['conflicts'][0]['path'] == name, job
+        nas.post(f"/v1/jobs/{job['id']}/answer", conflicts='overwrite')
+        success(nas.wait(job))
+        assert (target / name).read_text() == 'original'
