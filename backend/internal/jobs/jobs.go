@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -555,10 +554,9 @@ func (m *Manager) forget(t *task) error {
 		for _, other := range m.jobs {
 			dep, ok := other.Behind[t.Job.ID]
 			if ok && dep.Clean && dep.Started == t.Job.Started {
-				next := other.record
-				next.Behind = maps.Clone(next.Behind)
-				next.Behind[t.Job.ID] = dependency{}
-				if err := other.persist(next); err != nil {
+				other.Behind[t.Job.ID] = dependency{}
+				// A job that is being cancelled saves this when it ends.
+				if err := other.save(); err != nil && other.stored != api.Cancelled {
 					return err
 				}
 			}

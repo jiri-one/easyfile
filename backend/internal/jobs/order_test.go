@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -282,6 +283,26 @@ func TestAttemptWhileWaiting(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestForgetWhileWaitingJobIsCancelled(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	m := manager(t, t.TempDir())
+	var copies []string
+	for _, name := range []string{"/a", "/b"} {
+		check(t, os.WriteFile(dir+name, []byte("new"), 0600))
+		check(t, os.WriteFile(out+name, []byte("old"), 0600))
+		copies = append(copies, startOrder(t, m, "", orderSpec(api.Copy, dir+name, out)))
+		wait(t, m, copies[len(copies)-1], api.Asking)
+	}
+	next := startOrder(t, m, "", orderSpec(api.Trash, dir, ""))
+	check(t, m.Action("", copies[0], "answer", api.Answer{Conflicts: api.Overwrite}))
+	wait(t, m, copies[0], api.Done)
+	m.mu.Lock()
+	err := errors.Join(m.apply(m.jobs[next], "cancel", api.Answer{}), m.forget(m.jobs[copies[0]]))
+	m.mu.Unlock()
+	check(t, err)
+	wait(t, m, next, api.Cancelled)
 }
 
 func TestLegacyAfter(t *testing.T) {
