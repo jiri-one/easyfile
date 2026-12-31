@@ -120,7 +120,7 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "undo" {
-		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"))
+		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"), r.URL.Query().Get("queue") == "1")
 		respondJob(w, r, job, err)
 		return
 	}
@@ -151,7 +151,7 @@ func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
-	job, err := s.Jobs.Undo()
+	job, err := s.Jobs.UndoJob("", "", "", r.URL.Query().Get("queue") == "1")
 	respond(w, job, err)
 }
 

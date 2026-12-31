@@ -524,12 +524,17 @@ func TestRemovedDeviceLosesJobsBeforeAndAfterRestart(t *testing.T) {
 	m := manager(t, dir)
 	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/file"}},
 		Dest: &api.Location{Path: out}}
+	var jobs []api.Job
 	for _, owner := range []string{"removed", "stale", ""} {
 		job, err := m.Start(owner, spec)
 		check(t, err)
-		wait(t, m, job.ID, api.Asking)
+		jobs = append(jobs, job)
 	}
+	wait(t, m, jobs[0].ID, api.Asking)
+	wait(t, m, jobs[1].ID, api.Waiting)
+	wait(t, m, jobs[2].ID, api.Waiting)
 	m.End("removed")
+	wait(t, m, jobs[1].ID, api.Asking)
 	if len(m.List("removed")) != 0 || len(m.List("")) != 2 {
 		t.Fatal(m.List(""))
 	}
@@ -537,6 +542,7 @@ func TestRemovedDeviceLosesJobsBeforeAndAfterRestart(t *testing.T) {
 	m = manager(t, dir)
 	m.SetDevices(func() []api.Device { return nil })
 	m.Restart()
+	wait(t, m, jobs[2].ID, api.Asking)
 	if all := m.List(""); len(all) != 1 || len(m.List("stale")) != 0 {
 		t.Fatal(all)
 	}

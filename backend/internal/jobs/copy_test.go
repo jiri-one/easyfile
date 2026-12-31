@@ -52,7 +52,7 @@ func (s *slowReader) Read(b []byte) (int, error) {
 	return s.Reader.Read(b)
 }
 
-func TestConcurrentJobsKeepSeparatePartialFiles(t *testing.T) {
+func TestCopiesToOneNameWaitForEachOther(t *testing.T) {
 	dir := t.TempDir()
 	check(t, os.Mkdir(dir+"/out", 0700))
 	check(t, os.WriteFile(dir+"/data", []byte("complete"), 0600))
@@ -74,10 +74,13 @@ func TestConcurrentJobsKeepSeparatePartialFiles(t *testing.T) {
 	}
 	second, err := m.Start("", spec)
 	check(t, err)
-	second = wait(t, m, second.ID, api.Done)
+	wait(t, m, second.ID, api.Waiting)
 	release()
 	first = wait(t, m, first.ID, api.Done)
-	if first.ErrorCount+second.ErrorCount != 1 {
+	wait(t, m, second.ID, api.Asking)
+	check(t, m.Action("", second.ID, "answer", api.Answer{Conflicts: api.Skip}))
+	second = wait(t, m, second.ID, api.Done)
+	if first.ErrorCount+second.ErrorCount != 0 || !second.Skipped {
 		t.Fatal(first, second)
 	}
 	names, err := os.ReadDir(dir + "/out")

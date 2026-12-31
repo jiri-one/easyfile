@@ -17,9 +17,6 @@ func Validate(spec api.JobSpec) error {
 	}
 	switch spec.Kind {
 	case api.Sync:
-		if spec.After != nil {
-			return invalid
-		}
 		if _, err := Parse(spec.LeaveOut); err != nil {
 			return err
 		}

@@ -267,8 +267,8 @@ func TestRemovalWaitsForCopies(t *testing.T) {
 		copied, after api.JobState
 	}{
 		{"copied", api.Done, api.Done},
-		{"with an error", api.Done, api.Cancelled},
-		{"copy cancelled", api.Cancelled, api.Cancelled},
+		{"with an error", api.Done, api.Failed},
+		{"copy cancelled", api.Cancelled, api.Failed},
 		{"removal cancelled", api.Done, api.Cancelled},
 		{"restarted", api.Done, api.Done},
 	} {

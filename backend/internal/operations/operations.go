@@ -162,7 +162,10 @@ func Validate(spec api.JobSpec) error {
 	if usesPeer != (spec.Peer != nil) {
 		return invalid("")
 	}
-	if spec.Kind == api.Sync || spec.Base != nil || spec.Seen != nil || spec.After != nil {
+	if spec.After != nil && spec.Kind != api.Trash && spec.Kind != api.Delete {
+		return invalid("")
+	}
+	if spec.Kind == api.Sync || spec.Base != nil || spec.Seen != nil {
 		return compare.Validate(spec)
 	}
 	return nil

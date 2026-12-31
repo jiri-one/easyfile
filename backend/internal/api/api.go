@@ -103,6 +103,7 @@ const (
 )
 
 type JobSpec struct {
+	Queue     bool            `json:"queue,omitempty"`
 	Peer      *Peer           `json:"peer,omitempty"`
 	Kind      JobKind         `json:"kind"`
 	Sources   []Location      `json:"sources"`

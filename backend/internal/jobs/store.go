@@ -19,6 +19,7 @@ import (
 )
 
 type selection struct {
+	Aliases []api.Location `json:",omitempty"`
 	Sources []api.Location
 	Seen    map[string]api.Seen
 }
@@ -28,7 +29,7 @@ func (m *Manager) selectionPath(id string) string { return filepath.Join(m.dir, 
 func (t *task) create() error {
 	// A checkpoint should not rewrite a large selection that never changes.
 	if len(t.Spec.Sources) >= pageSize {
-		if err := config.Save(t.manager.selectionPath(t.Job.ID), selection{t.Spec.Sources, t.Spec.Seen}); err != nil {
+		if err := config.Save(t.manager.selectionPath(t.Job.ID), selection{t.Aliases.Sources, t.Spec.Sources, t.Spec.Seen}); err != nil {
 			return err
 		}
 		t.SplitSources = true
@@ -45,7 +46,7 @@ func (t *task) loadSelection() bool {
 	if err != nil || json.Unmarshal(data, &selected) != nil || len(selected.Sources) == 0 {
 		return false
 	}
-	t.Spec.Sources, t.Spec.Seen = selected.Sources, selected.Seen
+	t.Spec.Sources, t.Spec.Seen, t.Aliases.Sources = selected.Sources, selected.Seen, selected.Aliases
 	t.Job.Sources = publicSources(selected.Sources)
 	return true
 }
@@ -59,7 +60,7 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{dir: dir, resolver: resolver, publish: publish, jobs: make(map[string]*task)}
+	m := &Manager{changed: make(chan struct{}), dir: dir, resolver: resolver, publish: publish, jobs: make(map[string]*task)}
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name.Name(), ".selection"); ok && name.Type().IsRegular() {
 			if _, err := os.Stat(m.path(id)); errors.Is(err, os.ErrNotExist) {
@@ -78,6 +79,9 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 			continue
 		}
 		m.jobs[t.Job.ID] = t
+	}
+	for _, t := range m.jobs {
+		m.after(&t.record)
 	}
 	data, err := os.ReadFile(m.undoPath())
 	if err == nil {
@@ -115,6 +119,7 @@ func (m *Manager) end(t *task) {
 	}
 	if err := m.forget(t); err != nil {
 		delete(m.jobs, t.Job.ID)
+		m.changedOrder()
 		slog.Warn("Could not remove a revoked device's job record")
 	}
 }
@@ -131,7 +136,7 @@ func (m *Manager) End(owner string) {
 }
 
 func (t *task) restart() error {
-	waited := len(t.Spec.After) > 0 && !t.Planned
+	waited := t.Behind != nil && !t.Planned
 	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) && !waited {
 		return errors.New("interrupted by restart")
 	}
@@ -140,7 +145,7 @@ func (t *task) restart() error {
 		t.Stopped = false
 		return t.save()
 	}
-	if t.Remote != nil || t.Job.State == api.Paused {
+	if t.Remote != nil || t.Job.State == api.Paused || waited {
 		return nil
 	}
 	if t.Job.State == api.Waiting {
@@ -173,19 +178,24 @@ func (m *Manager) Restart() {
 			t.addError(api.Location{}, err)
 			t.save()
 			t.emit()
+			m.changedOrder()
 			continue
 		}
-		if t.Remote != nil {
+		if t.Remote != nil && t.Remote.Sent {
 			t.launch()
 			continue
 		}
 		if !t.Planned {
 			t.Approved = nil
 		}
+		state := api.Scanning
+		if t.Behind != nil && !t.Planned {
+			state = api.Waiting
+		}
 		if t.Job.State == api.Paused {
-			t.pause = api.Scanning
+			t.pause = state
 		} else {
-			t.Job.State = api.Scanning
+			t.Job.State = state
 		}
 		t.Job.Errors = []api.Error{}
 		t.Job.ErrorCount = 0
@@ -334,10 +344,10 @@ func (m *Manager) Undoable() (*api.Undo, error) {
 }
 
 func (m *Manager) Undo() (api.Job, error) {
-	return m.UndoJob("", "", "")
+	return m.UndoJob("", "", "", false)
 }
 
-func (m *Manager) UndoJob(owner, id, request string) (api.Job, error) {
+func (m *Manager) UndoJob(owner, id, request string, queue bool) (api.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if (owner == "") != (id == "") || !m.known(owner) {
@@ -365,7 +375,7 @@ func (m *Manager) UndoJob(owner, id, request string) (api.Job, error) {
 		return api.Job{}, notFound
 	}
 	last := m.undo[i]
-	spec := api.JobSpec{Kind: api.Move}
+	spec := api.JobSpec{Kind: api.Move, Queue: queue}
 	if last.Kind == "copy" {
 		spec.Kind = api.Trash
 	}

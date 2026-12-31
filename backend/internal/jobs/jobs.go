@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 )
 
 type Manager struct {
+	changed  chan struct{}
 	mu       sync.Mutex
 	dir      string
 	jobs     map[string]*task
@@ -31,7 +33,14 @@ type Manager struct {
 	cancel   context.CancelFunc
 }
 
+type Aliases struct {
+	Sources []api.Location `json:",omitempty"`
+	Dest    *api.Location  `json:",omitempty"`
+}
+
 type record struct {
+	Behind       map[string]dependency
+	Aliases      Aliases                      `json:",omitzero"`
 	SplitSources bool                         `json:",omitempty"`
 	RetryFolders bool                         `json:",omitempty"`
 	Confirmed    operations.Checkpoint        `json:",omitzero"`
@@ -97,6 +106,10 @@ func (m *Manager) Start(owner string, spec api.JobSpec) (api.Job, error) {
 }
 
 func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers Peers) (api.Job, error) {
+	return m.SubmitMapped(owner, spec, request, peers, Aliases{})
+}
+
+func (m *Manager) SubmitMapped(owner string, spec api.JobSpec, request string, peers Peers, aliases Aliases) (api.Job, error) {
 	if err := operations.Validate(spec); err != nil {
 		return api.Job{}, err
 	}
@@ -120,7 +133,7 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 			}
 		}
 	}
-	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d})
+	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases})
 }
 
 func (m *Manager) start(rec record) (api.Job, error) {
@@ -147,6 +160,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 		job.Undo = rec.Undo.Kind
 	}
 	rec.Job = job
+	m.order(&rec)
 	t := &task{manager: m, record: rec}
 	if err := t.create(); err != nil {
 		if rec.Undo != nil || spec.Kind != api.Delete && spec.Kind != api.Trash || files.CodeOf(err) != files.NoSpace {
@@ -156,7 +170,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	}
 	m.jobs[job.ID] = t
 	t.launch()
-	return job, nil
+	return rec.Job, nil
 }
 
 func (t *task) launch() {
@@ -170,7 +184,7 @@ func (t *task) launch() {
 
 func (t *task) begin(ctx context.Context, input record) {
 	d := input.Remote
-	if len(input.Spec.After) > 0 && (d == nil || !d.Sent) && !t.ready(ctx, input.Spec.After) {
+	if input.Behind != nil && (d == nil || !d.Sent) && !t.ready(ctx) {
 		return
 	}
 	if d != nil {
@@ -178,47 +192,6 @@ func (t *task) begin(ctx context.Context, input record) {
 		return
 	}
 	t.run(input)
-}
-
-// ready waits for the copies of a comparison, because a removal could take what they still read.
-func (t *task) ready(ctx context.Context, after []string) bool {
-	m := t.manager
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t.setState(api.Waiting)
-	for _, id := range after {
-		first := m.find(t.Owner, id)
-		if first != nil && first.Job.Finished == 0 {
-			ended := first.ctx.Done()
-			m.mu.Unlock()
-			select {
-			case <-ended:
-			case <-ctx.Done():
-			}
-			m.mu.Lock()
-		}
-		if ctx.Err() == nil && first != nil && first.Job.State == api.Done && first.Job.ErrorCount == 0 {
-			continue
-		}
-		if m.ctx.Err() == nil && m.jobs[t.Job.ID] == t && t.Job.Finished == 0 {
-			t.cancel()
-			t.Job.State = api.Cancelled
-			t.finish()
-		}
-		return false
-	}
-	t.setState(api.Scanning)
-	return true
-}
-
-func (t *task) setState(state api.JobState) {
-	if t.Job.State == api.Paused {
-		t.pause = state
-		return
-	}
-	t.Job.State = state
-	t.saveState()
-	t.emit()
 }
 
 func (t *task) run(input record) {
@@ -316,6 +289,7 @@ func (t *task) finish() {
 		t.addError(api.Location{}, err)
 	}
 	t.emit()
+	m.changedOrder()
 	m.prune()
 }
 
@@ -442,7 +416,7 @@ func (t *task) retry(next record) error {
 	// The items that left the source have no names here, so only the whole job can bring them back.
 	failedItems := done && named == next.Job.ErrorCount
 	// A fresh scan could delete files created after cancellation.
-	if next.Spec.Kind == api.Delete && !failedItems {
+	if next.Spec.Kind == api.Delete && !failedItems && !next.unfinished() {
 		return invalid
 	}
 	if next.Undo != nil || done && (next.Job.ErrorCount == 0 || next.Overflow.Incomplete) {
@@ -474,6 +448,7 @@ func (t *task) retry(next record) error {
 		next.Approved = nil
 		next.Answer = api.Answer{}
 	}
+	t.manager.order(&next)
 	if err := t.persist(next); err != nil {
 		return err
 	}
@@ -566,6 +541,19 @@ func (m *Manager) detach(t *task, ctx context.Context) {
 }
 
 func (m *Manager) forget(t *task) error {
+	if t.clean() {
+		for _, other := range m.jobs {
+			dep, ok := other.Behind[t.Job.ID]
+			if ok && dep.Clean && dep.Started == t.Job.Started {
+				next := other.record
+				next.Behind = maps.Clone(next.Behind)
+				delete(next.Behind, t.Job.ID)
+				if err := other.persist(next); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if err := os.Remove(m.path(t.Job.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -575,6 +563,7 @@ func (m *Manager) forget(t *task) error {
 	m.discardFailures(t.Job.ID, t.Overflow)
 	m.discardFailures(t.Job.ID, t.RetryLog)
 	delete(m.jobs, t.Job.ID)
+	m.changedOrder()
 	if m.publish != nil {
 		m.publish(t.Owner, api.Event{Type: api.JobRemoved, ID: t.Job.ID})
 	}
@@ -589,7 +578,7 @@ func (t *task) write(r record) error {
 		return nil
 	}
 	if r.SplitSources {
-		r.Spec.Sources, r.Spec.Seen, r.Job.Sources = nil, nil, nil
+		r.Spec.Sources, r.Spec.Seen, r.Job.Sources, r.Aliases.Sources = nil, nil, nil, nil
 	}
 	t.stored = r.Job.State
 	return config.Save(t.manager.path(r.Job.ID), r)
