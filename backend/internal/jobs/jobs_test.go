@@ -195,7 +195,7 @@ func TestRestartMidDirectory(t *testing.T) {
 			if kind == api.Move && !os.IsNotExist(err) || kind == api.Copy && err != nil {
 				t.Fatalf("source after %s: %v", kind, err)
 			}
-			undo, err := m.Undo(false)
+			undo, err := m.Undo(false, 0, nil)
 			check(t, err)
 			reversed := wait(t, m, undo.ID, api.Done)
 			if reversed.ErrorCount != 0 {
@@ -309,7 +309,7 @@ func TestUndoPreservesReplacedOutput(t *testing.T) {
 		wait(t, m, job.ID, api.Done)
 		check(t, os.Rename(out+"/in", out+"/previous"))
 		check(t, os.WriteFile(out+"/in", []byte("two"), 0600))
-		reverse, err := m.Undo(false)
+		reverse, err := m.Undo(false, 0, nil)
 		check(t, err)
 		done := wait(t, m, reverse.ID, api.Done)
 		data, err := os.ReadFile(out + "/in")
@@ -329,13 +329,31 @@ func TestOneUndoAtATime(t *testing.T) {
 	info, err := disk.Stat(t.Context(), dir)
 	check(t, err)
 	undo := operations.Undo{Kind: "mkdir", Steps: []operations.Step{{Location: api.Location{Path: dir}, Identity: info.Identity()}}}
+	none, _ := m.UndoPlaces()
 	m.Remember(undo)
+	last, _ := m.UndoPlaces()
 	m.Remember(undo)
-	_, err = m.Undo(false)
+	for _, seen := range []int64{none, last} {
+		if _, err := m.Undo(false, seen, nil); files.CodeOf(err) != files.Busy {
+			t.Fatal(err)
+		}
+	}
+	_, err = m.Undo(false, 0, nil)
 	check(t, err)
 	<-disk.ready
-	if _, err := m.Undo(false); files.CodeOf(err) != files.Busy {
+	if _, err := m.Undo(false, 0, nil); files.CodeOf(err) != files.Busy {
 		t.Fatal(err)
+	}
+}
+
+func TestUndoPlaces(t *testing.T) {
+	m := manager(t, t.TempDir())
+	step := operations.Step{Location: api.Location{Path: "/new"}, Original: api.Location{Path: "/original"}}
+	for kind, want := range map[string]int{"copy": 1, "move": 2} {
+		m.Remember(operations.Undo{Kind: kind, Steps: []operations.Step{step}})
+		if _, places := m.UndoPlaces(); len(places) != want {
+			t.Error(kind, places)
+		}
 	}
 }
 

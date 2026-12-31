@@ -277,6 +277,18 @@ func (m *Manager) Peer(id string) (api.Peer, bool) {
 	return api.Peer{Key: e.Key, Address: Address(e.Address), Token: e.Token}, true
 }
 
+func (m *Manager) Keys() map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keys := make(map[string]string)
+	for id, e := range m.entries {
+		if e.Kind == api.EasyFile && e.Key != "" {
+			keys[id] = e.Key
+		}
+	}
+	return keys
+}
+
 func (m *Manager) Resolve(ctx context.Context, l api.Location) (files.FS, error) {
 	_, f, err := m.Connect(ctx, l.FS, api.Connect{})
 	return f, err

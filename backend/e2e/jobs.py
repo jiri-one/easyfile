@@ -230,9 +230,8 @@ def test_delete_on_full_state_disk(c):
     fails('not_found', pc.get, f"/v1/jobs/{job['id']}")
 
 
-@tmpfs
-def test_cancel_removal_on_full_state_disk(c):
-    pc, filler = c.pc, c.disk / 'large'
+def move_on_small_state_disk(c):
+    pc = c.pc
     pc.end()
     pc.env['XDG_STATE_HOME'] = str(c.disk)
     pc.start()
@@ -242,6 +241,31 @@ def test_cancel_removal_on_full_state_disk(c):
         (folder / 'file').write_text(folder.name)
     move = pc.start_job('move', [source / 'file'], dest)
     pc.wait(move, {'asking'})
+    return move, source, dest
+
+
+@tmpfs
+def test_failed_removal_on_full_state_disk(c):
+    pc, filler = c.pc, c.disk / 'large'
+    move, _, _ = move_on_small_state_disk(c)
+    folder = pc.home / 'other'
+    folder.mkdir()
+    removal = pc.start_job('delete', [folder], queue=True)
+    assert removal['state'] == 'waiting'
+    big_file(filler, shutil.disk_usage(c.disk).free)
+    pc.post(f"/v1/jobs/{move['id']}/cancel")
+    pc.wait(removal, {'failed'})
+    pc.crash()
+    filler.unlink()
+    pc.start()
+    jobs = pc.get('/v1/jobs')
+    assert folder.is_dir() and all(job['finished'] for job in jobs), jobs
+
+
+@tmpfs
+def test_cancel_removal_on_full_state_disk(c):
+    pc, filler = c.pc, c.disk / 'large'
+    move, source, dest = move_on_small_state_disk(c)
     removal = pc.start_job('delete', [source])
     assert removal['state'] == 'waiting'
     big_file(filler, shutil.disk_usage(c.disk).free)

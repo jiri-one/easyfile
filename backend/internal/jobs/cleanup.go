@@ -19,7 +19,7 @@ func (m *Manager) cleanParts(r record) {
 		client := remote.New(*r.Spec.Peer)
 		defer client.Close()
 		operations.CleanParts(ctx, client, r.Spec, r.Job.ID, r.Names)
-	} else if disk, err := m.resolver.Resolve(ctx, *r.Spec.Dest); err == nil {
+	} else if disk, err := (orderedPlaces{m, r.Keys}).Resolve(ctx, *r.Spec.Dest); err == nil {
 		operations.CleanParts(ctx, disk, r.Spec, r.Job.ID, r.Names)
 	}
 }

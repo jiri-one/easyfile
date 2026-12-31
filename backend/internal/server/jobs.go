@@ -124,7 +124,7 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "undo" {
-		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"), r.URL.Query().Get("queue") == "1")
+		job, err := s.Jobs.UndoJob(Machine(r.Context()), r.PathValue("id"), r.URL.Query().Get("request"), r.URL.Query().Get("queue") == "1", 0, nil)
 		respondJob(w, r, job, err)
 		return
 	}
@@ -137,7 +137,7 @@ func (s *Server) jobAction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-		err := s.Jobs.RetryWithTicket(Machine(r.Context()), r.PathValue("id"), spec)
+		err := s.Jobs.RetryWith(Machine(r.Context()), r.PathValue("id"), spec)
 		respond(w, nil, err)
 		return
 	}
@@ -155,9 +155,10 @@ func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
-	spec := api.JobSpec{Sources: s.Jobs.UndoPlaces()}
+	started, places := s.Jobs.UndoPlaces()
+	spec := api.JobSpec{Sources: places}
 	aliases, _ := mount.Aliases(r.Context(), s.Dirs.MountInfo, s.net.connections.List(), spec, spec)
-	job, err := s.Jobs.Undo(r.URL.Query().Get("queue") == "1", aliases...)
+	job, err := s.Jobs.Undo(r.URL.Query().Get("queue") == "1", started, aliases)
 	respond(w, job, err)
 }
 

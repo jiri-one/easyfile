@@ -1,13 +1,13 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http/httptrace"
 	"net/url"
 	"os"
@@ -25,7 +25,6 @@ import (
 )
 
 type mirror struct {
-	Key         string   `json:",omitempty"`
 	After       []string `json:",omitempty"`
 	Queue       bool     `json:",omitempty"`
 	Machine, ID string
@@ -38,6 +37,7 @@ type mirror struct {
 
 type Peers interface {
 	Peer(string) (api.Peer, bool)
+	Keys() map[string]string
 }
 
 func route(spec api.JobSpec, peers Peers) *mirror {
@@ -45,8 +45,7 @@ func route(spec api.JobSpec, peers Peers) *mirror {
 		return nil
 	}
 	from := spec.Sources[0].FS
-	source, ok := peers.Peer(from)
-	if !ok {
+	if _, ok := peers.Peer(from); !ok {
 		return nil
 	}
 	for _, src := range spec.Sources {
@@ -55,7 +54,7 @@ func route(spec api.JobSpec, peers Peers) *mirror {
 		}
 	}
 	if spec.Dest == nil || spec.Dest.FS == from {
-		return &mirror{Machine: from, Key: source.Key}
+		return &mirror{Machine: from}
 	}
 	if _, ok := peers.Peer(spec.Dest.FS); !ok {
 		return nil
@@ -280,7 +279,7 @@ func dispatchError(kind api.JobKind, err error) error {
 	return err
 }
 
-func (t *task) poll(ctx context.Context, d *mirror, request string, input api.JobSpec) (api.Job, error) {
+func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, error) {
 	m := t.manager
 	var job api.Job
 	if !d.Sent && !t.ready(ctx, d) {
@@ -290,8 +289,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 	if err != nil {
 		return job, err
 	}
-	// A new connection to another machine can take over the name of a removed one.
-	if d.Key != "" && m.machine(d.Machine) != "key:"+d.Key {
+	if m.replaced(input.Keys, d.Machine) || m.replaced(input.Keys, d.Issuer) {
 		return job, notFound
 	}
 	if d.ID != "" {
@@ -313,14 +311,14 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 	}
 	endpoint := "jobs"
 	var body any
-	query := url.Values{"request": {request}, "follow": {"1"}}
+	query := url.Values{"request": {cmp.Or(input.Request, input.Job.ID)}, "follow": {"1"}}
 	if d.UndoID != "" {
 		endpoint += "/" + d.UndoID + "/undo"
-		if input.Queue && d.Queue {
+		if input.Spec.Queue && d.Queue {
 			query.Set("queue", "1")
 		}
 	} else {
-		body, err = d.spec(ctx, m, input)
+		body, err = d.spec(ctx, m, input.Spec)
 		if err != nil {
 			return job, err
 		}
@@ -338,7 +336,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		if err := d.revoke(ctx, m); err != nil {
 			return job, err
 		}
-		if d.Push || input.Kind == api.Unpack {
+		if d.Push || input.Spec.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",
 				Err: fmt.Errorf("%s and %s cannot reach each other", d.Machine, d.Issuer)}
 		}
@@ -346,25 +344,24 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		if err := t.rememberRemote(ctx, *d); err != nil {
 			return job, err
 		}
-		return t.poll(ctx, d, request, input)
+		return t.poll(ctx, d, input)
 	}
 	if err != nil {
-		return job, dispatchError(input.Kind, err)
+		return job, dispatchError(input.Spec.Kind, err)
 	}
 	d.ID = job.ID
 	return job, t.rememberRemote(ctx, *d)
 }
 
-func (t *task) follow(ctx context.Context, d mirror, request string, input api.JobSpec) {
+func (t *task) follow(ctx context.Context, d mirror, input record) {
 	m := t.manager
 	delay := time.Second
-	unasked := !d.Sent
 	for ctx.Err() == nil {
 		m.mu.Lock()
 		wake := t.wake
 		m.mu.Unlock()
-		job, err := t.poll(ctx, &d, request, input)
-		if err == nil && (job.Kind != input.Kind || job.ID != d.ID) {
+		job, err := t.poll(ctx, &d, input)
+		if err == nil && (job.Kind != input.Spec.Kind || job.ID != d.ID) {
 			err = invalid
 		}
 		if ctx.Err() != nil {
@@ -382,7 +379,6 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		}
 		switch {
 		case transient:
-			unasked = unasked && !d.Sent
 			if t.Job.State != api.Paused || d.Sent {
 				t.Job.State = api.Waiting
 			}
@@ -394,13 +390,6 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.addError(api.Location{}, err)
 		default:
 			t.waiting = nil
-			unasked = unasked && job.State != api.Asking
-			if !d.Queue && job.State == api.Done {
-				// An older runner does not say whether it skipped anything.
-				rules := append(slices.Collect(maps.Values(t.Answer.Files)), t.Answer.Conflicts, input.Conflicts)
-				job.Skipped = !unasked && t.Answer.Conflicts == "" ||
-					slices.Contains(rules, api.Skip) || slices.Contains(rules, api.Newer)
-			}
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
 			job.Started, job.Undo, job.Base = t.Job.Started, t.Job.Undo, t.Job.Base
 			t.Job = job
@@ -527,7 +516,8 @@ func (m *Manager) retryRemote(t *task) error {
 	if before.Remote.Queue {
 		runner = before.Remote
 	}
-	if wait, failed, _ := m.pending(&next, runner); wait || failed {
+	wait, failed, after := m.pending(&next, runner)
+	if wait || failed {
 		if failed && before.unfinished() {
 			return nil
 		}
@@ -539,7 +529,9 @@ func (m *Manager) retryRemote(t *task) error {
 	}
 	t.retrying = true
 	m.mu.Unlock()
-	err := m.forward(t, *before.Remote, true, "retry", api.Answer{}, before.Spec)
+	d := *before.Remote
+	d.After = after
+	err := m.forward(t, d, true, "retry", api.Answer{}, before.Spec)
 	m.mu.Lock()
 	t.retrying = false
 	m.changedOrder()
@@ -596,12 +588,16 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 	if action == "answer" {
 		body = answer
 	}
-	if action == "retry" && d.Issuer != "" {
+	if action == "retry" && (d.Issuer != "" || len(d.After) > 0) {
 		spec, err := d.spec(ctx, m, input)
 		if err != nil {
 			return err
 		}
 		body = spec
+	}
+	if action == "retry" && d.Issuer != "" {
+		// Cancelling after a restart can depend on the new ticket.
+		err = t.rememberRemote(ctx, d)
 	}
 	var sent, answered atomic.Bool
 	if action == "retry" {
@@ -610,7 +606,9 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 			GotFirstResponseByte: func() { answered.Store(true) },
 		})
 	}
-	err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil)
+	if err == nil {
+		err = client.JSON(ctx, "POST", "jobs/"+d.ID+"/"+action, nil, body, nil)
+	}
 	// A runner may have accepted the retry even though the reply never arrived.
 	if err != nil && (!sent.Load() || answered.Load()) {
 		if action == "retry" {
@@ -632,21 +630,16 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 	if action == "retry" {
 		t.Remote = &d
 		t.Behind = nil
-		t.Answer = api.Answer{}
 		t.saveState()
 		t.launch()
 	} else {
-		if action == "answer" && !d.Queue {
-			t.Answer = answer
-			t.saveState()
-		}
 		close(t.wake)
 		t.wake = make(chan struct{})
 	}
 	return nil
 }
 
-func (m *Manager) RetryWithTicket(owner, id string, spec api.JobSpec) error {
+func (m *Manager) RetryWith(owner, id string, spec api.JobSpec) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.find(owner, id)
@@ -656,12 +649,38 @@ func (m *Manager) RetryWithTicket(owner, id string, spec api.JobSpec) error {
 	if t.Job.Finished == 0 || owner == "" {
 		return invalid
 	}
-	if t.Spec.Peer == nil || spec.Peer == nil || t.Spec.Peer.Key != spec.Peer.Key {
+	if (t.Spec.Peer == nil) != (spec.Peer == nil) || spec.Peer != nil && t.Spec.Peer.Key != spec.Peer.Key ||
+		spec.After != nil && !t.removal() {
 		return invalid
 	}
 	next := t.record
-	next.Spec.Peer = spec.Peer
+	next.Spec.Peer, next.Spec.After = spec.Peer, spec.After
 	return t.retry(next)
+}
+
+func (m *Manager) key(id string) string {
+	if m.peers == nil {
+		return ""
+	}
+	p, _ := m.peers.Peer(id)
+	return p.Key
+}
+
+// A new connection to another machine can take over the name of a removed one.
+func (m *Manager) replaced(keys map[string]string, id string) bool {
+	return keys[id] != "" && keys[id] != m.key(id)
+}
+
+type orderedPlaces struct {
+	manager *Manager
+	keys    map[string]string
+}
+
+func (r orderedPlaces) Resolve(ctx context.Context, loc api.Location) (files.FS, error) {
+	if r.manager.replaced(r.keys, loc.FS) {
+		return nil, notFound
+	}
+	return r.manager.resolver.Resolve(ctx, loc)
 }
 
 type peerResolver struct {
@@ -676,14 +695,14 @@ func (r peerResolver) Resolve(ctx context.Context, loc api.Location) (files.FS, 
 	return r.Resolver.Resolve(ctx, loc)
 }
 
-func (t *task) execute(spec api.JobSpec, options operations.Options) (operations.Undo, error) {
-	resolver := t.manager.resolver
-	if spec.Peer != nil {
-		client := remote.New(*spec.Peer)
+func (t *task) execute(input record, options operations.Options) (operations.Undo, error) {
+	var resolver operations.Resolver = orderedPlaces{t.manager, input.Keys}
+	if input.Spec.Peer != nil {
+		client := remote.New(*input.Spec.Peer)
 		defer client.Close()
 		resolver = peerResolver{resolver, client}
 	}
-	return operations.Run(t.ctx, resolver, spec, t, options)
+	return operations.Run(t.ctx, resolver, input.Spec, t, options)
 }
 
 func CheckPeer(ctx context.Context, spec api.JobSpec) error {

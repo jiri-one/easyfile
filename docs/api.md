@@ -153,7 +153,7 @@ A job belongs to the backend that runs it, goes on when nobody watches and waits
 | kind | |
 |---|---|
 | `copy`, `move` | `sources` go into the folder `dest`. `name` renames a single source. |
-| `trash`, `delete` | `sources` only, or with `base` and `seen`, see [Comparing folders](#comparing-folders). `trash` fails with `no_trash` where there is none. |
+| `trash`, `delete` | `sources` only, or with `base` and `seen`, see [Comparing folders](#comparing-folders). `trash` fails with `no_trash` where there is none. With a single source it accepts the `etag` from stat as `identity` and reports `changed` if another version is there when its turn comes. |
 | `pack` | `sources` into the archive `dest`; its extension gives the format: `.zip`, `.tar.gz`, `.tar.zst`. |
 | `unpack` | the archive `sources[0]` into the folder `dest`. Also reads `.tar`, `.tar.bz2`, `.tar.xz` and the short names `.tgz`, `.tbz2`, `.txz`, `.tzst`. |
 | `sync` | `sources` into the folder `dest` under the paths they have below `base`, see [Comparing folders](#comparing-folders). |
@@ -240,7 +240,7 @@ The backend that started a job records its own start and finish times. A finishe
 
 The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass.
 
-Before confirming a cancellation the backend saves it. If the disk is full, the backend removes the old record so the job cannot start again. The job can then disappear from the list after a restart. If both saving and removing fail, or there is no space to save a pending ticket removal, the request reports an error.
+Before confirming a cancellation the backend saves it. If the disk is full, the backend removes the old record so the job cannot start again. It does the same for the result of a removal or undo. The job can then disappear from the list after a restart. If both saving and removing fail, or there is no space to save a pending ticket removal, the request reports an error.
 
 ### Order
 
@@ -252,7 +252,7 @@ Jobs run side by side. A new job waits for an earlier unfinished job in any of t
 
 A folder includes everything below it. A copy or move writes to the names its sources get in `dest`, including a supplied `name`. A `sync` writes to the relative paths below `dest`. A `pack` writes to the archive. An `unpack` writes to its whole destination folder, but two unpack jobs can run together. Two copies can read the same folder or write different names in the same folder. A file can arrive in a folder while a backup reads it.
 
-The backend compares paths without regard to case, because phones and USB sticks ignore it. All EasyFile connections to one machine count as the same machine. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
+The backend compares paths without regard to case, because phones and USB sticks ignore it. All EasyFile connections to one machine count as the same machine. A job keeps the machines it was ordered for and reports `not_found` if a connection leads to another machine by then. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
 
 With `"queue": true` in `POST /v1/jobs`, a job also waits for every earlier unfinished job of the same owner. Use `POST /v1/undo?queue=1` for the same effect on an undo. A retry takes a new place in the order in either mode. A waiting job can be paused, resumed or cancelled.
 
@@ -262,11 +262,11 @@ If a required job is missing or did not finish cleanly, the removal leaves every
 
 The same protection applies if a job with common sources ended less than ten seconds before the removal was ordered and reported errors. A cancellation, a skip alone or a previous removal does not trigger this rule. This allows permanent deletion after `no_trash`.
 
-The backend receiving the order checks all jobs it knows about, including jobs from other owners and jobs running elsewhere. If every prerequisite is confirmed on the same machine that will run the new job, the backend sends the job there immediately. The runner receives its own job IDs in `after` for the jobs that must finish cleanly. Once the runner has the order, it can finish both jobs with the first machine switched off. It advertises this support with `"queue": true` in `GET /v1/info`.
+The backend receiving the order checks all jobs it knows about, including jobs from other owners and jobs running elsewhere. If every prerequisite is confirmed on the same machine that will run the new job, the backend sends the job there immediately. The runner receives its own job IDs in `after` for the jobs that must finish cleanly, also with a retry. Once the runner has the order, it can finish both jobs with the first machine switched off. It advertises this support with `"queue": true` in `GET /v1/info`.
 
 The receiving backend waits locally while a prerequisite is unconfirmed or runs elsewhere, for direct transfers and undo, and with older runners. Only the runner knows what a remote undo touches. A removal on that machine therefore waits for any unfinished undo there to finish cleanly. A remote retry is sent immediately and returns `busy` if it would have to wait elsewhere.
 
-An older runner cannot report skipped conflicts. Its job does not count as clean if its rule or an answer was `skip` or `newer`, or if another app answered there. Without an answer from this backend, a job that was out of sight for a while does not count either.
+An older runner cannot report skipped files. A copy, move, pack or unpack there counts as clean only if it was ordered with `overwrite`. After any other rule, order the removal again once the earlier job has ended.
 
 ### Where a job runs
 
@@ -307,7 +307,7 @@ Before moving onto an existing target through another connection, the runner che
 
 ### Undo
 
-Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last rename, move, copy, new folder or trash from the history and returns a job. The history holds finished operations in the order in which they started. Both requests fail with `busy` while a later job is `flushing` or an earlier undo is running. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
+Socket only. `GET /v1/undo` returns `{"kind": "move", "count": 3}` or `null`. `POST /v1/undo` takes the last rename, move, copy, new folder or trash from the history and returns a job. The history holds finished operations in the order in which they started. Both requests fail with `busy` while a later job is `flushing` or an earlier undo is running. An undo also fails with `busy` if the last entry changes before the backend has prepared it. Each device has its own 20 entries. Forgetting a finished job keeps its undo.
 
 The runner reverses its own work. Only the device that started a job can request `POST /v1/jobs/{id}/undo`, with `request` and `follow` as for starting a job. An offline runner leaves the undo waiting. A pulled copy goes to the runner’s trash. Direct moves, pushes and missing steps fail with `unsupported` or `not_found`. The next undo then takes the preceding entry.
 

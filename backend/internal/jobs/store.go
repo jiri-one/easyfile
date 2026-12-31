@@ -81,6 +81,10 @@ func New(state string, resolver operations.Resolver, publish func(string, api.Ev
 		m.jobs[t.Job.ID] = t
 	}
 	for _, t := range m.jobs {
+		// Version 0.2.3 kept the list even after the removal had begun.
+		if t.Planned {
+			t.Spec.After = nil
+		}
 		m.after(&t.record)
 	}
 	data, err := os.ReadFile(m.undoPath())
@@ -344,22 +348,28 @@ func (m *Manager) Undoable() (*api.Undo, error) {
 }
 
 // UndoPlaces lets the caller look for other names without holding up the jobs.
-func (m *Manager) UndoPlaces() (places []api.Location) {
+func (m *Manager) UndoPlaces() (started int64, places []api.Location) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if i, _ := m.nextUndo(); i >= 0 {
-		for _, step := range m.undo[i].Steps {
-			places = append(places, step.Location, step.Original)
+	i, _ := m.nextUndo()
+	if i < 0 {
+		return -1, nil
+	}
+	last := m.undo[i]
+	for _, step := range last.Steps {
+		places = append(places, step.Location)
+		if last.Kind != string(api.Copy) {
+			places = append(places, step.Original)
 		}
 	}
-	return places
+	return last.Started, places
 }
 
-func (m *Manager) Undo(queue bool, aliases ...api.Location) (api.Job, error) {
-	return m.UndoJob("", "", "", queue, aliases...)
+func (m *Manager) Undo(queue bool, started int64, aliases []api.Location) (api.Job, error) {
+	return m.UndoJob("", "", "", queue, started, aliases)
 }
 
-func (m *Manager) UndoJob(owner, id, request string, queue bool, aliases ...api.Location) (api.Job, error) {
+func (m *Manager) UndoJob(owner, id, request string, queue bool, started int64, aliases []api.Location) (api.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if (owner == "") != (id == "") || !m.known(owner) {
@@ -387,6 +397,9 @@ func (m *Manager) UndoJob(owner, id, request string, queue bool, aliases ...api.
 		return api.Job{}, notFound
 	}
 	last := m.undo[i]
+	if started != 0 && started != last.Started {
+		return api.Job{}, &files.Error{Code: files.Busy}
+	}
 	spec := api.JobSpec{Kind: api.Move, Queue: queue}
 	if last.Kind == "copy" {
 		spec.Kind = api.Trash

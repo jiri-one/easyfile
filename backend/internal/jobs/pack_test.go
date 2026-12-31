@@ -198,4 +198,18 @@ func TestSkippedArchive(t *testing.T) {
 	if done := wait(t, m, job.ID, api.Done); !done.Skipped || done.ErrorCount != 0 || read(dir+"/out.zip") != "old" {
 		t.Fatal(done)
 	}
+	job, err = m.Start("", api.JobSpec{Kind: api.Pack, Sources: []api.Location{{Path: dir + "/data"}, {Path: dir + "/late"}},
+		Dest: &api.Location{Path: dir + "/out.zip"}})
+	check(t, err)
+	for _, choice := range []api.Resolution{api.Skip, api.Overwrite} {
+		wait(t, m, job.ID, api.Asking)
+		check(t, m.Action("", job.ID, "answer", api.Answer{Conflicts: choice}))
+		if done := wait(t, m, job.ID, api.Done); done.Skipped != (choice == api.Skip) {
+			t.Fatal(done)
+		}
+		if choice == api.Skip {
+			check(t, os.WriteFile(dir+"/late", nil, 0600))
+			check(t, m.Action("", job.ID, "retry", api.Answer{}))
+		}
+	}
 }

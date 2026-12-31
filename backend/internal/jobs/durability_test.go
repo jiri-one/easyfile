@@ -118,7 +118,7 @@ func TestUndoTakesTheLastCommand(t *testing.T) {
 	if _, err := m.Undoable(); files.CodeOf(err) != files.Busy {
 		t.Fatal(err)
 	}
-	if _, err := m.Undo(false); files.CodeOf(err) != files.Busy {
+	if _, err := m.Undo(false, 0, nil); files.CodeOf(err) != files.Busy {
 		t.Fatal(err)
 	}
 	trash, err := m.Start("", api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: dir + "/trashed"}}})
@@ -130,7 +130,7 @@ func TestUndoTakesTheLastCommand(t *testing.T) {
 	close(release)
 	wait(t, m, move.ID, api.Done)
 	for _, name := range []string{"/trashed", "/moved"} {
-		job, err := m.Undo(false)
+		job, err := m.Undo(false, 0, nil)
 		check(t, err)
 		if done := wait(t, m, job.ID, api.Done); done.ErrorCount != 0 {
 			t.Fatal(done)

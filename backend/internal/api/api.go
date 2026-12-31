@@ -115,6 +115,7 @@ type JobSpec struct {
 	Name      string          `json:"name,omitempty"`
 	Conflicts Resolution      `json:"conflicts,omitempty"`
 	After     []string        `json:"after,omitempty"`
+	Identity  string          `json:"identity,omitempty"`
 }
 
 type Progress struct {

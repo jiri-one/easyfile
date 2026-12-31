@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -667,6 +668,11 @@ func TestDirectRetryAfterLostReply(t *testing.T) {
 				if lost == "refused" {
 					writeError(w, &files.Error{Code: files.Invalid})
 					return
+				}
+				stored, _ := filepath.Glob(pc.Dirs.State + "/jobs/*.json")
+				data, err := os.ReadFile(stored[0])
+				if err != nil || strings.Contains(string(data), `"Ticket":{"id":""`) {
+					t.Error("a restart would forget the new ticket", err)
 				}
 				panic(http.ErrAbortHandler)
 			})

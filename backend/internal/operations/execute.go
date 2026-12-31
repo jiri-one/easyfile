@@ -412,7 +412,7 @@ func (p *plan) apply(task *item) error {
 		if !ok {
 			return &files.Error{Code: files.NoTrash, Path: task.source().Path}
 		}
-		id, err := bin.Trash(p.ctx, task.source().Path)
+		id, err := bin.Trash(files.WithReplacement(p.ctx, p.spec.Identity), task.source().Path)
 		task.paths.trashID = id
 		return err
 	case api.Delete:

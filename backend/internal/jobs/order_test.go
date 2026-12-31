@@ -20,6 +20,8 @@ func (p machines) Peer(id string) (api.Peer, bool) {
 	return api.Peer{Key: key}, ok
 }
 
+func (p machines) Keys() map[string]string { return p }
+
 func orderSpec(kind api.JobKind, source, dest string) api.JobSpec {
 	r := api.JobSpec{Kind: kind, Sources: []api.Location{{Path: source}}}
 	if dest != "" {
@@ -79,6 +81,7 @@ func TestJobPairs(t *testing.T) {
 		{"keep both below", keepBoth, remove("/out/c (2)"), parallel},
 		{"another case", move, remove("/A"), clean},
 		{"another case of target", move, remove("/Out/X"), end},
+		{"another case of a Greek letter", job(api.Copy, "/ς", "/out"), remove("/Σ"), clean},
 		{"sync path", sync, remove("/to/dir"), end},
 		{"sync basename", sync, remove("/to/a"), parallel},
 		{"sync source", sync, remove("/from"), clean},
@@ -323,6 +326,43 @@ func TestFailedStartLeavesNoRecord(t *testing.T) {
 	if err == nil || len(left) != 0 {
 		t.Fatal(err, left)
 	}
+}
+
+func TestRejectedRetryDoesNotRunAfterRestart(t *testing.T) {
+	state, dir := t.TempDir(), t.TempDir()
+	m := manager(t, state)
+	first := startOrder(t, m, "", orderSpec(api.Copy, dir+"/late", t.TempDir()))
+	wait(t, m, first, api.Done)
+	next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
+	unfinished(t, m, next)
+	check(t, os.WriteFile(dir+"/late", nil, 0600))
+	check(t, m.Action("", first, "retry", api.Answer{}))
+	wait(t, m, first, api.Done)
+	check(t, os.Chmod(state+"/jobs", 0300))
+	err := m.Action("", next, "retry", api.Answer{})
+	check(t, os.Chmod(state+"/jobs", 0700))
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	m.Close()
+	if _, err := manager(t, state).Get("", next); files.CodeOf(err) != files.NotFound {
+		t.Fatal("the retry would run after a restart")
+	}
+}
+
+func TestInterruptedLegacyRemoval(t *testing.T) {
+	state, dir := t.TempDir(), t.TempDir()
+	check(t, os.WriteFile(dir+"/extra", nil, 0600))
+	first := record{Job: api.Job{ID: "old", Started: 1, Finished: 2, State: api.Done}, Spec: orderSpec(api.Copy, "/data", dir)}
+	removal := record{Job: api.Job{ID: "remove", Started: 3, State: api.Running}, Spec: orderSpec(api.Delete, dir+"/extra", ""), Planned: true}
+	removal.Spec.Base = &api.Location{Path: dir}
+	removal.Spec.Seen = map[string]api.Seen{"extra": {Source: *version(t, dir+"/extra")}}
+	removal.Spec.After = []string{"old"}
+	check(t, config.Save(state+"/jobs/old.json", first))
+	check(t, config.Save(state+"/jobs/remove.json", removal))
+	m := manager(t, state)
+	m.Restart()
+	wait(t, m, "remove", api.Failed)
 }
 
 func TestLegacyAfter(t *testing.T) {

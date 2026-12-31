@@ -37,7 +37,8 @@ func (c *Client) DeleteTrash(ctx context.Context, ids []string) error {
 
 func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 	var job api.Job
-	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}}
+	// Another job there can replace the file before this one gets its turn.
+	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Replacement(ctx, true)}
 	if err := c.JSON(ctx, "POST", "jobs", nil, spec, &job); err != nil {
 		return "", err
 	}
@@ -48,10 +49,6 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
 		}
 	}()
-	if job.State == api.Waiting {
-		// The file has to be checked again after the job that is using it there.
-		return "", &files.Error{Code: files.Offline, Path: p}
-	}
 	for job.Finished == 0 {
 		select {
 		case <-ctx.Done():

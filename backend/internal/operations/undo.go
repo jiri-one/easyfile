@@ -51,7 +51,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				if undo.Kind == "trash" {
 					return bin.Restore(ctx, []string{step.TrashID})
 				}
-				_, err := bin.Trash(ctx, step.Location.Path)
+				_, err := bin.Trash(files.WithReplacement(ctx, step.Identity), step.Location.Path)
 				return err
 			case "mkdir":
 				return place.Remove(ctx, step.Location.Path)

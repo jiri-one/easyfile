@@ -125,6 +125,9 @@ func Validate(spec api.JobSpec) error {
 	if spec.Name != "" && (len(spec.Sources) != 1 || !validName(spec.Name)) {
 		return invalid(spec.Name)
 	}
+	if spec.Identity != "" && (len(spec.Sources) != 1 || spec.Kind != api.Trash) {
+		return invalid("")
+	}
 	if spec.Conflicts != "" && spec.Conflicts != api.Ask && !ResolutionValid(spec.Conflicts) {
 		return invalid("")
 	}

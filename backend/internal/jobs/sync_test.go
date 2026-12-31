@@ -97,7 +97,7 @@ func TestSyncUndo(t *testing.T) {
 	if done := wait(t, m, job.ID, api.Done); done.ErrorCount != 0 || undoable(t, m) != "copy" || read(b+"/sub/name") != "new" {
 		t.Fatal(done)
 	}
-	undo, err := m.Undo(false)
+	undo, err := m.Undo(false, 0, nil)
 	check(t, err)
 	if done := wait(t, m, undo.ID, api.Done); done.ErrorCount != 0 || read(b+"/sub/name") != none || read(a+"/sub/name") != "new" {
 		t.Fatal(done)

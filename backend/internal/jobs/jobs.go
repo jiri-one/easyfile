@@ -39,6 +39,7 @@ type Aliases struct {
 
 type record struct {
 	Behind       map[string]dependency        `json:",omitempty"`
+	Keys         map[string]string            `json:",omitempty"`
 	Aliases      Aliases                      `json:",omitzero"`
 	SplitSources bool                         `json:",omitempty"`
 	RetryFolders bool                         `json:",omitempty"`
@@ -156,6 +157,9 @@ func (m *Manager) start(rec record) (api.Job, error) {
 		job.Undo = rec.Undo.Kind
 	}
 	rec.Job = job
+	if m.peers != nil {
+		rec.Keys = m.peers.Keys()
+	}
 	m.order(&rec)
 	t := &task{manager: m, record: rec}
 	if err := t.create(); err != nil {
@@ -186,7 +190,7 @@ func (t *task) begin(ctx context.Context, input record) {
 		return
 	}
 	if d != nil {
-		t.follow(ctx, *d, cmp.Or(input.Request, input.Job.ID), input.Spec)
+		t.follow(ctx, *d, input)
 		return
 	}
 	t.run(input)
@@ -199,7 +203,7 @@ func (t *task) run(input record) {
 	if input.Undo != nil && len(input.Undo.Steps) == 0 {
 		err = &files.Error{Code: files.Unsupported}
 	} else if input.Undo != nil {
-		err = operations.Reverse(t.ctx, m.resolver, *input.Undo, t)
+		err = operations.Reverse(t.ctx, orderedPlaces{m, input.Keys}, *input.Undo, t)
 	} else {
 		for {
 			var retry operations.RetrySet
@@ -212,7 +216,7 @@ func (t *task) run(input record) {
 				options.Removed = sync.OnceFunc(t.removed)
 			}
 			if err == nil {
-				undo, err = t.execute(input.Spec, options)
+				undo, err = t.execute(input, options)
 			}
 			if !errors.Is(err, files.ErrDiskChanged) || t.ctx.Err() != nil {
 				break
@@ -436,6 +440,7 @@ func (t *task) retry(next record) error {
 	next.Job.State = api.Scanning
 	next.Job.Errors = []api.Error{}
 	next.Job.ErrorCount = 0
+	next.Job.Skipped = next.Job.Skipped && failedItems && next.Spec.Kind != api.Pack
 	obsolete := next.Overflow
 	if failedItems {
 		obsolete = next.RetryLog
@@ -455,6 +460,8 @@ func (t *task) retry(next record) error {
 	}
 	t.manager.order(&next)
 	if err := t.persist(next); err != nil {
+		// The record can be complete even though it could not be flushed.
+		t.save()
 		return err
 	}
 	t.manager.discardFailures(next.Job.ID, obsolete)
@@ -472,7 +479,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			if d := next.Remote; d != nil {
 				// A lost first reply can leave the cancelled order under its original request ID.
 				next.Request = rand.Text()
-				next.Remote = &mirror{Machine: d.Machine, Key: d.Key, Issuer: d.Issuer}
+				next.Remote = &mirror{Machine: d.Machine, Issuer: d.Issuer}
 				if d.Push {
 					next.Remote.Machine, next.Remote.Issuer = d.Issuer, d.Machine
 				}
@@ -592,7 +599,7 @@ func (t *task) write(r record) error {
 	t.stored = r.Job.State
 	name := t.manager.path(r.Job.ID)
 	err := config.Save(name, r)
-	if err != nil && r.Job.State == api.Cancelled {
+	if err != nil && (r.Job.State == api.Cancelled || r.Job.Finished != 0 && (r.removal() || r.Undo != nil)) {
 		// A missing record is safer than a deletion that starts again.
 		if removed := os.Remove(name); removed == nil || errors.Is(removed, os.ErrNotExist) {
 			dir, openErr := os.Open(t.manager.dir)

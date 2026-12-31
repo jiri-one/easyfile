@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"path"
 	"strings"
@@ -26,20 +27,24 @@ func (r *record) unfinished() bool {
 }
 
 func (r *record) clean() bool {
-	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped
+	// An older runner does not say whether it skipped anything.
+	silent := r.Remote != nil && !r.Remote.Queue && r.Spec.Dest != nil &&
+		r.Spec.Kind != api.Sync && r.Spec.Conflicts != api.Overwrite
+	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped && !silent
 }
 
-func (m *Manager) machine(id string) string {
+func (m *Manager) machine(r *record, id string) string {
 	if id == "" || id == api.Local {
 		return api.Local
 	}
-	if m.peers != nil {
-		if p, ok := m.peers.Peer(id); ok && p.Key != "" {
-			return "key:" + p.Key
-		}
+	if key := cmp.Or(r.Keys[id], m.key(id)); key != "" {
+		return "key:" + key
 	}
 	return id
 }
+
+// Phones and USB sticks ignore case. Elsewhere a job can only wait needlessly.
+func fold(name string) string { return strings.ToLower(strings.ToUpper(name)) }
 
 type access uint8
 
@@ -92,7 +97,7 @@ func (p places) targets(dest api.Location, spec api.JobSpec) []string {
 			}
 		}
 		for _, src := range spec.Sources {
-			if name := path.Base(path.Clean(src.Path)); wanted[strings.ToLower(name)] {
+			if name := path.Base(path.Clean(src.Path)); wanted[fold(name)] {
 				return []string{name}
 			}
 		}
@@ -109,10 +114,9 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 	}
 	place := func(loc api.Location) api.Location {
 		if _, ok := keys[loc.FS]; !ok {
-			keys[loc.FS] = m.machine(loc.FS)
+			keys[loc.FS] = m.machine(r, loc.FS)
 		}
-		// Phones and USB sticks ignore case. Elsewhere a job can only wait needlessly.
-		return api.Location{FS: keys[loc.FS], Path: strings.ToLower(path.Clean(loc.Path))}
+		return api.Location{FS: keys[loc.FS], Path: fold(path.Clean(loc.Path))}
 	}
 	mode := readSource
 	if r.Spec.Kind == api.Move || r.removal() || r.Undo != nil {
@@ -216,7 +220,7 @@ func (m *Manager) order(r *record) {
 		}
 		wait := r.Spec.Queue && r.Owner == first.Owner
 		clean := r.removal() && active && first.Undo != nil && first.Remote != nil &&
-			next.at(api.Location{FS: m.machine(first.Remote.Machine), Path: "/"})&sourceAccess != 0
+			next.at(api.Location{FS: m.machine(&first.record, first.Remote.Machine), Path: "/"})&sourceAccess != 0
 		if r.Spec.Kind != api.Unpack || first.Spec.Kind != api.Unpack {
 			m.visit(&first.record, func(loc api.Location, mode access) bool {
 				at := next.at(loc)
@@ -251,7 +255,7 @@ func (m *Manager) pending(r *record, d *mirror) (wait, failed bool, after []stri
 		}
 		u := first.Remote
 		if d == nil || d.Issuer != "" || d.UndoID != "" || u == nil || u.ID == "" || u.Issuer != "" || u.UndoID != "" || first.retrying ||
-			m.machine(u.Machine) != m.machine(d.Machine) {
+			m.machine(&first.record, u.Machine) != m.machine(r, d.Machine) {
 			wait = true
 			continue
 		}
