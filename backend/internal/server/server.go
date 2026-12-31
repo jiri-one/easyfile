@@ -187,6 +187,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &next) {
 			return
 		}
+		if strings.TrimSpace(next.Name) == "" {
+			writeError(w, invalid)
+			return
+		}
 		s.changeMu.Lock()
 		defer s.changeMu.Unlock()
 		if err := s.saveSettings(next); err != nil {
@@ -209,9 +213,6 @@ func (s *Server) StopListening() error {
 }
 
 func (s *Server) saveSettings(next api.Settings) error {
-	if strings.TrimSpace(next.Name) == "" {
-		return invalid
-	}
 	old := s.Settings()
 	changed := old.Listen != next.Listen && s.SetListen != nil
 	if changed {

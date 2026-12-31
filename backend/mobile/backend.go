@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync/atomic"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
@@ -153,13 +154,17 @@ func (b *backend) progress() progress {
 
 func (b *backend) stopWork() error {
 	closed := make(chan error, 1)
-	// The settings can wait long for a disk that a copy keeps busy.
 	go func() { closed <- b.StopListening() }()
 	var err error
+	select {
+	case err = <-closed:
+	case <-time.After(10 * time.Second):
+		// The settings can wait long for a disk that a copy keeps busy.
+		err = context.DeadlineExceeded
+	}
 	for _, job := range b.jobs() {
 		err = errors.Join(err, b.Jobs.Action("", job.ID, "cancel", api.Answer{}))
 	}
-	err = errors.Join(err, <-closed)
 	b.wake()
 	return err
 }

@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/jobs"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
@@ -52,25 +54,6 @@ func TestLoopbackListener(t *testing.T) {
 	if err != nil || !address.IP.IsLoopback() || address.Port == 0 {
 		t.Fatalf("loopback address: %v, %v", address, err)
 	}
-	for _, folder := range []string{"from", "to"} {
-		if err := errors.Join(os.Mkdir(dir+"/"+folder, 0700), os.WriteFile(dir+"/"+folder+"/one", nil, 0600)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	job, err := b.Jobs.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/from/one"}}, Dest: &api.Location{Path: dir + "/to"}, Conflicts: api.Ask})
-	if err != nil {
-		t.Fatal(err)
-	}
-	setListen := b.SetListen
-	b.SetListen = func(on bool) error {
-		for range 200 {
-			if job, err := b.Jobs.Get("", job.ID); err != nil || job.State == api.Cancelled {
-				return errors.Join(err, setListen(on))
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		return errors.New("the job waits for the settings")
-	}
 	if err := b.stopWork(); err != nil || b.progress().Listening {
 		t.Fatal("still listening", err)
 	}
@@ -78,6 +61,42 @@ func TestLoopbackListener(t *testing.T) {
 		conn.Close()
 		t.Fatal("accepted a connection after the stop")
 	}
+}
+
+func TestStopOnBusyDisk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		for _, folder := range []string{dir + "/from", dir + "/to"} {
+			if err := errors.Join(os.Mkdir(folder, 0700), os.WriteFile(folder+"/one", nil, 0600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		manager, err := jobs.New(dir, place{&local.FS{Home: dir}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := backend{Server: &server.Server{Jobs: manager, Dirs: config.Dirs{Config: dir}}}
+		for _, busy := range []time.Duration{9 * time.Second, 11 * time.Second} {
+			b.ListenOn("")
+			b.SetListen = func(bool) error {
+				// A paired machine can start a copy until the listener closes.
+				time.Sleep(time.Second)
+				_, err := manager.Start("", api.JobSpec{
+					Kind: api.Copy, Sources: []api.Location{{Path: dir + "/from/one"}},
+					Dest: &api.Location{Path: dir + "/to"}, Conflicts: api.Ask,
+				})
+				time.Sleep(busy - time.Second)
+				return err
+			}
+			began := time.Now()
+			err := b.stopWork()
+			took := time.Since(began)
+			time.Sleep(2 * time.Second)
+			if (err != nil) != (busy > 10*time.Second) || took != min(busy, 10*time.Second) || b.progress() != (progress{}) {
+				t.Errorf("busy for %v: %v after %v, %+v", busy, err, took, b.progress())
+			}
+		}
+	})
 }
 
 func TestFailedStart(t *testing.T) {
