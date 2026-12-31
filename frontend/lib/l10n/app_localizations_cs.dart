@@ -632,6 +632,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogUnauthorized => 'Nejprve toto zařízení spárujte.';
 
   @override
+  String get dialogUncertain =>
+      'Nepodařilo se zjistit, jestli úloha na druhém zařízení proběhla. Zkontrolujte soubory, než ji zadáte znovu.';
+
+  @override
   String get dialogUnfinished =>
       'Nesmazáno. Předchozí úloha s těmito soubory nedodělala všechno.';
 

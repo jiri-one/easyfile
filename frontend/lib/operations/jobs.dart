@@ -367,13 +367,11 @@ class _JobView extends StatelessWidget {
                   () => offerPermanent(context, job.sources),
                 ),
               if (_canGoOn(job))
-                FileButton(
-                  state == JobState.done ||
-                          job.errors.firstOrNull?.code == ErrorCode.unfinished
-                      ? t.dialogRetry
-                      : t.jobResume,
-                  () => _act(context, () => client.retry(id)),
-                ),
+                FileButton(switch (job.errors.firstOrNull?.code) {
+                  ErrorCode.unfinished || ErrorCode.uncertain => t.dialogRetry,
+                  _ when state == JobState.done => t.dialogRetry,
+                  _ => t.jobResume,
+                }, () => _act(context, () => client.retry(id))),
               FileButton(
                 t.jobForget,
                 () => _act(context, () => client.forget(id)),

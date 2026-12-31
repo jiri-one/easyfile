@@ -195,6 +195,7 @@
   "dialogRetry": "Zkusit znovu",
   "dialogTooLarge": "Příliš mnoho souborů. Vyberte jich méně a zkuste to znovu.",
   "dialogUnauthorized": "Nejprve toto zařízení spárujte.",
+  "dialogUncertain": "Nepodařilo se zjistit, jestli úloha na druhém zařízení proběhla. Zkontrolujte soubory, než ji zadáte znovu.",
   "dialogUnfinished": "Nesmazáno. Předchozí úloha s těmito soubory nedodělala všechno.",
   "dialogUnknownHost": "Před připojením ověřte otisk klíče serveru.",
   "dialogUnsupported": "Tato akce zde není dostupná.",

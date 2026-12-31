@@ -195,6 +195,7 @@
   "dialogRetry": "Try again",
   "dialogTooLarge": "Too many files. Select fewer and try again.",
   "dialogUnauthorized": "Pair this machine before connecting.",
+  "dialogUncertain": "EasyFile could not find out whether the other machine did this job. Check the files before you start it again.",
   "dialogUnfinished": "Not deleted. An earlier job did not finish everything with these files.",
   "dialogUnknownHost": "Check the server fingerprint before connecting.",
   "dialogUnsupported": "This operation is unavailable here.",

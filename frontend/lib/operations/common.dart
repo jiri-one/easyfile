@@ -20,6 +20,7 @@ String errorMessage(BuildContext context, Object error) {
     ErrorCode.noTrash => t.dialogNoTrash,
     ErrorCode.busy => t.dialogBusy,
     ErrorCode.unfinished => t.dialogUnfinished,
+    ErrorCode.uncertain => t.dialogUncertain,
     ErrorCode.tooLarge => t.dialogTooLarge,
     ErrorCode.unsupported => t.dialogUnsupported,
     ErrorCode.noSpace => t.dialogNoSpace,

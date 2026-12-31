@@ -230,6 +230,7 @@ enum ErrorCode {
   noTrash('no_trash'),
   busy,
   unfinished,
+  uncertain,
   tooLarge('too_large'),
   unsupported,
   noSpace('no_space'),

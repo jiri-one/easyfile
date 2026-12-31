@@ -1265,6 +1265,12 @@ abstract class AppLocalizations {
   /// **'Pair this machine before connecting.'**
   String get dialogUnauthorized;
 
+  /// No description provided for @dialogUncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'EasyFile could not find out whether the other machine did this job. Check the files before you start it again.'**
+  String get dialogUncertain;
+
   /// No description provided for @dialogUnfinished.
   ///
   /// In en, this message translates to:

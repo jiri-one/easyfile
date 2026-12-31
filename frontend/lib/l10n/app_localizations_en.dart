@@ -631,6 +631,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogUnauthorized => 'Pair this machine before connecting.';
 
   @override
+  String get dialogUncertain =>
+      'EasyFile could not find out whether the other machine did this job. Check the files before you start it again.';
+
+  @override
   String get dialogUnfinished =>
       'Not deleted. An earlier job did not finish everything with these files.';
 

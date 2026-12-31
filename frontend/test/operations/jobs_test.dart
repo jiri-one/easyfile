@@ -635,6 +635,27 @@ void main() {
     },
   );
 
+  testWidgets('a job that may have run says so and a deletion cannot repeat', (
+    tester,
+  ) async {
+    backend.jobs = [
+      job(JobState.failed, error: 'uncertain'),
+      job(JobState.failed, id: '2', kind: JobKind.delete, error: 'uncertain'),
+    ];
+    final context = await mount(tester, backend);
+    showJobs(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Errors (1)').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Check the files before'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(client.actions, ['retry 1']);
+  });
+
   testWidgets('a stopped deletion does not go on', (tester) async {
     backend.jobs = [
       for (final (i, state) in [
