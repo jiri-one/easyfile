@@ -139,7 +139,7 @@ Future<void> deleteFiles(
       label,
       '$what\n\n$prompt',
       label,
-      confirmOnEnter: !permanently,
+      confirmOnEnter: true,
     )) {
       return;
     }

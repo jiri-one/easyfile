@@ -291,8 +291,7 @@ Future<void> everyday() async {
   await row('notes');
   await transfer('Alt+C');
   await until('ZIP archive', pc.file('work/notes.zip').existsSync);
-  await press('Shift+Delete');
-  await choose('Delete permanently');
+  await press('Shift+Delete Enter');
   await until('permanent removal', () => !report.existsSync());
   check(!pc.folderExists('.data/Trash/files/notes'), 'empty trash');
   await press('Tab');
@@ -670,7 +669,7 @@ Future<void> preferences() async {
   await contents(pc.file('results/custom.txt'), 'shortcut');
   await press('F8');
   await see('Delete permanently?');
-  await choose('Delete permanently');
+  await press('Enter');
   await until(
     'F8 removed the file',
     () => !pc.file('saved/custom.txt').existsSync(),

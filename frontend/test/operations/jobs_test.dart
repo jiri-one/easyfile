@@ -173,14 +173,19 @@ void main() {
     expect(client.specs.single.sources, hasLength(2));
   });
 
-  testWidgets('Enter confirms reversible trash only', (tester) async {
+  testWidgets('Enter confirms a deletion', (tester) async {
     final context = await mount(tester, backend);
-    deleteFiles(context, [ref('/test.txt')], permanently: false);
-    await tester.pumpAndSettle();
-    expect(client.specs, isEmpty);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(client.specs.single.kind, JobKind.trash);
+    for (final kind in [JobKind.trash, JobKind.delete]) {
+      client.specs.clear();
+      deleteFiles(context, [
+        ref('/test.txt'),
+      ], permanently: kind == JobKind.delete);
+      await tester.pumpAndSettle();
+      expect(client.specs, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(client.specs.single.kind, kind);
+    }
   });
 
   testWidgets('pack selection follows the typed extension and button choices', (
@@ -209,7 +214,7 @@ void main() {
   });
 
   testWidgets(
-    'Enter cancels permanent deletion even with trash confirmation off',
+    'permanent deletion always asks, and Enter refuses it where only the trash was meant',
     (tester) async {
       final context = await mount(
         tester,
@@ -220,18 +225,24 @@ void main() {
       deleteFiles(context, selection, permanently: true);
       await tester.pumpAndSettle();
       expect(find.textContaining('Files: 1 · Folders: 1'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(client.specs, isEmpty);
-      expect(find.text('Cancel'), findsNothing);
       client.noTrash = true;
-      deleteFiles(context, selection, permanently: false);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('no trash'), findsOneWidget);
-      expect(client.specs.single.kind, JobKind.trash);
-      await tester.tap(find.text('Delete permanently').last);
-      await tester.pumpAndSettle();
-      expect(client.specs.last.kind, JobKind.delete);
+      for (final confirm in [false, true]) {
+        client.specs.clear();
+        deleteFiles(context, selection, permanently: false);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('no trash'), findsOneWidget);
+        confirm
+            ? await tester.tap(find.text('Delete permanently').last)
+            : await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(client.specs.map((s) => s.kind), [
+          JobKind.trash,
+          if (confirm) JobKind.delete,
+        ]);
+      }
     },
   );
 
