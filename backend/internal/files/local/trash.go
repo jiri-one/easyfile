@@ -167,6 +167,11 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", files.Wrap(path, err)
 	}
+	var current files.Details
+	Identify(&current, info, nil, p)
+	if want := files.Replacement(ctx, true); want != "*" && !current.MatchesIdentity(want) {
+		return "", &files.Error{Code: files.Changed, Path: path}
+	}
 	if info.IsDir() {
 		if err := f.checkMounts(path); err != nil {
 			return "", err
@@ -220,7 +225,7 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 			err = syncDir(meta)
 		}
 		if err == nil {
-			err = f.Announce(rename(p, b.dir+"/files/"+name, ""), p)
+			err = f.Announce(rename(ctx, p, b.dir+"/files/"+name, ""), p)
 		}
 		if err == nil {
 			return b.id(name, token, stamp), nil
@@ -408,7 +413,7 @@ func (f *FS) changeTrash(ctx context.Context, ids []string, restore bool) error 
 			target := Decode(item.Path)
 			err = os.MkdirAll(filepath.Dir(target), 0700)
 			if err == nil {
-				err = f.Announce(rename(p, target, ""), target)
+				err = f.Announce(rename(ctx, p, target, ""), target)
 			}
 		} else {
 			err = os.RemoveAll(p)

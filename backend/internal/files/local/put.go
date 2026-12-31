@@ -321,7 +321,7 @@ func (f *FS) writeFile(ctx context.Context, path string, options files.PutOption
 		if err := sameOutput(out, tmp); err != nil {
 			return files.Wrap(path, err)
 		}
-		if err := rename(tmp, target, files.Replacement(ctx, options.Replace)); err != nil {
+		if err := rename(ctx, tmp, target, files.Replacement(ctx, options.Replace)); err != nil {
 			return files.Wrap(path, err)
 		}
 		tmp = ""

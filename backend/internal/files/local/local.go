@@ -307,7 +307,7 @@ func lockName(path string) (unlock func()) {
 	return lock.Unlock
 }
 
-func rename(from, to, replace string) error {
+func rename(ctx context.Context, from, to, replace string) error {
 	if replace != "" {
 		defer lockName(to)()
 		if replace != "*" {
@@ -323,6 +323,12 @@ func rename(from, to, replace string) error {
 				return unix.EEXIST
 			}
 		}
+	}
+	// A cancelled job can wake up here after a later one has used these names.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if replace != "" {
 		return unix.Rename(from, to)
 	}
 	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
@@ -349,27 +355,25 @@ func (f *FS) Rename(ctx context.Context, from, to string, replace bool) error {
 			return err
 		}
 	}
-	// A cancelled job can wake up here after a later one has used these names.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	src, dst := Decode(from), Decode(to)
-	err := rename(src, dst, files.Replacement(ctx, replace))
+	err := rename(ctx, src, dst, files.Replacement(ctx, replace))
 	if (err == nil || err == unix.EEXIST && !replace) && caseChange(src, dst) {
-		err = renameCase(src, dst)
+		err = renameCase(ctx, src, dst)
 	}
 	return files.Wrap(to, f.Announce(err, src, dst))
 }
 
-func renameCase(src, dst string) error {
+func renameCase(ctx context.Context, src, dst string) error {
 	// A case-insensitive disk can report success and keep the original spelling.
 	between := filepath.Join(filepath.Dir(src), ".easyfile-"+rand.Text())
-	if err := rename(src, between, ""); err != nil {
+	if err := rename(ctx, src, between, ""); err != nil {
 		return err
 	}
-	err := rename(between, dst, "")
+	// The file must not stay under the name in between.
+	ctx = context.WithoutCancel(ctx)
+	err := rename(ctx, between, dst, "")
 	if err != nil {
-		rename(between, src, "")
+		rename(ctx, between, src, "")
 	}
 	return err
 }

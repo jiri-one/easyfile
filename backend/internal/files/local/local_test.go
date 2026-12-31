@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
@@ -238,6 +239,17 @@ func TestCancelledJobLeavesTheFile(t *testing.T) {
 		}
 	}
 	if _, err := os.Stat(name); err != nil {
+		t.Error(err)
+	}
+
+	ctx, cancel = context.WithCancel(t.Context())
+	free := lockName(name + "2")
+	done := make(chan error)
+	go func() { done <- f.Rename(ctx, name, name+"2", true) }()
+	time.Sleep(25 * time.Millisecond)
+	cancel()
+	free()
+	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 }
