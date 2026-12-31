@@ -68,12 +68,17 @@ type orderedPlaces struct {
 }
 
 func (r orderedPlaces) Resolve(ctx context.Context, loc api.Location) (files.FS, error) {
+	key := r.keys[loc.FS]
+	if key == "" {
+		return r.manager.resolver.Resolve(ctx, loc)
+	}
+	// A new connection to another machine can take over the name of a removed one, even while it is being opened.
+	if r.manager.key(loc.FS) != key {
+		return nil, notFound
+	}
 	fs, err := r.manager.resolver.Resolve(ctx, loc)
-	// A new connection to another machine can take over the name of a removed one.
-	if key := r.keys[loc.FS]; err == nil && key != "" {
-		if c, ok := fs.(*remote.Client); !ok || c.Key() != key {
-			return nil, notFound
-		}
+	if c, ok := fs.(*remote.Client); err == nil && (!ok || c.Key() != key) {
+		return nil, notFound
 	}
 	return fs, err
 }

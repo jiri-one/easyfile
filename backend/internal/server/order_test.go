@@ -315,11 +315,21 @@ func TestRemovedConnectionStillHoldsRemoval(t *testing.T) {
 
 func TestTrashWaitsOnItsMachine(t *testing.T) {
 	for _, x := range []struct {
-		undo   bool
-		choice api.Resolution
-		code   files.Code
-	}{{false, api.Skip, files.Unfinished}, {true, api.Overwrite, files.Changed}, {true, "", ""}} {
-		t.Run(string(x.code), func(t *testing.T) {
+		name      string
+		undo      bool
+		failed    int32
+		delivered bool
+		then      string
+		code      files.Code
+		to, other string
+	}{
+		{"skipped", false, 1, true, string(api.Skip), files.Unfinished, "copied", "moved"},
+		{"replaced", true, 2, true, string(api.Overwrite), files.Changed, "moved", ""},
+		{"replaced before the order", true, 1, false, string(api.Overwrite), files.Changed, "moved", ""},
+		{"trashed", true, 2, true, "cancel", "", "", "moved"},
+		{"cancelled", true, 2, true, "cancel undo", "", "copied", "moved"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
 			pc, nas := testServer(t), testServer(t)
 			defer pc.closeNetwork()
@@ -331,40 +341,53 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 			cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}})
 			move := postJob(t, nas, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: other + "/data"}}, Dest: &api.Location{Path: to}})
 			waitJob(t, nas, move.ID, api.Asking)
-			lost, kept, endpoint := int32(1), other, "jobs"
-			spec := &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
-			if x.undo {
-				lost, endpoint, spec = 2, "undo", nil
-			}
-			if x.choice == api.Overwrite {
-				kept = to
-			}
 			ordinary := nas.Mux
 			nas.Mux = http.NewServeMux()
 			var asked atomic.Int32
 			nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/v1/jobs") && asked.Add(1) == lost {
-					ordinary.ServeHTTP(httptest.NewRecorder(), r)
-					writeError(w, &files.Error{Code: files.Offline})
+				if !strings.HasPrefix(r.URL.Path, "/v1/jobs") || asked.Add(1) != x.failed {
+					ordinary.ServeHTTP(w, r)
 					return
 				}
-				ordinary.ServeHTTP(w, r)
+				if x.delivered {
+					ordinary.ServeHTTP(httptest.NewRecorder(), r)
+				}
+				writeError(w, &files.Error{Code: files.Offline})
 			})
+			endpoint, spec := "undo", (*api.JobSpec)(nil)
+			if !x.undo {
+				endpoint, spec = "jobs", &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
+			}
 			job := postJob(t, pc, endpoint, spec)
-			jobOnRunner(t, nas, api.Waiting, 2)
 			waitJob(t, pc, job.ID, api.Waiting)
-			if x.choice != "" {
-				answerJob(t, nas, move.ID, x.choice)
-			} else {
+			orders := 1
+			if x.delivered {
+				orders = 2
+				jobOnRunner(t, nas, api.Waiting, orders)
+			}
+			switch x.then {
+			case "cancel":
 				call(t, nas, "POST", "jobs/"+move.ID+"/cancel", "", 204)
+			case "cancel undo":
+				call(t, pc, "POST", "jobs/"+job.ID+"/cancel", "", 204)
+				jobOnRunner(t, nas, api.Cancelled, orders)
+			default:
+				answerJob(t, nas, move.ID, api.Resolution(x.then))
 			}
-			done := waitJob(t, pc, job.ID, api.Done)
-			data, err := os.ReadFile(kept + "/data")
-			if string(data) != "moved" || x.code == "" && len(done.Errors) != 0 || x.code != "" && (len(done.Errors) != 1 || done.Errors[0].Code != x.code) {
-				t.Fatal(done, string(data), err)
+			if x.then != "cancel undo" {
+				var code files.Code
+				done := waitJob(t, pc, job.ID, api.Done)
+				if len(done.Errors) > 0 {
+					code = done.Errors[0].Code
+				}
+				if code != x.code {
+					t.Fatal(done)
+				}
 			}
-			if _, err := os.Stat(to + "/data"); x.code == "" && err == nil {
-				t.Fatal("the copy was not trashed")
+			copied, _ := os.ReadFile(to + "/data")
+			moved, _ := os.ReadFile(other + "/data")
+			if string(copied) != x.to || string(moved) != x.other || len(nas.Jobs.List("")) != orders {
+				t.Fatal(string(copied), string(moved), nas.Jobs.List(""))
 			}
 		})
 	}

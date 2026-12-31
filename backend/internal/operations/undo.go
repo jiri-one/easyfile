@@ -34,12 +34,13 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				}
 				return local.MetadataError(err)
 			}
-			if undo.Kind != "trash" && !ordered {
+			if undo.Kind != "trash" {
 				info, err := place.Stat(ctx, step.Location.Path)
-				if err != nil {
+				// An order can end during an outage.
+				if err != nil && !(ordered && files.CodeOf(err) == files.NotFound) {
 					return err
 				}
-				if info.Identity() != step.Identity {
+				if err == nil && info.Identity() != step.Identity {
 					return changed(step.Location.Path)
 				}
 			}

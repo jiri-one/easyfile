@@ -36,31 +36,31 @@ func (c *Client) DeleteTrash(ctx context.Context, ids []string) error {
 	return c.JSON(ctx, "POST", "trash/delete", nil, map[string]any{"ids": ids}, nil)
 }
 
-func (c *Client) Trash(ctx context.Context, p string) (id string, err error) {
+func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 	var job api.Job
 	// Another job there can replace the file before this one gets its turn.
 	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Replacement(ctx, true)}
 	if err := c.JSON(ctx, "POST", "jobs", url.Values{"request": {files.Request(ctx) + p}}, spec, &job); err != nil {
 		return "", err
 	}
-	defer func() {
-		// A new order would not wait for a job that ends during the outage.
-		if job.Finished == 0 && files.CodeOf(err) != files.Offline {
-			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-			defer cancel()
-			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
-		}
-	}()
+	id := job.ID
+	// After an outage the next call joins this order. A new one would not wait for a job that has ended meanwhile.
+	ended := context.AfterFunc(ctx, func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		c.JSON(stop, "POST", "jobs/"+id+"/cancel", nil, nil, nil)
+	})
 	for job.Finished == 0 {
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
-		if err := c.JSON(ctx, "GET", "jobs/"+job.ID, nil, nil, &job); err != nil {
+		if err := c.JSON(ctx, "GET", "jobs/"+id, nil, nil, &job); err != nil {
 			return "", err
 		}
 	}
+	ended()
 	if len(job.Errors) != 0 {
 		return "", &files.Error{Code: job.Errors[0].Code, Path: p}
 	}
