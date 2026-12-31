@@ -151,7 +151,7 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 			}
 		}
 	}
-	if r.Undo != nil {
+	if r.Undo != nil && (r.Undo.Kind == "move" || r.Undo.Kind == "rename") {
 		for _, step := range r.Undo.Steps {
 			if step.Original.Path != "" && visit(place(step.Original), writeTarget) {
 				return

@@ -39,6 +39,8 @@ func TestJobPairs(t *testing.T) {
 	sync := record{Spec: syncSpec("/from", "/to", "dir/a")}
 	undo := job(api.Move, "/out/a", "")
 	undo.Undo = &operations.Undo{Kind: "move", Steps: []operations.Step{{Original: api.Location{Path: "/a"}}}}
+	undoCopy := job(api.Trash, "/out/a", "")
+	undoCopy.Undo = &operations.Undo{Kind: "copy", Steps: undo.Undo.Steps}
 	remoteUndo := record{Undo: &operations.Undo{Kind: "copy"}, Remote: &mirror{Machine: "nas"}}
 	mapped := job(api.Move, "/srv/x", "/out")
 	mapped.Spec.Sources[0].FS = "nas"
@@ -79,6 +81,8 @@ func TestJobPairs(t *testing.T) {
 		{"extract source", unpack, remove("/a.zip"), clean},
 		{"undo source", undo, remove("/out"), clean},
 		{"undo target", undo, remove("/a"), end},
+		{"undo copy leaves original alone", undoCopy, remove("/a"), parallel},
+		{"undo copy takes output", undoCopy, remove("/out/a"), clean},
 		{"undo after copy", copyA, undo, end},
 		{"unknown undo here", remoteUndo, remove("/x"), parallel},
 		{"unknown undo there", remoteUndo, second, clean},
