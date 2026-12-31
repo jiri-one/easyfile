@@ -447,9 +447,7 @@ func (t *task) retry(next record) error {
 		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}
 	next.Failed, next.Overflow = nil, failureLog{}
-	if next.Spec.Kind == api.Pack || len(next.Retry) == 0 && next.RetryLog.Pages == 0 {
-		next.Job.Skipped = false
-	}
+	next.Job.Skipped = next.Job.Skipped && next.partial()
 	if done && next.Spec.Base == nil && next.Spec.Conflicts != api.Overwrite {
 		// What the job left there must not pass for the user's file.
 		next.Spec.Conflicts = api.Ask

@@ -140,7 +140,9 @@ func (m *Manager) End(owner string) {
 }
 
 func (r *record) resumes() bool {
-	return r.Job.Finished == 0 && (r.Remote != nil || r.Behind != nil || !r.removal() && r.Undo == nil)
+	// Version 0.2.3 saved what a removal waits for only in its order.
+	waits := r.Behind != nil || len(r.Spec.After) > 0 && !r.Planned
+	return r.Job.Finished == 0 && (r.Remote != nil || waits || !r.removal() && r.Undo == nil)
 }
 
 func (t *task) restart() error {
@@ -175,15 +177,24 @@ func (m *Manager) Restart() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.prune()
-	for _, t := range m.jobs {
-		if t.Job.Finished != 0 || t.ctx != nil {
-			continue
+	old := false
+	for i := range m.undo {
+		if u := &m.undo[i]; u.Keys == nil {
+			u.Keys, old = m.keys(), true
 		}
+	}
+	if old && m.saveHistory() != nil {
+		slog.Warn("Could not save undo history")
+	}
+	for _, t := range m.jobs {
 		if t.Keys == nil {
 			t.Keys = m.keys()
-			// Version 0.2.3 forgot what the first attempt had skipped.
-			t.Job.Skipped = len(t.Retry) > 0 || t.RetryLog.Pages > 0
+			// Version 0.2.3 did not say whether an attempt had skipped anything.
+			t.Job.Skipped = t.canSkip() && (t.Job.Finished != 0 || t.partial())
 			t.saveState()
+		}
+		if t.Job.Finished != 0 || t.ctx != nil {
+			continue
 		}
 		if err := t.restart(); err != nil {
 			t.Job.State = api.Failed

@@ -28,10 +28,17 @@ func (r *record) unfinished() bool {
 }
 
 func (r *record) clean() bool {
-	// Version 0.2.3 saves no keys, offers no queue and does not say whether it skipped anything.
-	silent := (r.Keys == nil || r.Remote != nil && !r.Remote.Queue) && r.Spec.Dest != nil &&
-		r.Spec.Kind != api.Sync && r.Spec.Conflicts != api.Overwrite
+	// An older runner does not say whether it skipped anything.
+	silent := r.Remote != nil && !r.Remote.Queue && r.canSkip()
 	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped && !silent
+}
+
+func (r *record) canSkip() bool {
+	return r.Spec.Dest != nil && r.Spec.Kind != api.Sync && r.Spec.Conflicts != api.Overwrite
+}
+
+func (r *record) partial() bool {
+	return r.Spec.Kind != api.Pack && (len(r.Retry) > 0 || r.RetryLog.Pages > 0)
 }
 
 func (m *Manager) machine(r *record, id string) string {
@@ -45,7 +52,7 @@ func (m *Manager) machine(r *record, id string) string {
 }
 
 // Phones and USB sticks ignore case, phones also the form of accents. Elsewhere a job can only wait needlessly.
-func fold(name string) string { return norm.NFC.String(strings.ToLower(strings.ToUpper(name))) }
+func fold(name string) string { return strings.ToLower(strings.ToUpper(norm.NFD.String(name))) }
 
 type access uint8
 
