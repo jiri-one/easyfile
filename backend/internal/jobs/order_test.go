@@ -390,14 +390,16 @@ func TestConnectionChangesWhileOpening(t *testing.T) {
 	m, err := New(t.TempDir(), otherMachine{}, nil)
 	check(t, err)
 	defer m.Close()
-	m.peers = machines{"nas": "key"}
 	spec := orderSpec(api.Delete, "/data", "")
 	spec.Sources[0].FS = "nas"
-	for _, peers := range []Peers{nil, m.peers} {
-		j, err := m.Submit("", spec, "", peers, Aliases{})
-		check(t, err)
-		if done := wait(t, m, j.ID, api.Failed); done.Errors[0].Code != files.NotFound {
-			t.Fatal(done)
+	for _, key := range []string{"key", ""} {
+		m.peers = machines{"nas": key}
+		for _, peers := range []Peers{nil, m.peers} {
+			j, err := m.Submit("", spec, "", peers, Aliases{})
+			check(t, err)
+			if done := wait(t, m, j.ID, api.Failed); done.Errors[0].Code != files.NotFound {
+				t.Fatal(done)
+			}
 		}
 	}
 }
@@ -412,12 +414,18 @@ func TestReplacedMachineIsOffline(t *testing.T) {
 	m, err := New(t.TempDir(), offlineMachine{}, nil)
 	check(t, err)
 	defer m.Close()
-	places := orderedPlaces{m, machines{"nas": "key"}}
-	// A connection has no key while it is being paired.
-	for now, code := range map[string]files.Code{"other": files.NotFound, "key": files.Offline, "": files.Offline} {
-		m.peers = machines{"nas": now}
-		if _, err := places.Resolve(t.Context(), api.Location{FS: "nas"}); files.CodeOf(err) != code {
-			t.Fatal(now, err)
+	for _, x := range []struct {
+		ordered, now string
+		code         files.Code
+	}{
+		{"key", "key", files.Offline}, {"key", "other", files.NotFound}, {"", "other", files.NotFound},
+		// A connection has no key while it is being paired.
+		{"key", "", files.Offline},
+	} {
+		m.peers = machines{"nas": x.now}
+		places := orderedPlaces{m, machines{"nas": x.ordered}}
+		if _, err := places.Resolve(t.Context(), api.Location{FS: "nas"}); files.CodeOf(err) != x.code {
+			t.Fatal(x, err)
 		}
 	}
 }
@@ -471,8 +479,12 @@ func TestLegacySkip(t *testing.T) {
 			t.Fatal("no keys saved")
 		}
 		if !x.interrupted {
+			m.peers = machines{"nas": "other", "phone": "paired later"}
 			check(t, m.Action("", "old", "retry", api.Answer{}))
 			wait(t, m, "old", api.Asking)
+			if !strings.Contains(read(state+"/jobs/old.json"), `"nas":"key","phone":"paired later"`) {
+				t.Fatal("wrong keys after a retry")
+			}
 		}
 		next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
 		if x.interrupted {

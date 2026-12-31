@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -389,6 +390,12 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 	if t == nil {
 		m.mu.Unlock()
 		return notFound
+	}
+	if action == "retry" && t.Job.Finished != 0 {
+		// The order cannot know a machine that was paired later.
+		keys := m.keys()
+		maps.Copy(keys, t.Keys)
+		t.Keys = keys
 	}
 	if t.Remote != nil && (t.Remote.Sent || action != "pause" && action != "resume") {
 		if t.retrying {

@@ -29,7 +29,7 @@ func TestLargeDirectSelection(t *testing.T) {
 	for i := range 20000 {
 		input.Sources = append(input.Sources, api.Location{FS: "source", Path: fmt.Sprintf("/from/f%05d", i)})
 	}
-	spec, err := d.spec(t.Context(), orderedPlaces{manager: m}, input)
+	spec, err := d.spec(t.Context(), orderedPlaces{m, machines{"source": client.Key()}}, input)
 	check(t, err)
 	payload, err := json.Marshal(spec)
 	check(t, err)
