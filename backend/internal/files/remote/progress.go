@@ -70,18 +70,30 @@ func dial(ctx context.Context, network, address string) (net.Conn, error) {
 }
 
 // A disk can stay silent longer than the connection timeout.
-func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*http.Response, error) {
+func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (resp *http.Response, err error) {
+	var conn atomic.Pointer[Conn]
+	var sent atomic.Bool
+	trace := &httptrace.ClientTrace{
+		// The transport tries again when a connection closes before it takes anything.
+		GetConn: func(string) { sent.Store(false) },
+		GotConn: func(info httptrace.GotConnInfo) {
+			if secure, ok := info.Conn.(*tls.Conn); ok {
+				bounded, _ := secure.NetConn().(*Conn)
+				conn.Store(bounded)
+			}
+		},
+		WroteRequest: func(info httptrace.WroteRequestInfo) { sent.Store(info.Err == nil) },
+	}
+	defer func() {
+		if err != nil && sent.Load() {
+			err = lostReply{err}
+		}
+	}()
+	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	if deadline, ok := req.Context().Deadline(); ok && time.Until(deadline) <= interval {
-		return c.transport.RoundTrip(req)
+		return c.transport.RoundTrip(traced)
 	}
 	ctx, cancel := context.WithCancel(req.Context())
-	var conn atomic.Pointer[Conn]
-	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
-		if secure, ok := info.Conn.(*tls.Conn); ok {
-			bounded, _ := secure.NetConn().(*Conn)
-			conn.Store(bounded)
-		}
-	}}
 	timer := time.AfterFunc(interval, func() {
 		for ctx.Err() == nil {
 			// Even a ticket can request an empty batch without touching any files.
@@ -107,7 +119,7 @@ func (c *Client) waitForHeaders(req *http.Request, interval time.Duration) (*htt
 		}
 	})
 	stop := func() { timer.Stop(); cancel() }
-	resp, err := c.transport.RoundTrip(req.WithContext(httptrace.WithClientTrace(req.Context(), trace)))
+	resp, err = c.transport.RoundTrip(traced)
 	if err == nil && (req.URL.Path == "/v1/search" || req.URL.Path == "/v1/checksums") {
 		// The first match or digest can take longer than the connection timeout.
 		detach := context.AfterFunc(req.Context(), stop)

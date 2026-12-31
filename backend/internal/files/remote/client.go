@@ -49,7 +49,20 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// lostReply marks a request that may have been carried out although its outcome never came.
+type lostReply struct{ error }
+
+func (e lostReply) Unwrap() error { return e.error }
+
+func Lost(err error) bool {
+	_, ok := errors.AsType[lostReply](err)
+	return ok
+}
+
 func offline(ctx context.Context, err error) error {
+	if lost, ok := errors.AsType[lostReply](err); ok {
+		return lostReply{offline(ctx, lost.error)}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -250,12 +263,12 @@ func (c *Client) JSON(ctx context.Context, method, endpoint string, q url.Values
 	}
 	if err != nil {
 		if _, ok := errors.AsType[*jsonv2.SemanticError](err); ok && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return &files.Error{Code: files.Invalid}
+			return lostReply{&files.Error{Code: files.Invalid}}
 		}
-		return offline(ctx, err)
+		return offline(ctx, lostReply{err})
 	}
 	if job, ok := out.(*api.Job); ok && !checkJob(job) {
-		return &files.Error{Code: files.Invalid}
+		return lostReply{&files.Error{Code: files.Invalid}}
 	}
 	return nil
 }

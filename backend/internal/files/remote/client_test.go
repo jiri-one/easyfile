@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/iotest"
@@ -36,6 +37,75 @@ func serve(t *testing.T, handler http.HandlerFunc) *Client {
 	c := New(api.Peer{Key: id.Key(), Address: srv.Listener.Addr().String(), Token: "opaque"})
 	t.Cleanup(func() { c.Close() })
 	return c
+}
+
+type closingConn struct {
+	net.Conn
+	closed *atomic.Bool
+}
+
+func (c closingConn) Write(p []byte) (int, error) {
+	if c.closed.Load() {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
+
+func TestLostReply(t *testing.T) {
+	var away atomic.Bool
+	var stop context.CancelFunc
+	for name, x := range map[string]struct {
+		reply http.HandlerFunc
+		lost  bool
+		code  files.Code
+	}{
+		"refused": {func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			fmt.Fprint(w, `{"error":{"code":"offline","message":""}}`)
+		}, false, files.Offline},
+		"away":    {func(http.ResponseWriter, *http.Request) { away.Store(true) }, false, files.Offline},
+		"dropped": {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, true, files.Offline},
+		"cut": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			fmt.Fprint(w, `{"id":`)
+		}, true, files.Offline},
+		"nonsense": {func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"id":"job","kind":"unknown"}`) }, true, files.Invalid},
+		"stopped": {func(_ http.ResponseWriter, r *http.Request) {
+			stop()
+			<-r.Context().Done()
+		}, true, files.Internal},
+	} {
+		for _, timeout := range []time.Duration{Timeout / 4, time.Hour} {
+			t.Run(fmt.Sprint(name, "/", timeout), func(t *testing.T) {
+				c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+					io.Copy(io.Discard, r.Body)
+					x.reply(w, r)
+				})
+				c.transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+					if away.Load() {
+						return nil, syscall.ECONNREFUSED
+					}
+					conn, err := dial(ctx, network, address)
+					return closingConn{conn, &away}, err
+				}
+				var ctx context.Context
+				ctx, stop = context.WithTimeout(t.Context(), timeout)
+				defer stop()
+				send := func() error {
+					var job api.Job
+					return c.JSON(ctx, "POST", "jobs", nil, api.JobSpec{}, &job)
+				}
+				err := send()
+				if away.Load() {
+					defer away.Store(false)
+					err = send()
+				}
+				if Lost(err) != x.lost || files.CodeOf(err) != x.code {
+					t.Fatal(Lost(err), err)
+				}
+			})
+		}
+	}
 }
 
 func TestCutReplyIsOffline(t *testing.T) {
