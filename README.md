@@ -17,6 +17,7 @@ The app only shows the progress. Close it or turn the computer off, and the copy
 - **Two panels** with tabs, history, bookmarks, pinned places and free space. Start typing and the cursor jumps to the file.
 - **Other machines**: EasyFile, SSH and FTP. A folder mounted over NFS stays a normal folder, but copies in it are done by the backend of the NAS when there is one.
 - **Copies that finish**: after a lost connection or a restart, a copy goes on where it stopped. You decide about files that already exist before the first one is written, so you can leave.
+- **Jobs in the right order**: a job that touches the same files as an earlier one waits for it. Move the files out of a folder and delete the folder right away; if something was left behind, the folder stays. The other jobs run side by side, or a setting runs them all one after another.
 - **Trash** shared with other programs on Linux, and undo.
 - **Your programs** open files of other machines as if they were on your disk, so a player can seek in a film on the NAS. **Open with…** can also change the default program.
 - **A viewer** for images and for text of any size, F4 for your editor, F9 for your terminal in the folder.

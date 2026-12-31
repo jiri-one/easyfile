@@ -17,6 +17,7 @@ Aplikace jen ukazuje průběh. Můžete ji zavřít nebo počítač vypnout a ko
 - **Dva panely** s kartami, historií, záložkami, připnutými místy a údajem o volném místě. Začněte psát a kurzor skočí na soubor.
 - **Další zařízení**: EasyFile, SSH a FTP. Složka připojená přes NFS zůstává obyčejnou složkou, ale kopírování v ní udělá backend na NASu, pokud tam běží.
 - **Kopie, které doběhnou**: po výpadku spojení nebo restartu kopírování pokračuje tam, kde skončilo. O souborech, které už v cíli jsou, rozhodnete předem, takže pak můžete odejít.
+- **Úlohy ve správném pořadí**: úloha, která sahá na stejné soubory jako jiná rozdělaná, na ni počká. Soubory ze složky můžete přesunout a složku hned smazat; když se něco nepřesune, zůstane. Ostatní úlohy běží souběžně, nebo podle nastavení všechny jedna po druhé.
 - **Koš** společný s ostatními programy v Linuxu a vrácení poslední operace.
 - **Vaše programy** otevřou soubory z jiných zařízení, jako by byly na vašem disku, takže se ve filmu na NASu dá přetáčet. **Otevřít pomocí…** umí změnit i výchozí program.
 - **Prohlížeč** obrázků a textů libovolné velikosti, F4 pro váš editor, F9 pro váš terminál ve složce.
