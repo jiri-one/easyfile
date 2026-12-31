@@ -85,6 +85,28 @@ void main() {
     expect(find.text('notes.txt\n$folder'), findsOneWidget);
   });
 
+  testWidgets('typed letters never cover the only file of a low panel', (
+    tester,
+  ) async {
+    await Screen().show(tester, size: const Size(590, 288), scale: 1.71);
+    left(tester).addResults(const SearchQuery(Location('/home')), () async* {
+      yield found('/home/notes.txt');
+      throw const BackendError(ErrorCode.denied, '');
+    }());
+    await tester.pumpAndSettle();
+    for (final (height, letters) in [
+      (288.0, findsOneWidget),
+      (240.0, findsNothing),
+      (192.0, findsNothing),
+    ]) {
+      tester.view.physicalSize = Size(590, height);
+      await press(tester, LogicalKeyboardKey.keyN, character: 'n');
+      expect(find.text('n'), letters);
+      expect(tester.getSize(find.byType(ListView)).height, greaterThan(0));
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+  });
+
   testWidgets(
     'results stream into a new tab, stay sorted and keep duplicate names separate',
     (tester) async {

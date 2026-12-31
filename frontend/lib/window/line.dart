@@ -60,8 +60,9 @@ class _CommandLineState extends State<CommandLine> {
             ),
             child: TextFieldTapRegion(
               child: GestureDetector(
+                key: ValueKey(widget.folder),
                 behavior: HitTestBehavior.opaque,
-                onSecondaryTap: widget.copyLocation,
+                onSecondaryTapDown: (_) => widget.copyLocation(),
                 onLongPress: widget.copyLocation,
                 // Shows the end of a long path.
                 child: SingleChildScrollView(

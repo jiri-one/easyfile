@@ -75,7 +75,7 @@ class PanelView extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final short = constraints.maxHeight < line * 6;
-          final low = constraints.maxHeight < line * 3;
+          final low = constraints.maxHeight < line * 5;
           return Column(
             children: [
               if (settings.showTabs && !phone && !short)
@@ -257,7 +257,8 @@ class PanelView extends StatelessWidget {
     );
     Widget path(Widget child) => Expanded(
       child: GestureDetector(
-        onSecondaryTap: () => run(Command.copyLocation),
+        key: ValueKey(folder),
+        onSecondaryTapDown: (_) => run(Command.copyLocation),
         onLongPress: () => run(Command.copyLocation),
         child: ColoredBox(
           color: wash,

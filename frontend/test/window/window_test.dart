@@ -424,12 +424,38 @@ void main() {
       of: find.byType(PanelView).first,
       matching: find.text('home'),
     );
-    final hold = await tester.startGesture(tester.getCenter(path.last));
-    await press(tester, LogicalKeyboardKey.tab);
-    await tester.pump(const Duration(milliseconds: 500));
-    await hold.up();
-    await tester.pumpAndSettle();
+    Future<void> hold(Finder place, LogicalKeyboardKey key) async {
+      final finger = await tester.startGesture(tester.getCenter(place));
+      await press(tester, key);
+      await tester.pump(const Duration(milliseconds: 500));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await hold(path.last, LogicalKeyboardKey.tab);
     expect(s.host.texts, ['/home']);
+    await hold(find.text('/home>'), LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.tab);
+    await hold(path.last, LogicalKeyboardKey.backspace);
+    expect(s.host.texts, ['/home']);
+  });
+
+  testWidgets('the right button copies when it goes down', (tester) async {
+    final s = Screen();
+    await s.show(tester);
+    for (final place in [find.text('/home>'), find.text('home').last]) {
+      final button = await tester.startGesture(
+        tester.getCenter(place),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
+      expect(s.host.texts.removeLast(), '/home');
+      await button.up();
+      await tester.pumpAndSettle();
+      expect(s.host.texts, isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
+    }
   });
 
   testWidgets('another folder does not say that its location was copied', (
