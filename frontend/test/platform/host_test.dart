@@ -7,6 +7,7 @@ import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/platform/host.dart';
 import 'package:easyfile/platform/native_host.dart' show NativeHost;
 import 'package:easyfile/platform/terminal.dart';
+import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,6 +54,45 @@ void main() {
       await tester.pump();
       check('Noto Sans', 20);
     },
+  );
+
+  testWidgets(
+    'a page key moves a long page in one frame',
+    (tester) async {
+      messenger.setMockMethodCallHandler(channel, (call) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final host = NativeHost('/config', androidTypes: const {});
+      await tester.pumpWidget(EasyFile(host));
+      await tester.pumpAndSettle();
+      for (final autofocus in [true, false]) {
+        showFileDialog<void>(
+          tester.element(find.byType(Scaffold)),
+          (_) => FileDialog(
+            title: 'Rows',
+            child: Column(
+              children: [
+                for (var i = 0; i < 99; i++)
+                  FileRow(
+                    autofocus: autofocus && i == 0,
+                    onPressed: () {},
+                    child: Text('$i'),
+                  ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final top = tester.getTopLeft(find.text('20'));
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('20')).dy, lessThan(top.dy - 300));
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    semanticsEnabled: false,
   );
 
   test('the GTK font is ready at startup and updates in place', () async {

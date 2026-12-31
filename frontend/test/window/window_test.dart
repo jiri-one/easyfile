@@ -182,6 +182,24 @@ void main() {
     },
   );
 
+  testWidgets('page keys go on from the rows left by a scroll', (tester) async {
+    final s = Screen();
+    s.client.entries = [for (var i = 100; i < 300; i++) file('$i')];
+    await s.show(tester, size: const Size(392, 785));
+    List<int> rows() => [
+      for (var i = 100; i < 300; i++)
+        if (find.text('$i').evaluate().isNotEmpty) i,
+    ];
+    await tester.drag(find.text('110'), const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    final scrolled = rows();
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(rows().first, closeTo(scrolled.last, 1));
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.pageUp);
+    expect(rows().last, closeTo(scrolled.last, 1));
+  });
+
   testWidgets(
     'F2 and Ctrl+L accept typing immediately, Escape returns keys to the panel',
     (tester) async {

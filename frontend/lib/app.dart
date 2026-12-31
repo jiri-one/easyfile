@@ -149,6 +149,7 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
         fontFamily: font?.family,
       ),
       themeAnimationDuration: Duration.zero,
+      actions: {...WidgetsApp.defaultActions, ScrollIntent: _PageAction()},
       builder: (context, child) {
         final media = MediaQuery.of(context);
         final scale = (font?.size ?? 14) / 14 * zoom;
@@ -190,5 +191,26 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
         child: FileWindow(home: home),
       ),
     );
+  }
+}
+
+/// E-ink would show every step of the default animation.
+class _PageAction extends ScrollAction {
+  @override
+  void invoke(ScrollIntent intent, [BuildContext? context]) {
+    final list =
+        Scrollable.maybeOf(context!) ??
+        Scrollable.of(
+          PrimaryScrollController.of(context)
+              .position
+              .context
+              .notificationContext!,
+        );
+    final position = list.position;
+    if (position.maxScrollExtent > 0) {
+      position.moveTo(
+        position.pixels + ScrollAction.getDirectionalIncrement(list, intent),
+      );
+    }
   }
 }

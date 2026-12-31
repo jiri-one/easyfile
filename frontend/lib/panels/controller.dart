@@ -97,7 +97,7 @@ class PanelController extends ChangeNotifier {
   final position = ValueNotifier(0);
   int get cursor => position.value;
   set cursor(int value) => position.value = value;
-  int page = 10;
+  int Function(bool down)? turn;
   int? _anchor;
   final selected = <String>{};
   final sizes = <String, int>{};

@@ -46,11 +46,13 @@ class _FileTableState extends State<FileTable> {
   void initState() {
     super.initState();
     panel.position.addListener(_reveal);
+    panel.turn = _turn;
   }
 
   @override
   void dispose() {
     panel.position.removeListener(_reveal);
+    if (panel.turn == _turn) panel.turn = null;
     _scroll.dispose();
     super.dispose();
   }
@@ -68,6 +70,8 @@ class _FileTableState extends State<FileTable> {
       );
     }
   }
+
+  int _turn(bool down) => turnPage(_scroll, _height, panel.cursor, down);
 
   Key _rowKey(int i) => ValueKey((panel.folder, panel.item(i)?.id));
 
@@ -418,7 +422,6 @@ class _FileTableState extends State<FileTable> {
           _cursor = panel.cursor;
           _height = height;
           _viewport = viewport;
-          panel.page = math.max(1, (viewport / height).floor());
           WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
         }
         return Column(

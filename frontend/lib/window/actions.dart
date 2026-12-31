@@ -81,7 +81,7 @@ extension _Actions on _FileWindowState {
         p.find(p.search, step: move == Command.up ? -1 : 1);
       } else {
         p.move(
-          move.targetRow(p.cursor, p.page, p.length),
+          move.targetRow(p.cursor, p.length, p.turn),
           range: move != command,
         );
       }

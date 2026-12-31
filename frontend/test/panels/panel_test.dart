@@ -99,7 +99,7 @@ void main() {
       addTearDown(backend.dispose);
       addTearDown(tabs.dispose);
       await showPanel(tester, tabs, (_) {});
-      tabs.panel.move(2 * tabs.panel.page);
+      tabs.panel.move(tabs.panel.turn!(true));
       await tester.pump();
       expect(tester.binding.hasScheduledFrame, false);
       await tester.pumpWidget(const SizedBox());

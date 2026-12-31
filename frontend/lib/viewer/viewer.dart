@@ -227,6 +227,10 @@ class _ViewerState extends State<_Viewer> {
               _open(_index - 1),
           const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
               _open(_index + 1),
+          const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+              _open(_index - 1),
+          const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+              _open(_index + 1),
         } else ...{
           const SingleActivator(LogicalKeyboardKey.pageUp): () => _move(false),
           const SingleActivator(LogicalKeyboardKey.pageDown): () => _move(true),

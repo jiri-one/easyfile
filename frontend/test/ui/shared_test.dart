@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,5 +58,48 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Contents'), findsNothing);
+  });
+  testWidgets('page keys neither repeat nor skip a row', (tester) async {
+    const extent = 36.0;
+    final random = Random(1);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    for (final height in [80.0, 300.0, 324.0, 350.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            child: SizedBox(
+              height: height,
+              child: ListView.builder(
+                controller: scroll,
+                itemExtent: extent,
+                itemCount: 200,
+                itemBuilder: (_, i) => Text('$i'),
+              ),
+            ),
+          ),
+        ),
+      );
+      List<int> rows() => [
+        for (var i = 0; i < 200; i++)
+          if (i * extent >= scroll.offset - 1 &&
+              (i + 1) * extent <= scroll.offset + height + 1)
+            i,
+      ];
+      for (var i = 0; i < 100; i++) {
+        scroll.jumpTo(1000 + random.nextDouble() * 4000);
+        final before = rows();
+        final place = random.nextInt(before.length);
+        final down = random.nextBool();
+        final cursor = turnPage(scroll, extent, before[place], down);
+        final after = rows();
+        expect(
+          down ? after.first : after.last,
+          down ? before.last + 1 : before.first - 1,
+        );
+        expect(after.indexOf(cursor), place);
+        expect(turnPage(scroll, extent, 0, down), rows().first);
+      }
+    }
   });
 }

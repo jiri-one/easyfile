@@ -200,7 +200,11 @@ class _ComparePageState extends State<_ComparePage> {
       rows.select(command == Command.all);
     } else if (command?.movement case final move?) {
       rows.move(
-        move.targetRow(rows.cursor, rows.page, rows.items.length),
+        move.targetRow(
+          rows.cursor,
+          rows.items.length,
+          _list.currentState?.turn,
+        ),
         range: move != command,
       );
       _list.currentState?.reveal();

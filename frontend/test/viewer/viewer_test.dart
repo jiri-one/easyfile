@@ -173,9 +173,15 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('Fit to window'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
-    expect(find.text('b.png'), findsOneWidget);
+    for (final (key, name) in [
+      (LogicalKeyboardKey.arrowRight, 'b.png'),
+      (LogicalKeyboardKey.pageUp, 'a.png'),
+      (LogicalKeyboardKey.pageDown, 'b.png'),
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+    }
     Focus.of(tester.element(find.byIcon(Icons.close))).requestFocus();
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

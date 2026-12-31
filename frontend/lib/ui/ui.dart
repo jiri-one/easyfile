@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,6 +89,21 @@ class _RevealedState extends State<Revealed> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Shows the rows before or after those in full view, so that a page key neither repeats nor skips
+/// any, and returns the new row of the cursor. It keeps its place on the screen, unless a scroll
+/// left it out of sight.
+int turnPage(ScrollController scroll, double extent, int cursor, bool down) {
+  if (!scroll.hasClients) return cursor;
+  final view = scroll.position;
+  final page = math.max(1, view.viewportDimension ~/ extent);
+  final first = ((view.pixels - 1) / extent).ceil();
+  final end = (view.pixels + view.viewportDimension + 1) ~/ extent;
+  final next = math.max(first + 1, end);
+  final top = down ? next : first - page;
+  scroll.jumpTo((top * extent).clamp(0, view.maxScrollExtent));
+  return cursor >= first && cursor < next ? cursor + top - first : top;
 }
 
 /// What is wrong with a field, for the `error` of its decoration.

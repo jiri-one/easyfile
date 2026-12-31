@@ -173,12 +173,10 @@ class _ConflictsState extends State<_Conflicts> {
         const SingleActivator(LogicalKeyboardKey.home): () => _select(0),
         const SingleActivator(LogicalKeyboardKey.end): () =>
             _select(_items.length - 1),
-        const SingleActivator(LogicalKeyboardKey.pageUp): () => _select(
-          _current - max(1, _controller.position.viewportDimension ~/ _extent),
-        ),
-        const SingleActivator(LogicalKeyboardKey.pageDown): () => _select(
-          _current + max(1, _controller.position.viewportDimension ~/ _extent),
-        ),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+            _select(turnPage(_controller, _extent, _current, false)),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+            _select(turnPage(_controller, _extent, _current, true)),
         // The key may still be down from the dialog that started the job.
         const SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
             _enter,

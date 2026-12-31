@@ -114,15 +114,16 @@ enum Command {
     _ => null,
   };
 
-  int targetRow(int cursor, int page, int length) => switch (this) {
-    up => cursor - 1,
-    down => cursor + 1,
-    pageUp => cursor - page,
-    pageDown => cursor + page,
-    first => 0,
-    last => length - 1,
-    _ => throw StateError('Not a movement: $name'),
-  };
+  int targetRow(int cursor, int length, int Function(bool down)? turn) =>
+      switch (this) {
+        up => cursor - 1,
+        down => cursor + 1,
+        pageUp => turn?.call(false) ?? cursor,
+        pageDown => turn?.call(true) ?? cursor,
+        first => 0,
+        last => length - 1,
+        _ => throw StateError('Not a movement: $name'),
+      };
 
   String label(AppLocalizations t) => switch (this) {
     up => t.cmdUp,

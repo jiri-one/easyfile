@@ -56,6 +56,8 @@ class CompareTableState extends State<CompareTable> {
     }
   }
 
+  int turn(bool down) => turnPage(_scroll, _extent, rows.cursor, down);
+
   void _tap(
     int index,
     Difference row, {
@@ -91,7 +93,6 @@ class CompareTableState extends State<CompareTable> {
           final compact = box.maxWidth < max(900, font * 37);
           final extent = compact ? max(56.0, font * 2.4 + 8) : height;
           final viewport = max(0.0, box.maxHeight - height);
-          rows.page = max(1, viewport ~/ extent);
           if (_cursor != rows.cursor ||
               _extent != extent ||
               _viewport != viewport) {
