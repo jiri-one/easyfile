@@ -10,6 +10,8 @@ void main() {
     addTearDown(() => folder.delete(recursive: true));
     final settings = await Settings.load(folder.path);
     expect(settings.deletePermanently, isFalse);
+    expect(settings.queue, isFalse);
+    settings.queue = true;
     settings.pinned.add(const Location('/data', fs: 'nas'));
     final first = settings.save();
     settings.showTabs = false;
@@ -20,6 +22,7 @@ void main() {
     final again = await Settings.load(folder.path);
     expect(again.pinned, settings.pinned);
     expect(again.showTabs, isFalse);
+    expect(again.queue, isTrue);
     expect(again.leaveOut, '.git *.tmp');
     expect(again.editor, settings.editor);
     expect(again.keyBindings, settings.keyBindings);

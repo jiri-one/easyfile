@@ -1265,6 +1265,12 @@ abstract class AppLocalizations {
   /// **'Pair this machine before connecting.'**
   String get dialogUnauthorized;
 
+  /// No description provided for @dialogUnfinished.
+  ///
+  /// In en, this message translates to:
+  /// **'Not deleted. An earlier job did not finish everything with these files.'**
+  String get dialogUnfinished;
+
   /// No description provided for @dialogUnknownHost.
   ///
   /// In en, this message translates to:
@@ -1523,17 +1529,17 @@ abstract class AppLocalizations {
   /// **'Waiting for {machine}'**
   String jobWaiting(Object machine);
 
-  /// No description provided for @jobWaitingCopy.
-  ///
-  /// In en, this message translates to:
-  /// **'Waiting for copying to finish'**
-  String get jobWaitingCopy;
-
   /// No description provided for @jobWaitingDisk.
   ///
   /// In en, this message translates to:
   /// **'Waiting for the disk or folder'**
   String get jobWaitingDisk;
+
+  /// No description provided for @jobWaitingTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for an earlier job'**
+  String get jobWaitingTurn;
 
   /// No description provided for @opAlways.
   ///
@@ -2043,6 +2049,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delete permanently instead of moving to trash'**
   String get prefPermanent;
+
+  /// No description provided for @prefQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Run jobs one after another (otherwise at the same time)'**
+  String get prefQueue;
 
   /// No description provided for @prefRemoveEditor.
   ///

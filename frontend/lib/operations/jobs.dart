@@ -45,7 +45,9 @@ bool _needsAttention(Job job) =>
 // A stopped deletion could take files that were added since it was confirmed.
 bool _canGoOn(Job job) => job.state == JobState.done
     ? job.errorCount > 0
-    : job.kind != JobKind.delete;
+    : job.kind != JobKind.delete ||
+          job.state == JobState.failed &&
+              job.errors.firstOrNull?.code == ErrorCode.unfinished;
 
 mixin _LiveJobs<T extends StatefulWidget> on State<T> {
   late final backend = Services.of(context).backend;
@@ -135,7 +137,7 @@ class _JobsIndicatorState extends State<JobsIndicator> with _LiveJobs {
     final t = AppLocalizations.of(context);
     final total = active.fold(0, (n, j) => n + j.bytes.total);
     final done = active.fold(0, (n, j) => n + j.bytes.done);
-    final single = active.length == 1 ? active.single : null;
+    final single = active.where((j) => !j.waitingForTurn).singleOrNull;
     final paused = single?.state == JobState.paused;
     final needsHelp =
         problems > 0 ||
@@ -243,7 +245,7 @@ String jobStatus(BuildContext context, Job job) {
     JobState.running => t.jobRunning,
     JobState.asking => t.jobAsking,
     JobState.paused => t.jobPaused,
-    JobState.waiting when job.errors.isEmpty => t.jobWaitingCopy,
+    JobState.waiting when job.errors.isEmpty => t.jobWaitingTurn,
     JobState.waiting when other == null && job.machine == local =>
       t.jobWaitingDisk,
     JobState.waiting => t.jobWaiting(_machine(context, other ?? job.machine)),
@@ -329,7 +331,9 @@ class _JobView extends StatelessWidget {
                 t.jobResume,
                 () => _act(context, () => client.resume(id)),
               ),
-            if (state == JobState.running || state == JobState.scanning)
+            if (state == JobState.running ||
+                state == JobState.scanning ||
+                job.waitingForTurn)
               FileButton(
                 t.jobPause,
                 () => _act(context, () => client.pause(id)),
@@ -364,7 +368,10 @@ class _JobView extends StatelessWidget {
                 ),
               if (_canGoOn(job))
                 FileButton(
-                  state == JobState.done ? t.dialogRetry : t.jobResume,
+                  state == JobState.done ||
+                          job.errors.firstOrNull?.code == ErrorCode.unfinished
+                      ? t.dialogRetry
+                      : t.jobResume,
                   () => _act(context, () => client.retry(id)),
                 ),
               FileButton(

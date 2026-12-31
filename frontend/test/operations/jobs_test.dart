@@ -599,6 +599,42 @@ void main() {
     expect(find.textContaining('· Running'), findsNothing);
   });
 
+  testWidgets('the only active transfer can be paused beside waiting jobs', (
+    tester,
+  ) async {
+    backend.jobs = [
+      job(JobState.waiting, id: 'later', kind: JobKind.delete),
+      job(JobState.running),
+    ];
+    await mount(tester, backend, child: const JobsIndicator());
+    await tester.tap(find.byIcon(Icons.pause));
+    await tester.pump();
+    expect(client.actions, ['pause 1']);
+  });
+
+  testWidgets(
+    'an unfinished deletion explains what happened and allows retry',
+    (tester) async {
+      backend.jobs = [
+        job(JobState.failed, kind: JobKind.delete, error: 'unfinished'),
+      ];
+      final context = await mount(tester, backend);
+      showJobs(context);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Errors (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Not deleted. An earlier job'),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(client.actions, ['retry 1']);
+    },
+  );
+
   testWidgets('a stopped deletion does not go on', (tester) async {
     backend.jobs = [
       for (final (i, state) in [
@@ -646,10 +682,7 @@ void main() {
       ];
       backend.update();
       await tester.pump(const Duration(seconds: 1));
-      expect(
-        find.textContaining('Waiting for copying to finish'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Waiting for an earlier job'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);
       backend.jobs = [job(JobState.waiting, error: 'offline', from: local)];
       backend.update();

@@ -632,6 +632,10 @@ class AppLocalizationsCs extends AppLocalizations {
   String get dialogUnauthorized => 'Nejprve toto zařízení spárujte.';
 
   @override
+  String get dialogUnfinished =>
+      'Nesmazáno. Předchozí úloha s těmito soubory nedodělala všechno.';
+
+  @override
   String get dialogUnknownHost => 'Před připojením ověřte otisk klíče serveru.';
 
   @override
@@ -774,10 +778,10 @@ class AppLocalizationsCs extends AppLocalizations {
   }
 
   @override
-  String get jobWaitingCopy => 'Čeká na dokončení kopírování';
+  String get jobWaitingDisk => 'Čeká se na disk nebo složku';
 
   @override
-  String get jobWaitingDisk => 'Čeká se na disk nebo složku';
+  String get jobWaitingTurn => 'Čeká na předchozí úlohu';
 
   @override
   String opAlways(Object type) {
@@ -1054,6 +1058,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get prefPermanent => 'Trvale mazat místo přesunu do koše';
+
+  @override
+  String get prefQueue => 'Úlohy spouštět jednu po druhé (jinak běží souběžně)';
 
   @override
   String get prefRemoveEditor => 'Zrušit volbu editoru';

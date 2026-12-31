@@ -11,13 +11,15 @@ import '../backend/service.dart';
 void main() {
   late BackendClient client;
   late Directory root;
+  late bool queue;
 
   setUp(() async {
     final service = Service();
     addTearDown(service.dispose);
     await service.start();
     root = service.home;
-    client = BackendClient(service.socket);
+    queue = false;
+    client = BackendClient(service.socket, queue: () => queue);
     addTearDown(client.close);
   });
 
@@ -49,6 +51,34 @@ void main() {
           isA<BackendError>().having((e) => e.code, 'code', ErrorCode.notFound),
         ),
       );
+    },
+    skip: Service.skip,
+  );
+
+  test(
+    'changing the queue setting affects jobs and undo on the same connection',
+    () async {
+      final dest = await Directory('${root.path}/out').create();
+      await client.createFolder(Location('${root.path}/undo'));
+      final file = await File('${root.path}/data').writeAsString('new');
+      await File('${dest.path}/data').writeAsString('old');
+      await client.start(
+        JobSpec(
+          kind: JobKind.copy,
+          sources: [Location(file.path)],
+          dest: Location(dest.path),
+        ),
+      );
+      queue = true;
+      final queued = await client.start(
+        JobSpec(
+          kind: JobKind.pack,
+          sources: [Location(file.path)],
+          dest: Location('${root.path}/backup.zip'),
+        ),
+      );
+      expect(queued.state, JobState.waiting);
+      expect((await client.undo()).state, JobState.waiting);
     },
     skip: Service.skip,
   );
@@ -94,6 +124,7 @@ void main() {
         if (update.state.isFinished) {
           expect(update.state, JobState.done, reason: update.errors.toString());
           expect(update.errorCount, 0);
+          expect(update.skipped, isTrue);
           done = true;
           break;
         }

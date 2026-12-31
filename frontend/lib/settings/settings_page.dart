@@ -27,6 +27,7 @@ class _SettingsPageState extends State<_SettingsPage> {
   late Program? _editor = _settings.editor;
   late bool _confirm = _settings.confirmTrash;
   late bool _permanent = _settings.deletePermanently;
+  late bool _queue = _settings.queue;
   late bool _hidden = _settings.showHidden;
   late bool _tabs = _settings.showTabs;
   late bool _line = _settings.showCommandLine;
@@ -48,6 +49,7 @@ class _SettingsPageState extends State<_SettingsPage> {
     _settings
       ..confirmTrash = _confirm
       ..deletePermanently = _permanent
+      ..queue = _queue
       ..showHidden = _hidden
       ..showTabs = _tabs
       ..showCommandLine = _line
@@ -122,6 +124,7 @@ class _SettingsPageState extends State<_SettingsPage> {
             _permanent,
             () => setState(() => _permanent = !_permanent),
           ),
+          CheckRow(t.prefQueue, _queue, () => setState(() => _queue = !_queue)),
           const Divider(),
           Text(withKeys(t.prefEditor, keys(Command.edit)), style: bold),
           Row(

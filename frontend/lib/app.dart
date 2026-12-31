@@ -69,7 +69,9 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
       ).wait;
       if (!mounted) return;
       _settings = settings;
-      final backend = _backend = Backend(BackendClient(socket));
+      final backend = _backend = Backend(
+        BackendClient(socket, queue: () => settings.queue),
+      );
       final info = await backend.client.info();
       if (!mounted) return;
       unawaited(backend.start());

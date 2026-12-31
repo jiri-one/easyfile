@@ -14,6 +14,7 @@ class Settings extends ChangeNotifier {
 
   bool confirmTrash = true;
   bool deletePermanently = false;
+  bool queue = false;
   bool showHidden = false;
   String leaveOut = '';
   bool showTabs = true;
@@ -47,6 +48,7 @@ class Settings extends ChangeNotifier {
   void _read(Json json) {
     confirmTrash = json['confirmTrash'] != false;
     deletePermanently = json['deletePermanently'] == true;
+    queue = json['queue'] == true;
     showHidden = json['showHidden'] == true;
     leaveOut = json['leaveOut'] as String? ?? '';
     showTabs = json['showTabs'] != false;
@@ -87,6 +89,7 @@ class Settings extends ChangeNotifier {
     final contents = jsonEncode({
       'confirmTrash': confirmTrash,
       'deletePermanently': deletePermanently,
+      'queue': queue,
       'showHidden': showHidden,
       'leaveOut': leaveOut,
       'showTabs': showTabs,

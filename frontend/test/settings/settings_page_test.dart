@@ -44,6 +44,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('Ask before'));
       await tester.tap(find.textContaining('Delete permanently'));
+      await tester.tap(find.textContaining('Run jobs one after another'));
       await tester.tap(find.text('Ask the first time'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('ABC'));
@@ -57,6 +58,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.confirmTrash, isFalse);
       expect(settings.deletePermanently, isTrue);
+      expect(settings.queue, isTrue);
       expect(settings.showStatus, isFalse);
       expect(settings.editor?.id, 'abc');
       expect(settings.terminal, 'terminal');

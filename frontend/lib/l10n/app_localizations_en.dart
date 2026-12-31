@@ -631,6 +631,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dialogUnauthorized => 'Pair this machine before connecting.';
 
   @override
+  String get dialogUnfinished =>
+      'Not deleted. An earlier job did not finish everything with these files.';
+
+  @override
   String get dialogUnknownHost =>
       'Check the server fingerprint before connecting.';
 
@@ -774,10 +778,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get jobWaitingCopy => 'Waiting for copying to finish';
+  String get jobWaitingDisk => 'Waiting for the disk or folder';
 
   @override
-  String get jobWaitingDisk => 'Waiting for the disk or folder';
+  String get jobWaitingTurn => 'Waiting for an earlier job';
 
   @override
   String opAlways(Object type) {
@@ -1054,6 +1058,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get prefPermanent => 'Delete permanently instead of moving to trash';
+
+  @override
+  String get prefQueue =>
+      'Run jobs one after another (otherwise at the same time)';
 
   @override
   String get prefRemoveEditor => 'Clear editor choice';

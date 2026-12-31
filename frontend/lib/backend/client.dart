@@ -8,14 +8,16 @@ import 'models.dart';
 
 /// Talks to the backend of this machine over its Unix socket, see docs/api.md.
 class BackendClient {
-  BackendClient(String socket)
-    : _http = HttpClient()
+  BackendClient(String socket, {bool Function()? queue})
+    : _queue = queue ?? (() => false),
+      _http = HttpClient()
         ..connectionFactory = ((_, _, _) => Socket.startConnect(
           InternetAddress(socket, type: InternetAddressType.unix),
           0,
         ));
 
   final HttpClient _http;
+  final bool Function() _queue;
 
   void close() => _http.close(force: true);
 
@@ -89,11 +91,11 @@ class BackendClient {
   Future<String> localPath(Location file) async =>
       (await _post('localpath', file.toJson()) as Json)['path'] as String;
 
-  /// Jobs listed in [after] have to end without an error first.
   Future<Job> start(JobSpec spec, {List<String> after = const []}) async {
     final job = await _post('jobs', {
       ...spec.toJson(),
       if (after.isNotEmpty) 'after': after,
+      if (_queue()) 'queue': true,
     });
     return Job.fromJson(job as Json);
   }
@@ -123,7 +125,14 @@ class BackendClient {
     _ => null,
   };
 
-  Future<Job> undo() async => Job.fromJson(await _post('undo') as Json);
+  Future<Job> undo() async {
+    final request = await _open(
+      'POST',
+      'undo',
+      _queue() ? {'queue': '1'} : null,
+    );
+    return Job.fromJson(await _read(await _close(request)) as Json);
+  }
 
   Future<Connection> addConnection(Connection connection) async =>
       Connection.fromJson(
