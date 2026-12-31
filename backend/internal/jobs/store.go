@@ -136,7 +136,7 @@ func (m *Manager) End(owner string) {
 }
 
 func (t *task) restart() error {
-	waited := t.Behind != nil && !t.Planned
+	waited := t.Behind != nil
 	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) && !waited {
 		return errors.New("interrupted by restart")
 	}
@@ -189,7 +189,7 @@ func (m *Manager) Restart() {
 			t.Approved = nil
 		}
 		state := api.Scanning
-		if t.Behind != nil && !t.Planned {
+		if t.Behind != nil {
 			state = api.Waiting
 		}
 		if t.Job.State == api.Paused {

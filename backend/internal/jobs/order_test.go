@@ -244,6 +244,7 @@ func TestAttemptWhileWaiting(t *testing.T) {
 		next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
 		wait(t, m, next, api.Waiting)
 		if retry {
+			check(t, m.Action("", next, "pause", api.Answer{}))
 			check(t, m.Action("", first, "cancel", api.Answer{}))
 			wait(t, m, first, api.Cancelled)
 			check(t, m.Action("", first, "retry", api.Answer{}))
@@ -257,11 +258,16 @@ func TestAttemptWhileWaiting(t *testing.T) {
 		m = manager(t, state)
 		m.Restart()
 		wait(t, m, second, api.Asking)
-		wait(t, m, next, api.Waiting)
+		if retry {
+			wait(t, m, next, api.Paused)
+			check(t, m.Action("", next, "resume", api.Answer{}))
+			unfinished(t, m, next)
+		} else {
+			wait(t, m, next, api.Waiting)
+		}
 		check(t, m.Action("", second, "answer", api.Answer{Conflicts: api.Overwrite}))
 		wait(t, m, second, api.Done)
 		if retry {
-			unfinished(t, m, next)
 			wait(t, m, first, api.Asking)
 			check(t, m.Action("", first, "answer", api.Answer{Conflicts: api.Overwrite}))
 			wait(t, m, first, api.Done)
@@ -350,5 +356,22 @@ func TestWaitForCancelledWriter(t *testing.T) {
 	wait(t, m, second, api.Done)
 	if read(out+"/data") != "original" {
 		t.Fatal("lost file")
+	}
+}
+
+func TestLargeSelectionOrder(t *testing.T) {
+	move := orderSpec(api.Move, "/from/object", "/to")
+	for range pageSize {
+		move.Sources = append(move.Sources, api.Location{Path: "/from/object"})
+	}
+	move.Sources = append(move.Sources, api.Location{Path: "/other/last"})
+	m := Manager{jobs: map[string]*task{"move": {record: record{Spec: move, Job: api.Job{Started: 1}}}}}
+	for _, name := range []string{"/from", "/other/last", "/to", "/to/object (2)", "/to/last/child", "/to/extra", "/else"} {
+		r := record{Spec: orderSpec(api.Delete, name, "")}
+		m.order(&r)
+		guard, wait := r.Behind["move"]
+		if wait != (name != "/to/extra" && name != "/else") || guard.Clean != (name == "/from" || name == "/other/last") {
+			t.Error(name, r.Behind)
+		}
 	}
 }

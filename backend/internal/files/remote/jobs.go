@@ -41,6 +41,13 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 	if err := c.JSON(ctx, "POST", "jobs", nil, spec, &job); err != nil {
 		return "", err
 	}
+	defer func() {
+		if job.Finished == 0 {
+			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
+		}
+	}()
 	for job.Finished == 0 {
 		select {
 		case <-ctx.Done():
@@ -53,6 +60,9 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 	}
 	if len(job.Errors) != 0 {
 		return "", &files.Error{Code: job.Errors[0].Code, Path: p}
+	}
+	if job.State != api.Done {
+		return "", &files.Error{Code: files.Unfinished, Path: p}
 	}
 	list, err := c.ListTrash(ctx)
 	if err != nil {

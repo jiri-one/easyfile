@@ -39,7 +39,7 @@ type Aliases struct {
 }
 
 type record struct {
-	Behind       map[string]dependency
+	Behind       map[string]dependency        `json:",omitempty"`
 	Aliases      Aliases                      `json:",omitzero"`
 	SplitSources bool                         `json:",omitempty"`
 	RetryFolders bool                         `json:",omitempty"`
@@ -70,6 +70,7 @@ type task struct {
 	record
 	manager  *Manager
 	volatile bool
+	retrying bool
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wake     chan struct{}
@@ -184,7 +185,7 @@ func (t *task) launch() {
 
 func (t *task) begin(ctx context.Context, input record) {
 	d := input.Remote
-	if input.Behind != nil && (d == nil || !d.Sent) && !t.ready(ctx) {
+	if input.Behind != nil && d == nil && !t.ready(ctx, nil) {
 		return
 	}
 	if d != nil {
@@ -381,17 +382,22 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 		m.mu.Unlock()
 		return nil
 	}
-	if t != nil && t.Remote != nil {
-		d, finished, spec, state := *t.Remote, t.Job.Finished != 0, t.Spec, t.Job.State
-		m.mu.Unlock()
-		if action == "retry" && spec.Kind == api.Delete && state != api.Done {
-			return invalid
-		}
-		return m.forward(t, d, finished, action, answer, spec)
-	}
 	if t == nil {
 		m.mu.Unlock()
 		return notFound
+	}
+	if t.Remote != nil && (t.Remote.Sent || action != "pause" && action != "resume") {
+		if t.retrying {
+			m.mu.Unlock()
+			return &files.Error{Code: files.Busy}
+		}
+		if action == "retry" && t.Remote.ID != "" && t.Job.Finished != 0 {
+			defer m.mu.Unlock()
+			return m.retryRemote(t)
+		}
+		d, finished, spec := *t.Remote, t.Job.Finished != 0, t.Spec
+		m.mu.Unlock()
+		return m.forward(t, d, finished, action, answer, spec)
 	}
 	err := m.apply(t, action, answer)
 	snapshot := t.record
@@ -416,7 +422,7 @@ func (t *task) retry(next record) error {
 	// The items that left the source have no names here, so only the whole job can bring them back.
 	failedItems := done && named == next.Job.ErrorCount
 	// A fresh scan could delete files created after cancellation.
-	if next.Spec.Kind == api.Delete && !failedItems && !next.unfinished() {
+	if next.Spec.Kind == api.Delete && !failedItems && (next.Planned || !next.unfinished()) {
 		return invalid
 	}
 	if next.Undo != nil || done && (next.Job.ErrorCount == 0 || next.Overflow.Incomplete) {
@@ -547,7 +553,7 @@ func (m *Manager) forget(t *task) error {
 			if ok && dep.Clean && dep.Started == t.Job.Started {
 				next := other.record
 				next.Behind = maps.Clone(next.Behind)
-				delete(next.Behind, t.Job.ID)
+				next.Behind[t.Job.ID] = dependency{}
 				if err := other.persist(next); err != nil {
 					return err
 				}

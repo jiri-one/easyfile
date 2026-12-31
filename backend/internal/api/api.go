@@ -22,6 +22,7 @@ type Peer struct {
 }
 
 type Info struct {
+	Queue     bool   `json:"queue,omitempty"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
 	API       int    `json:"api"`

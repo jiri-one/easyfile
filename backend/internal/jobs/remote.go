@@ -24,6 +24,8 @@ import (
 )
 
 type mirror struct {
+	After       []string `json:",omitempty"`
+	Queue       bool     `json:",omitempty"`
 	Machine, ID string
 	UndoID      string `json:",omitempty"`
 	Issuer      string
@@ -72,7 +74,8 @@ func (m *Manager) client(ctx context.Context, id string) (*remote.Client, error)
 
 func (d *mirror) spec(ctx context.Context, m *Manager, spec api.JobSpec) (api.JobSpec, error) {
 	spec.Sources = slices.Clone(spec.Sources)
-	spec.After = nil
+	spec.After = d.After
+	spec.Queue = spec.Queue && d.Queue
 	if spec.Dest != nil {
 		dest := *spec.Dest
 		spec.Dest = &dest
@@ -249,8 +252,17 @@ func (t *task) rememberRemote(ctx context.Context, d mirror) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if d.Sent && !t.Remote.Sent {
+		if err := t.waitForUser(); err != nil {
+			return err
+		}
+	}
 	next := t.record
+	if d.Sent {
+		next.Behind = nil
+	}
 	if d.ID != "" {
+		m.changedOrder()
 		next.Restarts = 0
 	}
 	next.Remote = &d
@@ -268,6 +280,9 @@ func dispatchError(kind api.JobKind, err error) error {
 func (t *task) poll(ctx context.Context, d *mirror, request string, input api.JobSpec) (api.Job, error) {
 	m := t.manager
 	var job api.Job
+	if !d.Sent && !t.ready(ctx, d) {
+		return job, ctx.Err()
+	}
 	runner, err := m.client(ctx, d.Machine)
 	if err != nil {
 		return job, err
@@ -276,13 +291,27 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, url.Values{"follow": {"1"}}, nil, &job)
 		return job, err
 	}
-	if _, err := runner.Info(ctx); err != nil {
+	info, err := runner.Info(ctx)
+	if err != nil {
 		return job, err
+	}
+	if !d.Sent {
+		d.Queue = info.Queue
+		if !info.Queue {
+			d.After = nil
+			if !t.ready(ctx, nil) {
+				return job, ctx.Err()
+			}
+		}
 	}
 	endpoint := "jobs"
 	var body any
+	query := url.Values{"request": {request}, "follow": {"1"}}
 	if d.UndoID != "" {
 		endpoint += "/" + d.UndoID + "/undo"
+		if input.Queue && d.Queue {
+			query.Set("queue", "1")
+		}
 	} else {
 		body, err = d.spec(ctx, m, input)
 		if err != nil {
@@ -296,7 +325,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 		}
 		return job, err
 	}
-	err = runner.JSON(ctx, "POST", endpoint, url.Values{"request": {request}, "follow": {"1"}}, body, &job)
+	err = runner.JSON(ctx, "POST", endpoint, query, body, &job)
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
 		if err := d.revoke(ctx, m); err != nil {
@@ -345,7 +374,9 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		}
 		switch {
 		case transient:
-			t.Job.State = api.Waiting
+			if t.Job.State != api.Paused || d.Sent {
+				t.Job.State = api.Waiting
+			}
 			reason := problem(api.Location{}, err)
 			t.waiting = &reason
 		case err != nil:
@@ -467,6 +498,43 @@ func (m *Manager) localAction(t *task, action string) error {
 	return m.apply(t, action, api.Answer{})
 }
 
+func (m *Manager) retryRemote(t *task) error {
+	before := t.record
+	if before.Job.State == api.Done && before.Job.ErrorCount == 0 ||
+		before.Spec.Kind == api.Delete && before.Job.State != api.Done && !before.unfinished() {
+		return invalid
+	}
+	next := before
+	next.Job.State, next.Job.Finished, next.Job.Started = api.Scanning, 0, time.Now().UnixNano()
+	next.Job.ErrorCount, next.Job.Errors = 0, []api.Error{}
+	m.order(&next)
+	var runner *mirror
+	if before.Remote.Queue {
+		runner = before.Remote
+	}
+	if wait, failed, _ := m.pending(&next, runner); wait || failed {
+		if failed && before.unfinished() {
+			return nil
+		}
+		return &files.Error{Code: files.Busy}
+	}
+	// A later job must see the retry even while the runner is answering.
+	if err := t.persist(next); err != nil {
+		return err
+	}
+	t.retrying = true
+	m.mu.Unlock()
+	err := m.forward(t, *before.Remote, true, "retry", api.Answer{}, before.Spec)
+	m.mu.Lock()
+	t.retrying = false
+	m.changedOrder()
+	if err != nil && m.jobs[t.Job.ID] == t {
+		t.record = before
+		return errors.Join(err, t.save())
+	}
+	return err
+}
+
 // No manager lock may be held while the other backend is answering.
 func (m *Manager) forward(t *task, d mirror, finished bool, action string, answer api.Answer,
 	input api.JobSpec) error {
@@ -547,15 +615,15 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 		return notFound
 	}
 	if action == "retry" {
-		next := t.record
-		next.Remote = &d
-		next.Job.State, next.Job.Finished = api.Scanning, 0
-		next.Job.Started = time.Now().UnixNano()
-		if err := t.persist(next); err != nil {
-			return err
-		}
+		t.Remote = &d
+		t.Behind = nil
+		t.saveState()
 		t.launch()
 	} else {
+		if action == "answer" && !d.Queue {
+			t.Answer = answer
+			t.saveState()
+		}
 		close(t.wake)
 		t.wake = make(chan struct{})
 	}

@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
@@ -25,6 +26,21 @@ func (r *record) unfinished() bool {
 }
 
 func (r *record) clean() bool {
+	// Older runners cannot report a skipped conflict.
+	if r.Remote != nil && !r.Remote.Queue && !r.removal() && r.Undo == nil && r.Spec.Kind != api.Sync {
+		rule := r.Spec.Conflicts
+		if r.Answer.Conflicts != "" {
+			rule = r.Answer.Conflicts
+		}
+		if rule != api.Overwrite && rule != api.Rename {
+			return false
+		}
+		for _, choice := range r.Answer.Files {
+			if choice != api.Overwrite && choice != api.Rename {
+				return false
+			}
+		}
+	}
 	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped
 }
 
@@ -55,8 +71,8 @@ func (p places) add(loc api.Location, mode access) bool {
 	entry := p[loc]
 	entry.here |= mode
 	p[loc] = entry
-	for loc.Path != "/" {
-		loc.Path = path.Dir(loc.Path)
+	for len(loc.Path) > 1 {
+		loc.Path = loc.Path[:max(1, strings.LastIndexByte(loc.Path, '/'))]
 		entry = p[loc]
 		if entry.below&mode != 0 {
 			break
@@ -68,14 +84,37 @@ func (p places) add(loc api.Location, mode access) bool {
 }
 
 func (p places) at(loc api.Location) access {
-	found := p[loc].below
-	for {
+	entry := p[loc]
+	found := entry.below | entry.here
+	for len(loc.Path) > 1 {
+		loc.Path = loc.Path[:max(1, strings.LastIndexByte(loc.Path, '/'))]
 		found |= p[loc].here
-		if loc.Path == "/" {
-			return found
-		}
-		loc.Path = path.Dir(loc.Path)
 	}
+	return found
+}
+
+// A small job rarely needs the numbered names of a large selection.
+func (p places) targets(dest api.Location, spec api.JobSpec) []string {
+	if p != nil && len(p) < pageSize && len(p) < len(spec.Sources) && spec.Kind != api.Sync && spec.Name == "" {
+		wanted := map[string]bool{}
+		for at := range p {
+			if at.FS == dest.FS && path.Dir(at.Path) == dest.Path {
+				name := path.Base(at.Path)
+				if strings.Contains(name, " (") {
+					return operations.WriteTicket(spec).Names
+				}
+				wanted[name] = true
+			}
+		}
+		for _, src := range spec.Sources {
+			if name := path.Base(path.Clean(src.Path)); wanted[name] {
+				return []string{name}
+			}
+		}
+		// The folder itself or an ancestor can still be a source.
+		return []string{path.Base(path.Clean(spec.Sources[0].Path))}
+	}
+	return operations.WriteTicket(spec).Names
 }
 
 func (m *Manager) visit(r *record, visit func(api.Location, access) bool, relevant places) {
@@ -94,7 +133,19 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 		mode = takeSource
 	}
 	for _, list := range [][]api.Location{r.Spec.Sources, r.Aliases.Sources} {
-		for _, loc := range list {
+		var outside api.Location
+		for i, loc := range list {
+			if outside.Path != "" && loc.FS == outside.FS && strings.HasPrefix(loc.Path, outside.Path) {
+				continue
+			}
+			if i == 0 && relevant != nil && len(list) >= pageSize {
+				dir, _ := path.Split(loc.Path)
+				parent := api.Location{FS: loc.FS, Path: dir}
+				if relevant.at(place(parent)) == 0 {
+					outside = parent
+					continue
+				}
+			}
 			if visit(place(loc), mode) {
 				return
 			}
@@ -121,7 +172,7 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 			}
 			continue
 		}
-		for _, name := range operations.WriteTicket(r.Spec).Names {
+		for _, name := range relevant.targets(dest, r.Spec) {
 			if visit(api.Location{FS: dest.FS, Path: path.Join(dest.Path, name)}, writeTarget) {
 				return
 			}
@@ -142,7 +193,11 @@ func (r *record) depend(id string, first *task, clean bool) {
 
 func (m *Manager) after(r *record) {
 	for _, id := range r.Spec.After {
-		r.depend(id, m.find(r.Owner, id), true)
+		first := m.find(r.Owner, id)
+		if first == nil {
+			id = ""
+		}
+		r.depend(id, first, true)
 	}
 	r.Spec.After = nil
 }
@@ -193,21 +248,35 @@ func (m *Manager) changedOrder() {
 	m.changed = make(chan struct{})
 }
 
-func (t *task) ready(ctx context.Context) bool {
+func (m *Manager) pending(r *record, d *mirror) (wait, failed bool, after []string) {
+	for id, dep := range r.Behind {
+		first := m.jobs[id]
+		same := first != nil && first.Job.Started == dep.Started
+		if !same || first.Job.Finished != 0 {
+			if dep.Clean && (!same || !first.clean()) {
+				return false, true, nil
+			}
+			continue
+		}
+		u := first.Remote
+		if d == nil || d.Issuer != "" || d.UndoID != "" || u == nil || u.ID == "" || u.Issuer != "" || u.UndoID != "" || first.retrying ||
+			m.machine(u.Machine) != m.machine(d.Machine) {
+			wait = true
+			continue
+		}
+		if dep.Clean {
+			after = append(after, u.ID)
+		}
+	}
+	return wait, failed, after
+}
+
+func (t *task) ready(ctx context.Context, d *mirror) bool {
 	m := t.manager
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for ctx.Err() == nil && t.waitForUser() == nil {
-		wait, failed := false, false
-		for id, dep := range t.Behind {
-			first := m.jobs[id]
-			same := first != nil && first.Job.Started == dep.Started
-			if same && first.Job.Finished == 0 {
-				wait = true
-			} else if dep.Clean && (!same || !first.clean()) {
-				failed = true
-			}
-		}
+		wait, failed, after := m.pending(&t.record, d)
 		if !wait {
 			if failed {
 				t.cancel()
@@ -216,8 +285,21 @@ func (t *task) ready(ctx context.Context) bool {
 				t.finish()
 				return false
 			}
-			t.Job.State = api.Scanning
-			t.emit()
+			if d != nil {
+				d.After = after
+			} else if t.Behind != nil {
+				next := t.record
+				next.Behind = nil
+				next.Job.State = api.Scanning
+				if err := t.persist(next); err != nil {
+					t.cancel()
+					t.Job.State = api.Failed
+					t.addError(api.Location{}, err)
+					t.finish()
+					return false
+				}
+				t.emit()
+			}
 			return true
 		}
 		changed := m.changed

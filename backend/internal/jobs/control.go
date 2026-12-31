@@ -20,18 +20,19 @@ func (t *task) Check() error {
 }
 
 func (t *task) waitForUser() error {
+	ctx := t.ctx
 	for t.Job.State == api.Paused || t.Job.State == api.Asking {
 		wake := t.wake
 		t.manager.mu.Unlock()
 		select {
 		case <-wake:
-		case <-t.ctx.Done():
+		case <-ctx.Done():
 			t.manager.mu.Lock()
-			return t.ctx.Err()
+			return ctx.Err()
 		}
 		t.manager.mu.Lock()
 	}
-	return t.ctx.Err()
+	return ctx.Err()
 }
 
 func (r *record) accept(answer api.Answer) {
