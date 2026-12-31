@@ -1,8 +1,10 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +12,9 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/operations"
+	"golang.org/x/sys/unix"
 )
 
 type machines map[string]string
@@ -82,6 +86,7 @@ func TestJobPairs(t *testing.T) {
 		{"another case", move, remove("/A"), clean},
 		{"another case of target", move, remove("/Out/X"), end},
 		{"another case of a Greek letter", job(api.Copy, "/ς", "/out"), remove("/Σ"), clean},
+		{"another form of an accent", job(api.Copy, "/\u00e9", "/out"), remove("/E\u0301"), clean},
 		{"sync path", sync, remove("/to/dir"), end},
 		{"sync basename", sync, remove("/to/a"), parallel},
 		{"sync source", sync, remove("/from"), clean},
@@ -345,15 +350,104 @@ func TestRejectedRetryDoesNotRunAfterRestart(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 	m.Close()
-	if _, err := manager(t, state).Get("", next); files.CodeOf(err) != files.NotFound {
-		t.Fatal("the retry would run after a restart")
+	m = manager(t, state)
+	m.Restart()
+	unfinished(t, m, next)
+}
+
+func TestRemovalRunsOnceOnFullDisk(t *testing.T) {
+	state, name := t.TempDir(), t.TempDir()+"/data"
+	var limit unix.Rlimit
+	check(t, unix.Getrlimit(unix.RLIMIT_FSIZE, &limit))
+	full := func(string) { unix.Setrlimit(unix.RLIMIT_FSIZE, &unix.Rlimit{Max: limit.Max}) }
+	m, err := New(state, &blockedDisk{FS: &local.FS{Changed: full}}, nil)
+	check(t, err)
+	order := func() string {
+		check(t, os.WriteFile(name, nil, 0600))
+		j, err := m.Submit("phone", orderSpec(api.Delete, name, ""), "request", nil, Aliases{})
+		check(t, err)
+		return j.ID
 	}
+	first := order()
+	wait(t, m, first, api.Done)
+	m.Close()
+	check(t, unix.Setrlimit(unix.RLIMIT_FSIZE, &limit))
+	m = manager(t, state)
+	m.Restart()
+	if again := order(); again != first {
+		t.Fatal("the same order ran twice")
+	}
+}
+
+type otherMachine struct{}
+
+func (otherMachine) Resolve(context.Context, api.Location) (files.FS, error) {
+	return remote.New(api.Peer{Key: "other"}), nil
+}
+
+func TestConnectionChangesWhileOpening(t *testing.T) {
+	m, err := New(t.TempDir(), otherMachine{}, nil)
+	check(t, err)
+	defer m.Close()
+	m.peers = machines{"nas": "key"}
+	spec := orderSpec(api.Delete, "/data", "")
+	spec.Sources[0].FS = "nas"
+	for _, peers := range []Peers{nil, m.peers} {
+		j, err := m.Submit("", spec, "", peers, Aliases{})
+		check(t, err)
+		if done := wait(t, m, j.ID, api.Failed); done.Errors[0].Code != files.NotFound {
+			t.Fatal(done)
+		}
+	}
+}
+
+func TestSkipOutlivesCancelledRetry(t *testing.T) {
+	m := manager(t, t.TempDir())
+	dir, out := t.TempDir(), t.TempDir()
+	for _, name := range []string{dir + "/a", out + "/a", out + "/b"} {
+		check(t, os.WriteFile(name, nil, 0600))
+	}
+	move := orderSpec(api.Move, dir+"/a", out)
+	move.Sources = append(move.Sources, api.Location{Path: dir + "/b"})
+	id := startOrder(t, m, "", move)
+	wait(t, m, id, api.Asking)
+	check(t, m.Action("", id, "answer", api.Answer{Conflicts: api.Skip}))
+	wait(t, m, id, api.Done)
+	check(t, os.WriteFile(dir+"/b", nil, 0600))
+	for range 2 {
+		check(t, m.Action("", id, "retry", api.Answer{}))
+		wait(t, m, id, api.Asking)
+		check(t, m.Action("", id, "cancel", api.Answer{}))
+		if j := wait(t, m, id, api.Cancelled); !j.Skipped {
+			t.Fatal(j)
+		}
+	}
+}
+
+func TestLegacySkip(t *testing.T) {
+	state, dir, out := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, name := range []string{dir + "/skipped", dir + "/failed", out + "/failed"} {
+		check(t, os.WriteFile(name, nil, 0600))
+	}
+	old := record{Spec: orderSpec(api.Move, dir+"/skipped", out),
+		Job: api.Job{ID: "old", Started: 1, Finished: time.Now().UnixNano(), State: api.Done, ErrorCount: 1}}
+	old.Spec.Sources = append(old.Spec.Sources, api.Location{Path: dir + "/failed"})
+	old.Failed = []operations.Failure{{Location: old.Spec.Sources[1]}}
+	check(t, config.Save(state+"/jobs/old.json", old))
+	m := manager(t, state)
+	check(t, m.Action("", "old", "retry", api.Answer{}))
+	wait(t, m, "old", api.Asking)
+	next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
+	check(t, m.Action("", "old", "answer", api.Answer{Conflicts: api.Overwrite}))
+	wait(t, m, "old", api.Done)
+	unfinished(t, m, next)
 }
 
 func TestInterruptedLegacyRemoval(t *testing.T) {
 	state, dir := t.TempDir(), t.TempDir()
 	check(t, os.WriteFile(dir+"/extra", nil, 0600))
 	first := record{Job: api.Job{ID: "old", Started: 1, Finished: 2, State: api.Done}, Spec: orderSpec(api.Copy, "/data", dir)}
+	first.Spec.Conflicts = api.Overwrite
 	removal := record{Job: api.Job{ID: "remove", Started: 3, State: api.Running}, Spec: orderSpec(api.Delete, dir+"/extra", ""), Planned: true}
 	removal.Spec.Base = &api.Location{Path: dir}
 	removal.Spec.Seen = map[string]api.Seen{"extra": {Source: *version(t, dir+"/extra")}}
@@ -378,9 +472,13 @@ func TestLegacyAfter(t *testing.T) {
 	check(t, config.Save(state+"/jobs/old.json", first))
 	check(t, config.Save(state+"/jobs/remove.json", removal))
 	m := manager(t, state)
+	m.peers = machines{"nas": "key"}
 	m.Restart()
 	wait(t, m, "old", api.Asking)
 	wait(t, m, "remove", api.Waiting)
+	if !strings.Contains(read(state+"/jobs/remove.json"), `"nas":"key"`) {
+		t.Fatal("no keys saved")
+	}
 	check(t, m.Action("", "old", "cancel", api.Answer{}))
 	unfinished(t, m, "remove")
 	if read(out+"/extra") != "keep" {

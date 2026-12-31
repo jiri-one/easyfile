@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,8 +39,8 @@ type Aliases struct {
 }
 
 type record struct {
-	Behind       map[string]dependency        `json:",omitempty"`
-	Keys         map[string]string            `json:",omitempty"`
+	Behind       map[string]dependency `json:",omitempty"`
+	Keys         map[string]string
 	Aliases      Aliases                      `json:",omitzero"`
 	SplitSources bool                         `json:",omitempty"`
 	RetryFolders bool                         `json:",omitempty"`
@@ -157,8 +158,8 @@ func (m *Manager) start(rec record) (api.Job, error) {
 		job.Undo = rec.Undo.Kind
 	}
 	rec.Job = job
-	if m.peers != nil {
-		rec.Keys = m.peers.Keys()
+	if rec.Keys == nil {
+		rec.Keys = m.keys()
 	}
 	m.order(&rec)
 	t := &task{manager: m, record: rec}
@@ -398,9 +399,9 @@ func (m *Manager) Action(owner, id, action string, answer api.Answer) error {
 			defer m.mu.Unlock()
 			return m.retryRemote(t)
 		}
-		d, finished, spec := *t.Remote, t.Job.Finished != 0, t.Spec
+		r := t.record
 		m.mu.Unlock()
-		return m.forward(t, d, finished, action, answer, spec)
+		return m.forward(t, r, action, answer)
 	}
 	err := m.apply(t, action, answer)
 	snapshot := t.record
@@ -440,13 +441,15 @@ func (t *task) retry(next record) error {
 	next.Job.State = api.Scanning
 	next.Job.Errors = []api.Error{}
 	next.Job.ErrorCount = 0
-	next.Job.Skipped = next.Job.Skipped && failedItems && next.Spec.Kind != api.Pack
 	obsolete := next.Overflow
 	if failedItems {
 		obsolete = next.RetryLog
 		next.Retry, next.RetryLog = next.Failed, next.Overflow
 	}
 	next.Failed, next.Overflow = nil, failureLog{}
+	if next.Spec.Kind == api.Pack || len(next.Retry) == 0 && next.RetryLog.Pages == 0 {
+		next.Job.Skipped = false
+	}
 	if done && next.Spec.Base == nil && next.Spec.Conflicts != api.Overwrite {
 		// What the job left there must not pass for the user's file.
 		next.Spec.Conflicts = api.Ask
@@ -599,16 +602,21 @@ func (t *task) write(r record) error {
 	t.stored = r.Job.State
 	name := t.manager.path(r.Job.ID)
 	err := config.Save(name, r)
-	if err != nil && (r.Job.State == api.Cancelled || r.Job.Finished != 0 && (r.removal() || r.Undo != nil)) {
-		// A missing record is safer than a deletion that starts again.
-		if removed := os.Remove(name); removed == nil || errors.Is(removed, os.ErrNotExist) {
-			dir, openErr := os.Open(t.manager.dir)
-			if openErr != nil {
-				return openErr
-			}
-			defer dir.Close()
-			return dir.Sync()
+	if err == nil || r.Job.Finished == 0 || r.Job.State != api.Cancelled && !r.removal() && r.Undo == nil {
+		return err
+	}
+	var stored record
+	data, readErr := os.ReadFile(name)
+	// A missing record is safer than a deletion that starts again.
+	if readErr != nil || json.Unmarshal(data, &stored) != nil || stored.resumes() {
+		if e := os.Remove(name); e != nil && !errors.Is(e, os.ErrNotExist) {
+			return err
 		}
 	}
-	return err
+	dir, err := os.Open(t.manager.dir)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }

@@ -42,6 +42,8 @@ func New(target api.Peer) *Client {
 	}}
 }
 
+func (c *Client) Key() string { return c.target.Key }
+
 func (c *Client) Close() error {
 	c.transport.CloseIdleConnections()
 	return nil

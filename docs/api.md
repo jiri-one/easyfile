@@ -240,7 +240,7 @@ The backend that started a job records its own start and finish times. A finishe
 
 The backend retries pending ticket removals even after restart or removal of the job or connection. It keeps the issuer’s address, key and token in a private file (mode `0600`) until cleanup succeeds or seven days pass.
 
-Before confirming a cancellation the backend saves it. If the disk is full, the backend removes the old record so the job cannot start again. It does the same for the result of a removal or undo. The job can then disappear from the list after a restart. If both saving and removing fail, or there is no space to save a pending ticket removal, the request reports an error.
+Before confirming a cancellation the backend saves it. If the disk is full, the backend removes an old record that would start the job again. It does the same for the result of a removal or undo. After a restart the job can then be missing from the list or reported as interrupted. If both saving and removing fail, or there is no space to save a pending ticket removal, the request reports an error.
 
 ### Order
 
@@ -252,7 +252,7 @@ Jobs run side by side. A new job waits for an earlier unfinished job in any of t
 
 A folder includes everything below it. A copy or move writes to the names its sources get in `dest`, including a supplied `name`. A `sync` writes to the relative paths below `dest`. A `pack` writes to the archive. An `unpack` writes to its whole destination folder, but two unpack jobs can run together. Two copies can read the same folder or write different names in the same folder. A file can arrive in a folder while a backup reads it.
 
-The backend compares paths without regard to case, because phones and USB sticks ignore it. All EasyFile connections to one machine count as the same machine. A job keeps the machines it was ordered for and reports `not_found` if a connection leads to another machine by then. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
+The backend compares paths without regard to case or the form of accents, because phones and USB sticks can ignore them. All EasyFile connections to one machine count as the same machine. A job keeps the machines it was ordered for and reports `not_found` if such a connection leads to another machine by then. An undo keeps the machines of the original job. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
 
 With `"queue": true` in `POST /v1/jobs`, a job also waits for every earlier unfinished job of the same owner. Use `POST /v1/undo?queue=1` for the same effect on an undo. A retry takes a new place in the order in either mode. A waiting job can be paused, resumed or cancelled.
 
@@ -266,7 +266,7 @@ The backend receiving the order checks all jobs it knows about, including jobs f
 
 The receiving backend waits locally while a prerequisite is unconfirmed or runs elsewhere, for direct transfers and undo, and with older runners. Only the runner knows what a remote undo touches. A removal on that machine therefore waits for any unfinished undo there to finish cleanly. A remote retry is sent immediately and returns `busy` if it would have to wait elsewhere.
 
-An older runner cannot report skipped files. A copy, move, pack or unpack there counts as clean only if it was ordered with `overwrite`. After any other rule, order the removal again once the earlier job has ended.
+An older runner cannot report skipped files. A copy, move, pack or unpack there counts as clean only if it was ordered with `overwrite`. After any other rule, order the removal again once the earlier job has ended. The same holds for retrying a job that ended before the update from version 0.2.3.
 
 ### Where a job runs
 

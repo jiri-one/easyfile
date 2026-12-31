@@ -139,9 +139,12 @@ func (m *Manager) End(owner string) {
 	}
 }
 
+func (r *record) resumes() bool {
+	return r.Job.Finished == 0 && (r.Remote != nil || r.Behind != nil || !r.removal() && r.Undo == nil)
+}
+
 func (t *task) restart() error {
-	waited := t.Behind != nil
-	if t.Remote == nil && (t.Spec.Kind == api.Delete || t.Spec.Kind == api.Trash || t.Undo != nil) && !waited {
+	if !t.resumes() {
 		return errors.New("interrupted by restart")
 	}
 	t.Job.Flushing = false
@@ -149,7 +152,7 @@ func (t *task) restart() error {
 		t.Stopped = false
 		return t.save()
 	}
-	if t.Remote != nil || t.Job.State == api.Paused || waited {
+	if t.Remote != nil || t.Job.State == api.Paused || t.Behind != nil {
 		return nil
 	}
 	if t.Job.State == api.Waiting {
@@ -175,6 +178,10 @@ func (m *Manager) Restart() {
 	for _, t := range m.jobs {
 		if t.Job.Finished != 0 || t.ctx != nil {
 			continue
+		}
+		if t.Keys == nil {
+			t.Keys = m.keys()
+			t.saveState()
 		}
 		if err := t.restart(); err != nil {
 			t.Job.State = api.Failed
@@ -232,11 +239,12 @@ func (m *Manager) prune() {
 
 type undoEntry struct {
 	operations.Undo
-	Owner   string `json:",omitempty"`
-	JobID   string `json:",omitempty"`
-	Machine string `json:",omitempty"`
-	Count   int    `json:",omitempty"`
-	Started int64  `json:",omitempty"`
+	Keys    map[string]string `json:",omitempty"`
+	Owner   string            `json:",omitempty"`
+	JobID   string            `json:",omitempty"`
+	Machine string            `json:",omitempty"`
+	Count   int               `json:",omitempty"`
+	Started int64             `json:",omitempty"`
 }
 
 func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }
@@ -244,7 +252,7 @@ func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.js
 func (m *Manager) Remember(undo operations.Undo) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.remember(undoEntry{Undo: undo, Started: time.Now().UnixNano()})
+	m.remember(undoEntry{Undo: undo, Keys: m.keys(), Started: time.Now().UnixNano()})
 }
 
 func (m *Manager) saveHistory() error {
@@ -272,7 +280,7 @@ func (t *task) rememberUndo(undo operations.Undo) {
 	if t.Spec.Peer != nil && (!t.Spec.Kind.IsCopy() || t.Spec.Dest == nil || t.Spec.Dest.FS == api.PeerFS) {
 		return
 	}
-	entry := undoEntry{Undo: undo, Owner: t.Owner, JobID: t.Job.ID, Started: t.Job.Started}
+	entry := undoEntry{Undo: undo, Keys: t.Keys, Owner: t.Owner, JobID: t.Job.ID, Started: t.Job.Started}
 	if d := t.Remote; d != nil {
 		entry.Machine, entry.JobID = d.Machine, d.ID
 	}
@@ -410,7 +418,7 @@ func (m *Manager) UndoJob(owner, id, request string, queue bool, started int64, 
 	for _, step := range last.Steps {
 		spec.Sources = append(spec.Sources, step.Location)
 	}
-	rec := record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo, Aliases: Aliases{Sources: aliases}}
+	rec := record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo, Keys: last.Keys, Aliases: Aliases{Sources: aliases}}
 	if last.Machine != "" {
 		rec.Remote = &mirror{Machine: last.Machine, UndoID: last.JobID}
 	}

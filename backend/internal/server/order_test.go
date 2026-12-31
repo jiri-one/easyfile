@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,6 +52,14 @@ func jobOnRunner(t *testing.T, runner *Server, state api.JobState, count int) ap
 	}
 	t.Fatal("the job did not reach its machine")
 	return api.Job{}
+}
+
+func replacePeer(t *testing.T, pc, other *Server, id string) {
+	t.Helper()
+	call(t, pc, "DELETE", "connections/"+id, "", 204)
+	if again := connectPeer(t, pc, other, id, true); again != id {
+		t.Fatal(again)
+	}
 }
 
 func answerJob(t *testing.T, s *Server, id string, choice api.Resolution) {
@@ -247,10 +256,7 @@ func TestWaitingJobKeepsItsMachine(t *testing.T) {
 			spec.Dest = &api.Location{Path: t.TempDir()}
 		}
 		job := postJob(t, pc, "jobs", &spec)
-		call(t, pc, "DELETE", "connections/"+id, "", 204)
-		if again := connectPeer(t, pc, other, "nas", true); again != id {
-			t.Fatal(again)
-		}
+		replacePeer(t, pc, other, id)
 		call(t, pc, "POST", "jobs/"+held.ID+"/cancel", "", 204)
 		done := waitJob(t, pc, job.ID, api.Failed)
 		if _, err := os.Stat(file.Path); err != nil || done.Errors[0].Code != files.NotFound {
@@ -271,13 +277,25 @@ func TestRetriedTransferKeepsItsSource(t *testing.T) {
 		call(t, pc, "POST", "jobs/"+id+"/cancel", "", 204)
 		waitJob(t, pc, id, api.Cancelled)
 	}
-	call(t, pc, "DELETE", "connections/"+from, "", 204)
-	if again := connectPeer(t, pc, other, "phone", true); again != from {
-		t.Fatal(again)
-	}
+	replacePeer(t, pc, other, from)
 	call(t, pc, "POST", "jobs/"+job.ID+"/retry", "", 204)
 	if done := waitJob(t, pc, job.ID, api.Failed); done.Errors[0].Code != files.NotFound || ticketCount(t, other) != 0 {
 		t.Fatal(done)
+	}
+}
+
+func TestUndoKeepsItsMachine(t *testing.T) {
+	pc, nas, other := testServer(t), testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	from, to := t.TempDir(), t.TempDir()
+	writeFiles(t, "data", from+"/data")
+	cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{FS: id, Path: from + "/data"}}, Dest: &api.Location{Path: to}})
+	replacePeer(t, pc, other, id)
+	done := waitJob(t, pc, postJob(t, pc, "undo", nil).ID, api.Done)
+	if _, err := os.Stat(to + "/data"); err != nil || len(done.Errors) != 1 || done.Errors[0].Code != files.NotFound {
+		t.Fatal(done, err)
 	}
 }
 
@@ -307,6 +325,20 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 		cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}})
 		move := postJob(t, nas, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: other + "/data"}}, Dest: &api.Location{Path: to}})
 		waitJob(t, nas, move.ID, api.Asking)
+		ordinary := nas.Mux
+		nas.Mux = http.NewServeMux()
+		var asked atomic.Int32
+		nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			reply := w
+			if strings.HasPrefix(r.URL.Path, "/v1/jobs") {
+				// The replies to the order and to the first question about it get lost.
+				if n := asked.Add(1); n == 1 || n == 3 {
+					reply = httptest.NewRecorder()
+					defer writeError(w, &files.Error{Code: files.Offline})
+				}
+			}
+			ordinary.ServeHTTP(reply, r)
+		})
 		choice, code, kept := api.Skip, files.Unfinished, other
 		endpoint, spec := "jobs", &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
 		if undo {
@@ -315,6 +347,9 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 		}
 		job := postJob(t, pc, endpoint, spec)
 		jobOnRunner(t, nas, api.Waiting, 2)
+		for until := time.Now().Add(5 * time.Second); asked.Load() < 4 && time.Now().Before(until); {
+			time.Sleep(time.Millisecond)
+		}
 		answerJob(t, nas, move.ID, choice)
 		done := waitJob(t, pc, job.ID, api.Done)
 		data, err := os.ReadFile(kept + "/data")

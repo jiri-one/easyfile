@@ -10,6 +10,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/operations"
+	"golang.org/x/text/unicode/norm"
 )
 
 // A retry reuses the id, but must never inherit jobs waiting for the old attempt.
@@ -27,8 +28,8 @@ func (r *record) unfinished() bool {
 }
 
 func (r *record) clean() bool {
-	// An older runner does not say whether it skipped anything.
-	silent := r.Remote != nil && !r.Remote.Queue && r.Spec.Dest != nil &&
+	// Version 0.2.3 saves no keys, offers no queue and does not say whether it skipped anything.
+	silent := (r.Keys == nil || r.Remote != nil && !r.Remote.Queue) && r.Spec.Dest != nil &&
 		r.Spec.Kind != api.Sync && r.Spec.Conflicts != api.Overwrite
 	return r.Job.State == api.Done && r.Job.ErrorCount == 0 && !r.Job.Skipped && !silent
 }
@@ -43,8 +44,8 @@ func (m *Manager) machine(r *record, id string) string {
 	return id
 }
 
-// Phones and USB sticks ignore case. Elsewhere a job can only wait needlessly.
-func fold(name string) string { return strings.ToLower(strings.ToUpper(name)) }
+// Phones and USB sticks ignore case, phones also the form of accents. Elsewhere a job can only wait needlessly.
+func fold(name string) string { return norm.NFC.String(strings.ToLower(strings.ToUpper(name))) }
 
 type access uint8
 

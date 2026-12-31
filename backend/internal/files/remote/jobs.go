@@ -2,6 +2,8 @@ package remote
 
 import (
 	"context"
+	"crypto/rand"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,24 +41,37 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 	var job api.Job
 	// Another job there can replace the file before this one gets its turn.
 	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Replacement(ctx, true)}
-	if err := c.JSON(ctx, "POST", "jobs", nil, spec, &job); err != nil {
-		return "", err
-	}
+	request := url.Values{"request": {rand.Text()}}
 	defer func() {
-		if job.Finished == 0 {
+		if job.ID != "" && job.Finished == 0 {
 			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
 			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
 		}
 	}()
-	for job.Finished == 0 {
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+	const often = 100 * time.Millisecond
+	for delay := often; job.Finished == 0; {
+		var next api.Job
+		var err error
+		if job.ID == "" {
+			err = c.JSON(ctx, "POST", "jobs", request, spec, &next)
+		} else {
+			err = c.JSON(ctx, "GET", "jobs/"+job.ID, nil, nil, &next)
 		}
-		if err := c.JSON(ctx, "GET", "jobs/"+job.ID, nil, nil, &job); err != nil {
+		if err == nil {
+			job, delay = next, often
+		} else if files.CodeOf(err) != files.Offline {
 			return "", err
+		} else {
+			// A new order would not wait for a job that ends during the outage.
+			delay = min(2*delay, 30*time.Second)
+		}
+		if job.Finished == 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(delay):
+			}
 		}
 	}
 	if len(job.Errors) != 0 {
