@@ -190,18 +190,18 @@ func TestForgottenOrderEndsTheEpoch(t *testing.T) {
 			order := func(request, epoch string) (api.Job, error) {
 				return m.Submit("device", api.JobSpec{Kind: api.Delete, Epoch: epoch, Sources: []api.Location{{Path: dir + "/" + request}}}, request, nil, Aliases{})
 			}
-			epoch := m.Epoch()
+			epoch := m.Epoch("device")
 			first, err := order("first", epoch)
 			check(t, err)
 			wait(t, m, first.ID, api.Done)
-			if again, err := order("first", "earlier"); err != nil || again.ID != first.ID || m.Epoch() != epoch {
+			if again, err := order("first", "earlier"); err != nil || again.ID != first.ID || m.Epoch("device") != epoch {
 				t.Fatal(again, err)
 			}
 			leave(t, m, m.jobs[first.ID])
 			if _, err := order("first", epoch); files.CodeOf(err) != files.Uncertain || len(m.List("")) != 0 {
 				t.Fatal(err, m.List(""))
 			}
-			epoch = m.Epoch()
+			epoch = m.Epoch("device")
 			second, err := order("second", epoch)
 			check(t, err)
 			wait(t, m, second.ID, api.Done)
@@ -212,9 +212,9 @@ func TestForgottenOrderEndsTheEpoch(t *testing.T) {
 			if _, err := restarted.Ordered("device", "third", epoch); files.CodeOf(err) != files.Uncertain {
 				t.Fatal(err)
 			}
-			started := restarted.Epoch()
+			started := restarted.Epoch("device")
 			forget(t, restarted, second.ID)
-			if restarted.Epoch() != started {
+			if restarted.Epoch("device") != started {
 				t.Fatal("an order of an earlier epoch ended this one")
 			}
 		})

@@ -134,8 +134,9 @@ func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers P
 	return m.start(record{Owner: owner, Spec: spec, Request: request, Remote: d, Aliases: aliases})
 }
 
-// Epoch lasts until an order that came during it leaves the list, because then it would look like one that never came.
-func (m *Manager) Epoch() string { return *m.epoch.Load() }
+// Epoch changes when an order that came during it leaves the list or its device gets a new key.
+// The order would then look like one that never came.
+func (m *Manager) Epoch(owner string) string { return *m.epoch.Load() + owner }
 
 func (m *Manager) newEpoch() {
 	next := rand.Text()
@@ -157,7 +158,7 @@ func (m *Manager) ordered(owner, request, epoch string) (api.Job, error) {
 			return t.snapshot(), nil
 		}
 	}
-	if epoch != "" && epoch != m.Epoch() {
+	if epoch != "" && epoch != m.Epoch(owner) {
 		return api.Job{}, &files.Error{Code: files.Uncertain}
 	}
 	return api.Job{}, nil
@@ -165,7 +166,7 @@ func (m *Manager) ordered(owner, request, epoch string) (api.Job, error) {
 
 func (m *Manager) remove(t *task) {
 	delete(m.jobs, t.Job.ID)
-	if t.epoch == m.Epoch() {
+	if t.epoch == m.Epoch(t.Owner) {
 		m.newEpoch()
 	}
 	m.changedOrder()
@@ -198,7 +199,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	if rec.Keys == nil {
 		rec.Keys = m.keys()
 	}
-	rec.epoch = m.Epoch()
+	rec.epoch = m.Epoch(rec.Owner)
 	m.order(&rec)
 	t := &task{manager: m, record: rec}
 	if err := t.create(); err != nil {

@@ -208,8 +208,8 @@ func TestOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range repeatedJobs(t) {
 		for _, y := range []struct {
-			name                                         string
-			old, updated, downgraded, forgotten, restart bool
+			name                                                 string
+			old, updated, downgraded, forgotten, newKey, restart bool
 		}{
 			{name: "known"},
 			{name: "known to an old version", old: true, restart: true},
@@ -217,6 +217,7 @@ func TestOrderAfterLostReply(t *testing.T) {
 			{name: "forgotten by an old version", old: true, forgotten: true},
 			{name: "forgotten before an update", old: true, updated: true, forgotten: true},
 			{name: "forgotten before a downgrade", downgraded: true, forgotten: true},
+			{name: "ordered with another key", newKey: true, restart: true},
 		} {
 			t.Run(fmt.Sprintf("%s/undo=%t/%s", x.kind, x.undo, y.name), func(t *testing.T) {
 				t.Parallel()
@@ -260,10 +261,16 @@ func TestOrderAfterLostReply(t *testing.T) {
 				}
 				line.downgrade.Store(y.downgraded)
 				line.repair()
+				if y.newKey {
+					call(t, pc, "DELETE", "devices", "", 204)
+					if _, _, err := pc.net.connections.Connect(t.Context(), id, api.Connect{Code: nas.Identity.Begin(nil).Code}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if y.restart {
 					pc = restartUndoServer(t, pc)
 				}
-				if y.forgotten {
+				if y.forgotten || y.newKey {
 					uncertain(t, pc, job.ID)
 					if line.old.Load() && !x.undo {
 						jobs++
