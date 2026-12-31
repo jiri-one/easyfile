@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:easyfile/app.dart';
 import 'package:easyfile/platform/host.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,6 +46,10 @@ Future<void> localFiles() async {
   await tap('Left', icon: true);
   await tap('left');
   await see('memo.txt');
+  await tap('left', hold: true);
+  await see('Location copied to clipboard');
+  final copied = await Clipboard.getData(Clipboard.kTextPlain);
+  check(copied?.text == '$root/left', 'the location in the clipboard');
   await tap('New folder', icon: true);
   await type('box');
   await tap('Create');

@@ -55,6 +55,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get cmdCopy => 'Kopírovat';
 
   @override
+  String get cmdCopyLocation => 'Kopírovat umístění';
+
+  @override
   String get cmdCut => 'Vyjmout';
 
   @override
@@ -953,6 +956,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String panelLine(Object line) {
     return 'Řádek $line';
   }
+
+  @override
+  String get panelLocationCopied => 'Umístění zkopírováno do schránky';
 
   @override
   String get panelMaximize => 'Maximalizovat';

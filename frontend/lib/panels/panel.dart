@@ -158,7 +158,11 @@ class PanelView extends StatelessWidget {
                   height: line,
                   child: panel.editingPath
                       ? InlineEdit(panel)
-                      : _path(context, line),
+                      : GestureDetector(
+                          onSecondaryTap: () => run(Command.copyLocation),
+                          onLongPress: () => run(Command.copyLocation),
+                          child: _path(context, line),
+                        ),
                 ),
               if (panel.searchError case final error?)
                 Text(
@@ -167,7 +171,16 @@ class PanelView extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               Expanded(child: _body(context, t)),
-              if (!short)
+              if (panel.message case final message? when panel.search.isEmpty)
+                _line(
+                  ink,
+                  font,
+                  DefaultTextStyle.merge(
+                    style: const TextStyle(color: Colors.white),
+                    child: Semantics(liveRegion: true, child: _fit(message)),
+                  ),
+                )
+              else if (!short)
                 _line(
                   bg,
                   font,

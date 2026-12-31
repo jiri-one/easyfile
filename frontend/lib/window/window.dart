@@ -418,6 +418,7 @@ class _FileWindowState extends State<FileWindow> {
                         controller: _text,
                         focus: _lineFocus,
                         folder: panel.folder,
+                        copyLocation: () => run(Command.copyLocation),
                         run: _submit,
                         dismiss: _dismissLine,
                         enabled: shell,

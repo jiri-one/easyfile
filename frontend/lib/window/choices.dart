@@ -51,6 +51,7 @@ Future<Command?> commandMenu(
     Command.bookmarks,
     Command.history,
     Command.editPath,
+    Command.copyLocation,
     Command.back,
     Command.forward,
     Command.home,

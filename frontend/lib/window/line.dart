@@ -15,6 +15,7 @@ class CommandLine extends StatefulWidget {
     required this.controller,
     required this.focus,
     required this.folder,
+    required this.copyLocation,
     required this.run,
     required this.dismiss,
     required this.enabled,
@@ -22,6 +23,7 @@ class CommandLine extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode focus;
   final Location folder;
+  final VoidCallback copyLocation;
   final ValueChanged<String> run;
   final VoidCallback dismiss;
   final bool enabled;
@@ -56,13 +58,23 @@ class _CommandLineState extends State<CommandLine> {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width * .45,
             ),
-            // Shows the end of a long path.
-            child: SingleChildScrollView(
-              reverse: true,
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Text(
-                '${Services.of(context).backend.address(widget.folder)}>',
+            child: TextFieldTapRegion(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onSecondaryTap: widget.copyLocation,
+                onLongPress: widget.copyLocation,
+                // Shows the end of a long path.
+                child: SingleChildScrollView(
+                  reverse: true,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 5,
+                    horizontal: 6,
+                  ),
+                  child: Text(
+                    '${Services.of(context).backend.address(widget.folder)}>',
+                  ),
+                ),
               ),
             ),
           ),

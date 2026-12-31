@@ -55,6 +55,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdCopy => 'Copy';
 
   @override
+  String get cmdCopyLocation => 'Copy location';
+
+  @override
   String get cmdCut => 'Cut';
 
   @override
@@ -953,6 +956,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String panelLine(Object line) {
     return 'Line $line';
   }
+
+  @override
+  String get panelLocationCopied => 'Location copied to clipboard';
 
   @override
   String get panelMaximize => 'Maximize';

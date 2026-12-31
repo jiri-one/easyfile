@@ -76,6 +76,7 @@ Když se spárované zařízení **ztratí nebo ho někdo ukradne**, odebrat ho 
 | Backspace, Alt+← / → | Nadřazená složka, zpět a vpřed |
 | Ctrl+← / → | Otevřít složku v levém / pravém panelu |
 | Ctrl+L | Napsat cestu |
+| Ctrl+Shift+C, pravé tlačítko nebo podržení na cestě | Zkopírovat umístění složky jako text |
 | Alt+F1 / Alt+F2 | Místa pro levý / pravý panel |
 | Alt+1 … Alt+9 | Připnutá místa |
 | Ctrl+D / Ctrl+B | Přidat složku do záložek / ukázat záložky |

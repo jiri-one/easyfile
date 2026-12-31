@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/panels/panel.dart';
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,21 @@ import 'package:material_ui/material_ui.dart' hide ConnectionState;
 
 import '../panels/fakes.dart';
 import 'screen.dart';
+
+List<String> clipboardTexts(WidgetTester tester) {
+  final copied = <String>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      copied.add((call.arguments as Map)['text'] as String);
+    }
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return copied;
+}
 
 void main() {
   testWidgets(
@@ -354,6 +371,85 @@ void main() {
     final path = find.textContaining('last>');
     final field = tester.getTopLeft(find.byType(TextField));
     expect(tester.getTopRight(path).dx, closeTo(field.dx, 8));
+  });
+
+  testWidgets('the location of a folder is copied the way it can be typed', (
+    tester,
+  ) async {
+    const message = 'Location copied to clipboard';
+    final copied = clipboardTexts(tester);
+    final s = Screen();
+    s.backend.peers['c1'] = const Connection(
+      id: 'c1',
+      kind: ConnectionKind.easyfile,
+      name: 'nas',
+      address: 'nas',
+      state: ConnectionState.online,
+    );
+    s.settings.panels = [
+      {},
+      {
+        'tabs': [const Location('/srv/films', fs: 'c1').toJson()],
+      },
+    ];
+    await s.show(tester);
+    await tester.tap(find.text('/home>'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(copied, ['/home']);
+    expect(find.text(message), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text(message), findsNothing);
+    expect(find.textContaining('0 out of 3'), findsNWidgets(2));
+
+    await tester.tap(find.text('films').last, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(copied.last, 'nas:/srv/films');
+    expect(find.text('nas:/srv/films>'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.keyC, ctrl: true, shift: true);
+    expect(copied, hasLength(3));
+    expect(find.text(message), findsOneWidget);
+    expect(s.host.clipboard, isNull);
+  });
+
+  testWidgets('a copied location leaves the keys in the command line', (
+    tester,
+  ) async {
+    final copied = clipboardTexts(tester);
+    final s = Screen();
+    await s.show(tester);
+    await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
+    await tester.enterText(find.byType(TextField), 'du -sh ');
+    await tester.tap(
+      find.text('/home>'),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(copied, ['/home']);
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(find.text('du -sh '), findsOneWidget);
+  });
+
+  testWidgets('a phone copies the location when the path is held', (
+    tester,
+  ) async {
+    final copied = clipboardTexts(tester);
+    final s = Screen();
+    s.settings.panels = [
+      {
+        'tabs': [const Location('/storage/emulated/0/Trip').toJson()],
+      },
+    ];
+    await s.show(tester, size: const Size(384, 832), scale: 1.2);
+    for (final size in const [Size(384, 832), Size(590, 330)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Trip').last);
+      await tester.pumpAndSettle();
+      expect(copied.removeLast(), '/storage/emulated/0/Trip');
+      expect(find.text('Location copied to clipboard'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    }
   });
 
   testWidgets('Enter in the path returns keys to the panel', (tester) async {

@@ -105,6 +105,8 @@ class PanelController extends ChangeNotifier {
   String search = '';
   bool get noMatch =>
       search.isNotEmpty && current?.searchKey.contains(fold(search)) != true;
+  String? message;
+  Timer? _messageEnd;
   String? editing;
   String? _focusAfterRename;
   bool editingPath = false;
@@ -364,6 +366,17 @@ class PanelController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void tell(String text) {
+    if (_disposed) return;
+    message = text;
+    _messageEnd?.cancel();
+    _messageEnd = Timer(const Duration(seconds: 3), () {
+      message = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
   void edit({bool path = false, FileItem? row}) {
     editingPath = path;
     editing = path ? null : (row ?? current)?.id;
@@ -492,6 +505,7 @@ class PanelController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _pause?.cancel();
+    _messageEnd?.cancel();
     position.dispose();
     _results?.dispose();
     _stop();

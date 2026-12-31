@@ -185,6 +185,12 @@ abstract class AppLocalizations {
   /// **'Copy'**
   String get cmdCopy;
 
+  /// No description provided for @cmdCopyLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy location'**
+  String get cmdCopyLocation;
+
   /// No description provided for @cmdCut.
   ///
   /// In en, this message translates to:
@@ -1864,6 +1870,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Line {line}'**
   String panelLine(Object line);
+
+  /// No description provided for @panelLocationCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Location copied to clipboard'**
+  String get panelLocationCopied;
 
   /// No description provided for @panelMaximize.
   ///
