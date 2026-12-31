@@ -91,17 +91,29 @@ class _RevealedState extends State<Revealed> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Shows the rows before or after those in full view, so that a page key neither repeats nor skips
-/// any, and returns the new row of the cursor. It keeps its place on the screen, unless a scroll
-/// left it out of sight.
+/// Scrolls just enough to see the row. One taller than the list shows its top.
+void showRow(ScrollController scroll, double extent, int row) {
+  if (!scroll.hasClients) return;
+  final view = scroll.position;
+  final top = row * extent;
+  final bottom = math.min(top, top + extent - view.viewportDimension);
+  final offset = view.pixels
+      .clamp(bottom, top)
+      .clamp(0.0, view.maxScrollExtent);
+  if (offset != view.pixels) scroll.jumpTo(offset);
+}
+
+/// Turns a page from the rows in full view, because a scroll may have left the cursor behind, and
+/// returns the new row of the cursor.
 int turnPage(ScrollController scroll, double extent, int cursor, bool down) {
   if (!scroll.hasClients) return cursor;
   final view = scroll.position;
-  final page = math.max(1, view.viewportDimension ~/ extent);
-  final first = ((view.pixels - 1) / extent).ceil();
-  final end = (view.pixels + view.viewportDimension + 1) ~/ extent;
-  final next = math.max(first + 1, end);
-  final top = down ? next : first - page;
+  const rounding = 0.001;
+  final start = view.pixels / extent;
+  final page = math.max(1.0, view.viewportDimension / extent) + rounding;
+  final first = (start - rounding).ceil();
+  final next = (start + page).floor();
+  final top = down ? next : first - page.floor();
   scroll.jumpTo((top * extent).clamp(0, view.maxScrollExtent));
   return cursor >= first && cursor < next ? cursor + top - first : top;
 }
@@ -363,7 +375,7 @@ class FileDialog extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: scrollable
-                          ? SingleChildScrollView(child: child)
+                          ? SingleChildScrollView(primary: true, child: child)
                           : child,
                     ),
                   ),

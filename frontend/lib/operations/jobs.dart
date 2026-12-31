@@ -209,6 +209,7 @@ class _JobListState extends State<_JobList> with _LiveJobs {
       child: jobs.isEmpty
           ? Text(t.jobEmpty)
           : ListView.separated(
+              primary: true,
               shrinkWrap: !isPhone(context),
               itemCount: shown.length,
               separatorBuilder: (_, _) => const Divider(height: 24),

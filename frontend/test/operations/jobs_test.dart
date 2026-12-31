@@ -304,6 +304,26 @@ void main() {
     },
   );
 
+  testWidgets('page keys walk through the conflicts', (tester) async {
+    backend.jobs = [job(JobState.asking, count: 50)];
+    await mount(tester, backend, child: const JobsIndicator());
+    for (final key in [
+      LogicalKeyboardKey.pageDown,
+      LogicalKeyboardKey.pageDown,
+      LogicalKeyboardKey.pageUp,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.pageUp,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.enter,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    final [page, next] = client.exceptions!.keys.toList();
+    expect(int.parse(page.split('/').first), greaterThan(1));
+    expect(next, '1/test.txt');
+  });
+
   testWidgets('Escape leaves the conflicts for later', (tester) async {
     backend.jobs = [job(JobState.asking, count: 2)];
     await mount(tester, backend, child: const JobsIndicator());

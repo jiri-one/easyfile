@@ -397,6 +397,28 @@ void main() {
     expect(find.text('Selected: 1'), findsOneWidget);
   });
 
+  testWidgets('page keys walk through the differences', (tester) async {
+    await open(tester);
+    client.send([
+      for (var i = 0; i < 80; i++) Difference('$i', left: file('$i')),
+      done,
+    ]);
+    await tester.pumpAndSettle();
+    final rows = tester
+        .widget<CompareTable>(find.byType(CompareTable))
+        .controller
+        .rows;
+    await press(tester, LogicalKeyboardKey.pageDown);
+    final page = rows.cursor;
+    expect(find.text('${page - 1}'), findsNothing);
+    expect(find.text('$page'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(rows.cursor, 2 * page);
+    await press(tester, LogicalKeyboardKey.pageUp);
+    await press(tester, LogicalKeyboardKey.pageUp);
+    expect(rows.cursor, 0);
+  });
+
   testWidgets('the removal key takes priority over the extras switch', (
     tester,
   ) async {

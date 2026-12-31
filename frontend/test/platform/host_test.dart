@@ -91,7 +91,10 @@ void main() {
         await tester.pumpAndSettle();
       }
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
     semanticsEnabled: false,
   );
 

@@ -57,20 +57,10 @@ class _KeysState extends State<_Keys> {
       180.0,
     );
     if (_current >= items.length) _current = 0;
-    void move(int delta) {
+    void select(int index) {
       if (items.isEmpty) return;
-      setState(() => _current = (_current + delta).clamp(0, items.length - 1));
-      final top = _current * height;
-      final position = _scroll.position;
-      if (top < position.pixels ||
-          top + height > position.pixels + position.viewportDimension) {
-        _scroll.jumpTo(
-          (top < position.pixels
-                  ? top
-                  : top + height - position.viewportDimension)
-              .clamp(0, position.maxScrollExtent),
-        );
-      }
+      setState(() => _current = index.clamp(0, items.length - 1));
+      showRow(_scroll, height, _current);
     }
 
     return FileDialog(
@@ -79,8 +69,14 @@ class _KeysState extends State<_Keys> {
       width: 940,
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.arrowDown): () => move(1),
-          const SingleActivator(LogicalKeyboardKey.arrowUp): () => move(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              select(_current + 1),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              select(_current - 1),
+          const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+              select(turnPage(_scroll, height, _current, true)),
+          const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+              select(turnPage(_scroll, height, _current, false)),
         },
         child: Column(
           children: [

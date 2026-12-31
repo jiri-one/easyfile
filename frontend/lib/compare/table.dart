@@ -44,17 +44,7 @@ class CompareTableState extends State<CompareTable> {
     super.dispose();
   }
 
-  void reveal() {
-    if (!mounted || !_scroll.hasClients) return;
-    final scroll = _scroll.position;
-    final top = rows.cursor * _extent;
-    final end = top + _extent - scroll.viewportDimension;
-    if (top < scroll.pixels || end > scroll.pixels) {
-      _scroll.jumpTo(
-        (top < scroll.pixels ? top : end).clamp(0, scroll.maxScrollExtent),
-      );
-    }
-  }
+  void reveal() => showRow(_scroll, _extent, rows.cursor);
 
   int turn(bool down) => turnPage(_scroll, _extent, rows.cursor, down);
 

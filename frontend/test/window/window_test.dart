@@ -200,6 +200,15 @@ void main() {
     expect(rows().last, closeTo(scrolled.last, 1));
   });
 
+  testWidgets('a page key moves a panel not drawn yet', (tester) async {
+    final s = Screen();
+    s.client.entries = [for (var i = 0; i < 50; i++) file('$i')];
+    await s.show(tester, size: const Size(392, 785));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(tester.widget<PanelView>(find.byType(PanelView)).panel.cursor, 10);
+  });
+
   testWidgets(
     'F2 and Ctrl+L accept typing immediately, Escape returns keys to the panel',
     (tester) async {

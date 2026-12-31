@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -107,12 +105,7 @@ class _ConflictsState extends State<_Conflicts> {
   void _select(int index) {
     if (_items.isEmpty) return;
     setState(() => _current = index.clamp(0, _items.length - 1));
-    if (!_controller.hasClients) return;
-    final scroll = _controller.position;
-    final top = _current * _extent;
-    final bottom = top + _extent - scroll.viewportDimension;
-    final offset = top < scroll.pixels ? top : max(scroll.pixels, bottom);
-    _controller.jumpTo(offset.clamp(0, scroll.maxScrollExtent));
+    showRow(_controller, _extent, _current);
   }
 
   void _set(Resolution value, {required bool all}) {

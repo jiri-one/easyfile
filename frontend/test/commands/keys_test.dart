@@ -1,6 +1,7 @@
 import 'package:easyfile/commands/bindings.dart';
 import 'package:easyfile/commands/command.dart';
 import 'package:easyfile/settings/settings.dart';
+import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -104,5 +105,20 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Remove Down'), findsOneWidget);
+  });
+
+  testWidgets('page keys walk through the commands', (tester) async {
+    await Screen().show(tester);
+    await press(tester, LogicalKeyboardKey.slash, ctrl: true, character: '?');
+    final current = find.byWidgetPredicate((w) => w is FileRow && w.current);
+    final first = tester.getTopLeft(current);
+    await press(tester, LogicalKeyboardKey.pageDown);
+    expect(find.text('Move up'), findsNothing);
+    expect(tester.getTopLeft(current), first);
+    await press(tester, LogicalKeyboardKey.pageUp);
+    expect(
+      find.descendant(of: current, matching: find.text('Move up')),
+      findsOneWidget,
+    );
   });
 }

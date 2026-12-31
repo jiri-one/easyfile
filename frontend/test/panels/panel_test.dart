@@ -101,6 +101,7 @@ void main() {
       await showPanel(tester, tabs, (_) {});
       tabs.panel.move(tabs.panel.turn!(true));
       await tester.pump();
+      expect(find.text('0'), findsNothing);
       expect(tester.binding.hasScheduledFrame, false);
       await tester.pumpWidget(const SizedBox());
     },

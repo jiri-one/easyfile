@@ -200,14 +200,13 @@ class _PageAction extends ScrollAction {
   void invoke(ScrollIntent intent, [BuildContext? context]) {
     final list =
         Scrollable.maybeOf(context!) ??
-        Scrollable.of(
-          PrimaryScrollController.of(context)
-              .position
-              .context
-              .notificationContext!,
-        );
+        PrimaryScrollController.maybeOf(context)
+            ?.positions
+            .singleOrNull
+            ?.context;
+    if (list is! ScrollableState) return;
     final position = list.position;
-    if (position.maxScrollExtent > 0) {
+    if (position.physics.shouldAcceptUserOffset(position)) {
       position.moveTo(
         position.pixels + ScrollAction.getDirectionalIncrement(list, intent),
       );

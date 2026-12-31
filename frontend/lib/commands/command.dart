@@ -114,12 +114,13 @@ enum Command {
     _ => null,
   };
 
+  /// Ten rows stand in for a page until the panel is drawn and gets its [turn].
   int targetRow(int cursor, int length, int Function(bool down)? turn) =>
       switch (this) {
         up => cursor - 1,
         down => cursor + 1,
-        pageUp => turn?.call(false) ?? cursor,
-        pageDown => turn?.call(true) ?? cursor,
+        pageUp => turn?.call(false) ?? cursor - 10,
+        pageDown => turn?.call(true) ?? cursor + 10,
         first => 0,
         last => length - 1,
         _ => throw StateError('Not a movement: $name'),

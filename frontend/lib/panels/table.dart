@@ -57,19 +57,7 @@ class _FileTableState extends State<FileTable> {
     super.dispose();
   }
 
-  void _reveal() {
-    if (!mounted || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    final top = panel.cursor * _height;
-    if (top < position.pixels || top + _height > position.pixels + _viewport) {
-      _scroll.jumpTo(
-        (top < position.pixels ? top : top + _height - _viewport).clamp(
-          position.minScrollExtent,
-          position.maxScrollExtent,
-        ),
-      );
-    }
-  }
+  void _reveal() => showRow(_scroll, _height, panel.cursor);
 
   int _turn(bool down) => turnPage(_scroll, _height, panel.cursor, down);
 

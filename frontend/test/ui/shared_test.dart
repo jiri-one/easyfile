@@ -59,31 +59,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Contents'), findsNothing);
   });
-  testWidgets('page keys neither repeat nor skip a row', (tester) async {
-    const extent = 36.0;
-    final random = Random(1);
+  Future<ScrollController> showRows(
+    WidgetTester tester,
+    double extent,
+    double height,
+  ) async {
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
-    for (final height in [80.0, 300.0, 324.0, 350.0]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Align(
-            child: SizedBox(
-              height: height,
-              child: ListView.builder(
-                controller: scroll,
-                itemExtent: extent,
-                itemCount: 200,
-                itemBuilder: (_, i) => Text('$i'),
-              ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          child: SizedBox(
+            height: height,
+            child: ListView.builder(
+              key: UniqueKey(),
+              controller: scroll,
+              itemExtent: extent,
+              itemCount: 200,
+              itemBuilder: (_, i) => Text('$i'),
             ),
           ),
         ),
-      );
+      ),
+    );
+    return scroll;
+  }
+
+  testWidgets('page keys neither repeat nor skip a row', (tester) async {
+    const extent = 36.0;
+    final random = Random(1);
+    for (final height in [80.0, 300.0, 323.0, 324.0]) {
+      final scroll = await showRows(tester, extent, height);
       List<int> rows() => [
         for (var i = 0; i < 200; i++)
-          if (i * extent >= scroll.offset - 1 &&
-              (i + 1) * extent <= scroll.offset + height + 1)
+          if (i * extent >= scroll.offset &&
+              (i + 1) * extent <= scroll.offset + height)
             i,
       ];
       for (var i = 0; i < 100; i++) {
@@ -100,6 +110,28 @@ void main() {
         expect(after.indexOf(cursor), place);
         expect(turnPage(scroll, extent, 0, down), rows().first);
       }
+    }
+  });
+  testWidgets('turning back returns to the same rows', (tester) async {
+    for (final (extent, height, page) in [
+      (48.0, 575.0, 11),
+      (24.7, 296.4, 12),
+      (48.0, 56.0, 1),
+      (48.0, 30.0, 1),
+    ]) {
+      final scroll = await showRows(tester, extent, height);
+      var cursor = 0;
+      for (var i = 1; i <= 30; i++) {
+        cursor = turnPage(scroll, extent, cursor, i <= 15);
+        showRow(scroll, extent, cursor);
+        expect(cursor, page * (i <= 15 ? i : 30 - i));
+      }
+      expect(scroll.offset, 0);
+      if (page > 1) continue;
+      scroll.jumpTo(extent * 1.5);
+      expect(turnPage(scroll, extent, 0, true), 2);
+      scroll.jumpTo(extent * 1.5);
+      expect(turnPage(scroll, extent, 0, false), 1);
     }
   });
 }
