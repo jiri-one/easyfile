@@ -418,10 +418,10 @@ func TestOrderThatWasNotAccepted(t *testing.T) {
 func TestDirectOrderAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, x := range []struct {
-		name                              string
-		swallow, forgotten, late, offline bool
+		name                                       string
+		swallow, running, forgotten, late, offline bool
 	}{
-		{name: "known"},
+		{name: "running", running: true},
 		{name: "forgotten", forgotten: true},
 		{name: "arrived behind the second one", swallow: true, late: true},
 		{name: "did not arrive", swallow: true, offline: true},
@@ -456,35 +456,44 @@ func TestDirectOrderAfterLostReply(t *testing.T) {
 			breakLine(nas, line)
 			from, to := connectPeer(t, pc, phone, "phone", true), connectPeer(t, pc, nas, "nas", true)
 			writeFiles(t, "first", source+"/data")
+			spec := api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
+				Sources: []api.Location{{FS: from, Path: source + "/data"}}, Dest: &api.Location{FS: to, Path: target}}
+			if x.running {
+				writeFiles(t, "old", target+"/data")
+				spec.Conflicts = ""
+			}
 			line.armed.Store(true)
-			job := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
-				Sources: []api.Location{{FS: from, Path: source + "/data"}}, Dest: &api.Location{FS: to, Path: target}})
+			job := postJob(t, pc, "jobs", &spec)
 			line.wait(t)
-			if !x.swallow {
+			if x.running {
+				waitJob(t, nas, nas.Jobs.List("")[0].ID, api.Asking)
+			} else if x.forgotten {
 				first := nas.Jobs.List("")[0].ID
 				if done := waitJob(t, nas, first, api.Done); done.ErrorCount != 0 {
 					t.Fatal(done)
 				}
-				if x.forgotten {
-					forgetJob(t, nas, first)
-				}
+				forgetJob(t, nas, first)
 			}
-			if !x.late {
+			if !x.late && !x.running {
 				writeFiles(t, "second", source+"/data")
 			}
 			away.Store(true)
 			line.repair()
+			if x.running {
+				waitJob(t, pc, job.ID, api.Asking)
+				away.Store(false)
+				answerJob(t, pc, job.ID, api.Overwrite)
+			}
 			if x.forgotten {
 				uncertain(t, pc, job.ID)
 			} else if done := waitJob(t, pc, job.ID, api.Done); done.ErrorCount != 0 {
 				t.Fatal(done)
 			}
 			wanted, left, pushed := "first", 1, 0
-			if x.swallow && !x.late {
-				wanted, left = "second", 0
-				if !x.offline {
-					pushed = 1
-				}
+			if x.running {
+				left = 0
+			} else if x.swallow && !x.late {
+				wanted, left, pushed = "second", 0, 1
 			}
 			if moved := contentsOf(t, target)["data"]; moved != wanted || len(contentsOf(t, source)) != left || len(phone.Jobs.List("")) != pushed {
 				t.Fatal(moved, contentsOf(t, source), phone.Jobs.List(""))

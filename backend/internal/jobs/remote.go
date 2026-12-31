@@ -381,7 +381,7 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	err = runner.JSON(ctx, "POST", endpoint, query, body, &job)
 	if err == nil && job.Kind != input.Spec.Kind {
 		err = invalid
-		if d.unsure && d.Epoch == info.Epoch {
+		if d.Epoch == info.Epoch {
 			// The harmless order took the request, so the first one has not started there and never will.
 			d.unsure, err = false, &files.Error{Code: files.Offline, Path: "peer"}
 		}
@@ -393,12 +393,12 @@ func (t *task) poll(ctx context.Context, d *mirror, input record) (api.Job, erro
 	d.unsure = err != nil && (d.unsure || remote.Lost(err))
 	e, ok := errors.AsType[*files.Error](err)
 	if ok && e.Code == files.Offline && e.Path == "peer" && d.Issuer != "" {
-		if err := d.revoke(ctx, places); err != nil {
-			return job, err
-		}
 		if d.refused = d.unsure; d.refused {
 			// The first order can still start there, so nothing may go the other way yet.
 			return job, &files.Error{Code: files.Offline, Err: err}
+		}
+		if err := d.revoke(ctx, places); err != nil {
+			return job, err
 		}
 		if d.Push || input.Spec.Kind == api.Unpack {
 			return job, &files.Error{Code: files.Offline, Path: "peer",

@@ -316,7 +316,7 @@ The job here then ends as `failed` with `uncertain` and nothing is sent again on
 
 When `GET /v1/info` tells another epoch than before the first attempt, the order itself is not sent again. The runner gets a harmless one under the same `request`, the removal of a random path that does not exist, and returns the job of the first order if it still has it. An older runner has no `epoch` and is asked in the same way. If it does not have the job, the harmless one stays in its list with `not_found` and the job here ends with `uncertain`.
 
-While the outcome of a direct transfer is not known, nothing goes in the other direction. If the runner cannot reach the other machine, it gets the harmless order as well. In the same epoch that one takes the `request`, so the first order cannot start there any more and the transfer can go the other way.
+While the outcome of a direct transfer is not known, nothing goes in the other direction. If the runner cannot reach the other machine, it gets the harmless order as well. When it has no job for the `request` and the epoch is still the same, the harmless one takes the `request`. The first order can no longer start there and the transfer can go the other way.
 
 ### Undo
 
