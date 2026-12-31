@@ -173,10 +173,8 @@ func (t *task) interrupted() error {
 	return t.save()
 }
 
-func (m *Manager) Restart() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.prune()
+// Version 0.2.3 saved neither the machines of its jobs nor whether they had skipped anything.
+func (m *Manager) adopt() {
 	old := false
 	for i := range m.undo {
 		if u := &m.undo[i]; u.Keys == nil {
@@ -189,10 +187,18 @@ func (m *Manager) Restart() {
 	for _, t := range m.jobs {
 		if t.Keys == nil {
 			t.Keys = m.keys()
-			// Version 0.2.3 did not say whether an attempt had skipped anything.
 			t.Job.Skipped = t.canSkip() && (t.Job.Finished != 0 || t.partial())
 			t.saveState()
 		}
+	}
+}
+
+func (m *Manager) Restart() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.adopt()
+	m.prune()
+	for _, t := range m.jobs {
 		if t.Job.Finished != 0 || t.ctx != nil {
 			continue
 		}
@@ -252,12 +258,12 @@ func (m *Manager) prune() {
 
 type undoEntry struct {
 	operations.Undo
-	Keys    map[string]string `json:",omitempty"`
-	Owner   string            `json:",omitempty"`
-	JobID   string            `json:",omitempty"`
-	Machine string            `json:",omitempty"`
-	Count   int               `json:",omitempty"`
-	Started int64             `json:",omitempty"`
+	Keys    map[string]string
+	Owner   string `json:",omitempty"`
+	JobID   string `json:",omitempty"`
+	Machine string `json:",omitempty"`
+	Count   int    `json:",omitempty"`
+	Started int64  `json:",omitempty"`
 }
 
 func (m *Manager) undoPath() string { return filepath.Join(m.dir, "..", "undo.json") }

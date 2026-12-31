@@ -327,7 +327,8 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 		{"replaced", true, 2, true, string(api.Overwrite), files.Changed, "moved", ""},
 		{"replaced before the order", true, 1, false, string(api.Overwrite), files.Changed, "moved", ""},
 		{"trashed", true, 2, true, "cancel", "", "", "moved"},
-		{"cancelled", true, 2, true, "cancel undo", "", "copied", "moved"},
+		{"cancelled", true, 0, true, "cancel undo", "", "copied", "moved"},
+		{"cancelled during an outage", true, 2, true, "cancel undo", "", "copied", "moved"},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
@@ -345,6 +346,11 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 			nas.Mux = http.NewServeMux()
 			var asked atomic.Int32
 			nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if x.failed == 0 && r.Method == "POST" {
+					// A slow line holds up the order, the cancellation and their replies.
+					time.Sleep(50 * time.Millisecond)
+					defer time.Sleep(50 * time.Millisecond)
+				}
 				if !strings.HasPrefix(r.URL.Path, "/v1/jobs") || asked.Add(1) != x.failed {
 					ordinary.ServeHTTP(w, r)
 					return
@@ -359,7 +365,9 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 				endpoint, spec = "jobs", &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
 			}
 			job := postJob(t, pc, endpoint, spec)
-			waitJob(t, pc, job.ID, api.Waiting)
+			if x.failed != 0 {
+				waitJob(t, pc, job.ID, api.Waiting)
+			}
 			orders := 1
 			if x.delivered {
 				orders = 2
@@ -370,6 +378,10 @@ func TestTrashWaitsOnItsMachine(t *testing.T) {
 				call(t, nas, "POST", "jobs/"+move.ID+"/cancel", "", 204)
 			case "cancel undo":
 				call(t, pc, "POST", "jobs/"+job.ID+"/cancel", "", 204)
+				waitJob(t, pc, job.ID, api.Cancelled)
+				if order := nas.Jobs.List("")[0]; x.failed == 0 && order.State != api.Cancelled {
+					t.Fatal("cancelled here first", order)
+				}
 				jobOnRunner(t, nas, api.Cancelled, orders)
 			default:
 				answerJob(t, nas, move.ID, api.Resolution(x.then))

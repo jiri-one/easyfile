@@ -412,10 +412,12 @@ func TestReplacedMachineIsOffline(t *testing.T) {
 	m, err := New(t.TempDir(), offlineMachine{}, nil)
 	check(t, err)
 	defer m.Close()
-	m.peers = machines{"nas": "new"}
-	for key, code := range map[string]files.Code{"old": files.NotFound, "new": files.Offline} {
-		if _, err := (orderedPlaces{m, machines{"nas": key}}).Resolve(t.Context(), api.Location{FS: "nas"}); files.CodeOf(err) != code {
-			t.Fatal(key, err)
+	places := orderedPlaces{m, machines{"nas": "key"}}
+	// A connection has no key while it is being paired.
+	for now, code := range map[string]files.Code{"other": files.NotFound, "key": files.Offline, "": files.Offline} {
+		m.peers = machines{"nas": now}
+		if _, err := places.Resolve(t.Context(), api.Location{FS: "nas"}); files.CodeOf(err) != code {
+			t.Fatal(now, err)
 		}
 	}
 }
@@ -536,6 +538,19 @@ func TestLegacyAfter(t *testing.T) {
 	unfinished(t, m, "remove")
 	if read(extra) != "keep" {
 		t.Fatal("lost legacy comparison source")
+	}
+}
+
+func TestLegacySkipOutlivesPruning(t *testing.T) {
+	state, extra := legacyAfter(t)
+	ended := time.Now().AddDate(0, 0, -8).UnixNano()
+	copy := record{Job: api.Job{ID: "old", Started: 1, Finished: ended, State: api.Done}, Spec: orderSpec(api.Copy, extra, t.TempDir())}
+	check(t, config.Save(state+"/jobs/old.json", copy))
+	m := manager(t, state)
+	m.Restart()
+	unfinished(t, m, "remove")
+	if !strings.Contains(read(state+"/undo.json"), `"Keys":{}`) {
+		t.Fatal("the next start would change the history again")
 	}
 }
 

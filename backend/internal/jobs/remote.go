@@ -73,7 +73,7 @@ func (r orderedPlaces) Resolve(ctx context.Context, loc api.Location) (files.FS,
 		return r.manager.resolver.Resolve(ctx, loc)
 	}
 	// A new connection to another machine can take over the name of a removed one, even while it is being opened.
-	if r.manager.key(loc.FS) != key {
+	if now := r.manager.key(loc.FS); now != "" && now != key {
 		return nil, notFound
 	}
 	fs, err := r.manager.resolver.Resolve(ctx, loc)
