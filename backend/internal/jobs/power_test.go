@@ -52,6 +52,7 @@ type trial struct {
 	rule                  api.Resolution
 	disk                  *fragile
 	job                   api.Job
+	removal               api.Job
 }
 
 const (
@@ -203,9 +204,15 @@ func (x *trial) live(cuts int, retry bool) {
 	}
 	m, err := New(x.state, d, nil)
 	check(x.T, err)
+	if x.spec.Kind == api.Move && x.habit != takesSources {
+		d.remove = x.from
+	}
 	switch {
 	case x.job.ID == "":
 		x.job, err = m.Start("", x.spec)
+		if err == nil && d.remove != "" {
+			x.removal, err = m.Start("", orderSpec(api.Delete, x.from, ""))
+		}
 	case retry:
 		err = m.Action("", x.job.ID, "retry", api.Answer{})
 	default:
@@ -213,6 +220,27 @@ func (x *trial) live(cuts int, retry bool) {
 	}
 	check(x.T, err)
 	x.job = d.watch(x.T, m, x.job.ID, x.answer)
+	if x.removal.ID != "" && x.job.Finished != 0 {
+		clean := x.job.State == api.Done && x.job.ErrorCount == 0 && !x.job.Skipped
+		for until := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			x.removal, err = m.Get("", x.removal.ID)
+			check(x.T, err)
+			if x.removal.Finished != 0 {
+				break
+			}
+			if time.Now().After(until) {
+				x.Fatal("removal stalled")
+			}
+		}
+		if clean && x.removal.State == api.Failed && x.removal.Errors[0].Code == files.Unfinished {
+			check(x.T, m.Action("", x.removal.ID, "retry", api.Answer{}))
+			x.removal = wait(x.T, m, x.removal.ID, api.Done)
+		}
+		_, err = os.Stat(x.from)
+		if os.IsNotExist(err) != clean || (x.removal.State == api.Done) != clean {
+			x.Errorf("removal after move: %v, move errors %v, skipped %t, source %v", x.removal, x.job.Errors, x.job.Skipped, err)
+		}
+	}
 	if x.job.Finished == 0 {
 		if x.rng.IntN(4) == 0 {
 			m.Close()

@@ -107,13 +107,17 @@ func (w *fragile) cutPower(replaced func(string) bool) {
 type life struct {
 	*local.FS
 	*fragile
+	remove    string
 	left      atomic.Int64
 	faults    int // in a thousand operations
 	active    sync.RWMutex
 	cut, over chan struct{}
 }
 
-func (d *life) Resolve(context.Context, api.Location) (files.FS, error) {
+func (d *life) Resolve(_ context.Context, loc api.Location) (files.FS, error) {
+	if loc.Path == d.remove {
+		return d.FS, nil
+	}
 	if d.server {
 		return struct{ files.FS }{d}, nil
 	}
