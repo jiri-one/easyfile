@@ -1,14 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"sync/atomic"
 	"time"
@@ -165,36 +161,13 @@ func (b *backend) progress() progress {
 }
 
 func (b *backend) stopWork() error {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", b.Dirs.Socket)
-	}}
-	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, Timeout: 10 * time.Second}
-	send := func(method, path string, body []byte) error {
-		req, err := http.NewRequest(method, "http://backend/v1/"+path, bytes.NewReader(body))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		io.Copy(io.Discard, resp.Body)
-		if resp.StatusCode >= 400 {
-			return errors.New(resp.Status)
-		}
-		return nil
-	}
 	var err error
 	if settings := b.Settings(); settings.Listen {
 		settings.Listen = false
-		body, _ := json.Marshal(settings)
-		err = send(http.MethodPut, "settings", body)
+		err = b.SaveSettings(settings)
 	}
 	for _, job := range b.jobs() {
-		err = errors.Join(err, send(http.MethodPost, "jobs/"+url.PathEscape(job.ID)+"/cancel", nil))
+		err = errors.Join(err, b.Jobs.Action("", job.ID, "cancel", api.Answer{}))
 	}
 	b.wake()
 	return err

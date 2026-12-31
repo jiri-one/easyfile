@@ -186,35 +186,40 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &next) {
 			return
 		}
-		if strings.TrimSpace(next.Name) == "" {
-			writeError(w, invalid)
-			return
-		}
-		s.changeMu.Lock()
-		defer s.changeMu.Unlock()
-		old := s.Settings()
-		changed := old.Listen != next.Listen && s.SetListen != nil
-		if changed {
-			if err := s.SetListen(next.Listen); err != nil {
-				writeError(w, err)
-				return
-			}
-		}
-		if err := config.Save(s.settingsPath(), next); err != nil {
-			if changed {
-				s.SetListen(old.Listen)
-			}
+		if err := s.SaveSettings(next); err != nil {
 			writeError(w, err)
 			return
 		}
-		s.settingsMu.Lock()
-		s.settings = next
-		s.settingsMu.Unlock()
-		if old != next {
-			s.notify()
-		}
 	}
 	writeJSON(w, s.Settings())
+}
+
+func (s *Server) SaveSettings(next api.Settings) error {
+	if strings.TrimSpace(next.Name) == "" {
+		return invalid
+	}
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
+	old := s.Settings()
+	changed := old.Listen != next.Listen && s.SetListen != nil
+	if changed {
+		if err := s.SetListen(next.Listen); err != nil {
+			return err
+		}
+	}
+	if err := config.Save(s.settingsPath(), next); err != nil {
+		if changed {
+			s.SetListen(old.Listen)
+		}
+		return err
+	}
+	s.settingsMu.Lock()
+	s.settings = next
+	s.settingsMu.Unlock()
+	if old != next {
+		s.notify()
+	}
+	return nil
 }
 
 var invalid = &files.Error{Code: files.Invalid}

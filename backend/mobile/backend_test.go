@@ -35,12 +35,14 @@ func TestLoopbackListener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() {
+		cancel()
+		if err := <-b.done; err != nil {
+			t.Error(err)
+		}
+	}()
 	out := httptest.NewRecorder()
 	b.ServeHTTP(out, httptest.NewRequest("POST", "/v1/pairing", nil))
-	cancel()
-	if err := <-b.done; err != nil {
-		t.Error(err)
-	}
 	var pairing api.Pairing
 	if err := json.Unmarshal(out.Body.Bytes(), &pairing); err != nil || len(pairing.Addresses) != 1 {
 		t.Fatalf("pairing addresses: %v, %v", pairing.Addresses, err)
@@ -48,6 +50,13 @@ func TestLoopbackListener(t *testing.T) {
 	address, err := net.ResolveTCPAddr("tcp", pairing.Addresses[0])
 	if err != nil || !address.IP.IsLoopback() || address.Port == 0 {
 		t.Fatalf("loopback address: %v, %v", address, err)
+	}
+	if err := b.stopWork(); err != nil || b.progress().Listening {
+		t.Fatal("still listening", err)
+	}
+	if conn, err := net.DialTCP("tcp", nil, address); err == nil {
+		conn.Close()
+		t.Fatal("accepted a connection after the stop")
 	}
 }
 
