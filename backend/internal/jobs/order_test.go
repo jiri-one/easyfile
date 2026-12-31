@@ -80,7 +80,8 @@ func TestJobPairs(t *testing.T) {
 		{"undo source", undo, remove("/out"), clean},
 		{"undo target", undo, remove("/a"), end},
 		{"undo after copy", copyA, undo, end},
-		{"unknown undo source", remoteUndo, remove("/x"), clean},
+		{"unknown undo here", remoteUndo, remove("/x"), parallel},
+		{"unknown undo there", remoteUndo, second, clean},
 		{"unknown undo ignored", remoteUndo, move, parallel},
 		{"two connections", mapped, second, clean},
 		{"different machines", mapped, remove("/srv"), parallel},
@@ -173,8 +174,11 @@ func TestMoveThenRemove(t *testing.T) {
 				unfinished(t, m, next)
 				_, err := os.Stat(src)
 				check(t, err)
-				if choice != "error" && read(src+"/data") != "original" {
-					t.Fatal("lost original")
+				if choice != "error" {
+					if read(src+"/data") != "original" {
+						t.Fatal("lost original")
+					}
+					wait(t, m, startOrder(t, m, "", orderSpec(api.Delete, src, "")), api.Done)
 				}
 			}
 		})

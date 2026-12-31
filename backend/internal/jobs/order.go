@@ -159,7 +159,8 @@ func (m *Manager) order(r *record) {
 	var next places
 	for id, first := range m.jobs {
 		active := first.Job.Finished == 0
-		recent := r.removal() && !first.removal() && !first.clean() && r.Job.Started-first.Job.Finished < int64(10*time.Second)
+		recent := r.removal() && !first.removal() && first.Job.State != api.Cancelled &&
+			first.Job.ErrorCount > 0 && r.Job.Started-first.Job.Finished < int64(10*time.Second)
 		if id == r.Job.ID || r.Behind[id].Clean || !active && !recent {
 			continue
 		}
@@ -168,7 +169,8 @@ func (m *Manager) order(r *record) {
 			m.visit(r, next.add, nil)
 		}
 		wait := r.Spec.Queue && r.Owner == first.Owner
-		clean := r.removal() && first.Undo != nil && first.Remote != nil
+		clean := r.removal() && active && first.Undo != nil && first.Remote != nil &&
+			next.at(api.Location{FS: m.machine(first.Remote.Machine), Path: "/"})&sourceAccess != 0
 		if r.Spec.Kind != api.Unpack || first.Spec.Kind != api.Unpack {
 			m.visit(&first.record, func(loc api.Location, mode access) bool {
 				at := next.at(loc)

@@ -280,3 +280,52 @@ func TestRemovalRequiresCompleteConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMoveProtectsMountedFolder(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.Jobs.Close()
+	defer pc.closeNetwork()
+	id := connectPeer(t, pc, nas, "nas", true)
+	root := t.TempDir()
+	pc.Dirs.MountInfo = t.TempDir() + "/mounts"
+	table := "1 0 0:1 / " + root + " rw - nfs4 127.0.0.1:" + root + " rw\n"
+	for _, mapped := range []bool{false, true} {
+		dir, out := root+"/source", root+"/out"
+		for _, folder := range []string{dir, out} {
+			if err := os.MkdirAll(folder, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(folder+"/file", []byte(folder), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(pc.Dirs.MountInfo, []byte(table), 0600); err != nil {
+			t.Fatal(err)
+		}
+		fs := id
+		if mapped {
+			fs = api.Local
+		}
+		move := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{FS: fs, Path: dir + "/file"}}, Dest: &api.Location{FS: fs, Path: out}})
+		if move.Machine != id {
+			t.Fatal(move)
+		}
+		waitJob(t, pc, move.ID, api.Asking)
+		if mapped {
+			if err := os.Remove(pc.Dirs.MountInfo); err != nil {
+				t.Fatal(err)
+			}
+		}
+		remove := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: dir}}})
+		if remove.Machine != api.Local || remove.State != api.Waiting {
+			t.Fatal(remove)
+		}
+		if err := pc.Jobs.Action("", move.ID, "answer", api.Answer{Conflicts: api.Skip}); err != nil {
+			t.Fatal(err)
+		}
+		done := waitJob(t, pc, remove.ID, api.Failed)
+		if done.Errors[0].Code != files.Unfinished || contents(t, pc.Local, dir+"/file") != dir {
+			t.Fatal(done)
+		}
+	}
+}
