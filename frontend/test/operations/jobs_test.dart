@@ -1,6 +1,7 @@
 import 'package:easyfile/backend/models.dart';
 import 'package:easyfile/operations/operations.dart';
 import 'package:easyfile/settings/settings.dart';
+import 'package:easyfile/ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -181,6 +182,9 @@ void main() {
         ref('/test.txt'),
       ], permanently: kind == JobKind.delete);
       await tester.pumpAndSettle();
+      // Still held from the menu that opened the question.
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
       expect(client.specs, isEmpty);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
@@ -322,6 +326,23 @@ void main() {
     final [page, next] = client.exceptions!.keys.toList();
     expect(int.parse(page.split('/').first), greaterThan(1));
     expect(next, '1/test.txt');
+  });
+
+  testWidgets('a resized window keeps the current conflict in sight', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 825);
+    backend.jobs = [job(JobState.asking, count: 50)];
+    await mount(tester, backend, child: const JobsIndicator());
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    }
+    tester.view.physicalSize = const Size(392, 785);
+    await tester.pumpAndSettle();
+    final current = find.byWidgetPredicate((w) => w is FileRow && w.current);
+    expect(current.hitTestable(), findsOneWidget);
   });
 
   testWidgets('Escape leaves the conflicts for later', (tester) async {

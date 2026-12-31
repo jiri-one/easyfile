@@ -200,6 +200,23 @@ void main() {
     expect(rows().last, closeTo(scrolled.last, 1));
   });
 
+  testWidgets('keys leave the files behind an error alone', (tester) async {
+    final s = Screen();
+    await s.show(tester);
+    final panel = tester.widget<PanelView>(find.byType(PanelView).first).panel;
+    s.client.errors[panel.folder] = const BackendError(
+      ErrorCode.offline,
+      'test',
+    );
+    await press(tester, LogicalKeyboardKey.keyR, ctrl: true);
+    await press(tester, LogicalKeyboardKey.pageDown, shift: true);
+    await press(tester, LogicalKeyboardKey.insert);
+    await press(tester, LogicalKeyboardKey.keyA, ctrl: true);
+    expect(panel.length, greaterThan(1));
+    expect(panel.selected, isEmpty);
+    expect(panel.cursor, 0);
+  });
+
   testWidgets('a page key moves a panel not drawn yet', (tester) async {
     final s = Screen();
     s.client.entries = [for (var i = 0; i < 50; i++) file('$i')];

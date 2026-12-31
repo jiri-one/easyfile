@@ -349,6 +349,7 @@ class _JobView extends StatelessWidget {
                       title: t.jobErrors,
                       scrollable: false,
                       child: ListView.separated(
+                        primary: true,
                         itemCount: job.errors.length,
                         separatorBuilder: (_, _) => const Divider(),
                         itemBuilder: (_, i) => ErrorMessage(job.errors[i]),

@@ -410,6 +410,7 @@ void main() {
         .rows;
     await press(tester, LogicalKeyboardKey.pageDown);
     final page = rows.cursor;
+    expect(page, greaterThan(1));
     expect(find.text('${page - 1}'), findsNothing);
     expect(find.text('$page'), findsOneWidget);
     await press(tester, LogicalKeyboardKey.pageDown);

@@ -44,7 +44,15 @@ extension _Actions on _FileWindowState {
       Command.paste ||
       Command.mkdir ||
       Command.newText => p.ready && !p.results,
-      Command.search => p.ready,
+      Command.search ||
+      Command.insert ||
+      Command.select ||
+      Command.all ||
+      Command.none ||
+      Command.addPattern ||
+      Command.removePattern ||
+      Command.invert ||
+      Command(movement: != null) => p.ready,
       Command c when c.index >= Command.pin1.index =>
         settings.pinned.length > c.index - Command.pin1.index,
       _ => true,

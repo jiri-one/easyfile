@@ -96,43 +96,45 @@ class _KeysState extends State<_Keys> {
             const SizedBox(height: 8),
             if (items.isEmpty) Text(t.panelNoMatch),
             Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                itemCount: items.length,
-                itemExtent: height,
-                itemBuilder: (context, index) {
-                  final cmd = items[index];
-                  final keys = cmd.bindings(settings);
-                  final name = Text(
-                    cmd.label(t),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  );
-                  final shortcut = Text(
-                    keys.join(', '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  );
-                  return FileRow(
-                    current: index == _current,
-                    onPressed: () => _edit(cmd),
-                    child: wide
-                        ? Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(flex: 2, child: name),
-                              const SizedBox(width: 8),
-                              Flexible(child: shortcut),
-                            ],
-                          )
-                        : Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [name, if (keys.isNotEmpty) shortcut],
-                          ),
-                  );
-                },
+              child: ExcludeFocus(
+                child: ListView.builder(
+                  controller: _scroll,
+                  itemCount: items.length,
+                  itemExtent: height,
+                  itemBuilder: (context, index) {
+                    final cmd = items[index];
+                    final keys = cmd.bindings(settings);
+                    final name = Text(
+                      cmd.label(t),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    );
+                    final shortcut = Text(
+                      keys.join(', '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    );
+                    return FileRow(
+                      current: index == _current,
+                      onPressed: () => _edit(cmd),
+                      child: wide
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Flexible(flex: 2, child: name),
+                                const SizedBox(width: 8),
+                                Flexible(child: shortcut),
+                              ],
+                            )
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [name, if (keys.isNotEmpty) shortcut],
+                            ),
+                    );
+                  },
+                ),
               ),
             ),
           ],

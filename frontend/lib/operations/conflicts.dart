@@ -69,6 +69,15 @@ class _ConflictsState extends State<_Conflicts> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The keys must not act on a row that a resized window left out of sight.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => showRow(_controller, _extent, _current),
+    );
+  }
+
+  @override
   void dispose() {
     _backend.removeListener(_updated);
     _controller.dispose();

@@ -120,5 +120,7 @@ void main() {
       find.descendant(of: current, matching: find.text('Move up')),
       findsOneWidget,
     );
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(Focus.of(tester.element(current)).hasFocus, isFalse);
   });
 }
