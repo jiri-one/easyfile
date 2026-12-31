@@ -158,6 +158,12 @@ class NativeHost implements Host {
   Future<ClipboardFiles?> _copied = Future.value();
 
   @override
+  Future<void> copyText(String text) {
+    _copyRequest++;
+    return Clipboard.setData(ClipboardData(text: text));
+  }
+
+  @override
   Future<void> copyFiles(BackendClient client, ClipboardFiles files) async {
     final request = ++_copyRequest;
     final copy = (

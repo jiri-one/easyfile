@@ -55,6 +55,9 @@ class FakeHost implements Host {
 
   List<Location>? opened;
   Program? program;
+  String? copied;
+  @override
+  Future<void> copyText(String text) async => copied = text;
 
   @override
   FileType typeOf(Entry entry) => (mime: 'text/plain', description: 'Text');

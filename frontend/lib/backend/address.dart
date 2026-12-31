@@ -55,10 +55,7 @@ extension Addresses on Backend {
     if (place.isLocal) return path;
     final name = machine(place.fs);
     final readable =
-        name != local &&
-        !name.startsWith('/') &&
-        !name.contains(':/') &&
-        _named(name)?.id == place.fs;
+        name != local && !name.contains('/') && _named(name)?.id == place.fs;
     return '${readable ? name : place.fs}:$path';
   }
 

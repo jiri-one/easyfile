@@ -172,6 +172,8 @@ class PanelController extends ChangeNotifier {
     editing = null;
     editingPath = false;
     error = null;
+    message = null;
+    _messageEnd?.cancel();
   }
 
   /// The entry of [parent] that leads to the current folder.

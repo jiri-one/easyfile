@@ -52,6 +52,7 @@ abstract interface class Host {
     String? terminal,
   });
 
+  Future<void> copyText(String text);
   Future<void> copyFiles(BackendClient client, ClipboardFiles files);
   Future<ClipboardFiles?> pasteFiles();
 

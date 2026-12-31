@@ -44,6 +44,18 @@ void main() {
       expect(right.current!.entry.name, 'ŘÁD');
     },
   );
+  testWidgets('a low panel shows the typed letters too', (tester) async {
+    final s = Screen();
+    await s.show(tester, size: const Size(590, 330));
+    await press(tester, LogicalKeyboardKey.keyC, ctrl: true, shift: true);
+    final message = find.text('Location copied to clipboard');
+    expect(message, findsOneWidget);
+    await press(tester, LogicalKeyboardKey.keyN, character: 'n');
+    expect(message, findsNothing);
+    expect(find.text('n'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.escape);
+    expect(find.text('n'), findsNothing);
+  });
   testWidgets('typing starts anew after anything but the arrows', (
     tester,
   ) async {

@@ -76,7 +76,7 @@ Removing is not enough for a **lost or stolen machine**, because it could read t
 | Backspace, Alt+← / → | Parent folder, back and forward |
 | Ctrl+← / → | Open the folder in the left / right panel |
 | Ctrl+L | Type a path |
-| Ctrl+Shift+C, right-click or hold the path | Copy the location of the folder as text |
+| Ctrl+Shift+C, right-click or hold the path or the command prompt | Copy the location of the folder as text |
 | Alt+F1 / Alt+F2 | Places for the left / right panel |
 | Alt+1 … Alt+9 | Pinned places |
 | Ctrl+D / Ctrl+B | Bookmark the folder / show the bookmarks |

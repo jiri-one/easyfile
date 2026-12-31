@@ -415,18 +415,8 @@ void main() {
   testWidgets(
     'access displays and copies one grouped code, handles pairing and revokes by ID',
     (tester) async {
-      String? copied;
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      final context = await mount(tester, backend);
+      final host = FakeHost();
+      final context = await mount(tester, backend, host: host);
       showAccess(context);
       await tester.pumpAndSettle();
       expect(find.text('Show pairing code'), findsNothing);
@@ -439,7 +429,7 @@ void main() {
       expect(find.text('5HJK'), findsOneWidget);
       await tester.tap(find.text('Copy code'));
       await tester.pumpAndSettle();
-      expect(copied, 'KD7F-M2QX-9RTA-5HJK');
+      expect(host.copied, 'KD7F-M2QX-9RTA-5HJK');
       backend.paired.add(device('new'));
       await tester.pumpAndSettle();
       expect(find.text('Device new'), findsOneWidget);

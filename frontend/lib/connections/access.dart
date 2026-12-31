@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../backend/models.dart';
@@ -331,7 +330,7 @@ class _AccessState extends State<_Access> {
               _busy
                   ? null
                   : () => _run(() async {
-                      await Clipboard.setData(ClipboardData(text: grouped));
+                      await Services.of(context).host.copyText(grouped);
                       if (_pairing == pairing) _copied = true;
                     }),
             ),

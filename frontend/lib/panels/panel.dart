@@ -75,6 +75,7 @@ class PanelView extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final short = constraints.maxHeight < line * 6;
+          final low = constraints.maxHeight < line * 3;
           return Column(
             children: [
               if (settings.showTabs && !phone && !short)
@@ -158,11 +159,7 @@ class PanelView extends StatelessWidget {
                   height: line,
                   child: panel.editingPath
                       ? InlineEdit(panel)
-                      : GestureDetector(
-                          onSecondaryTap: () => run(Command.copyLocation),
-                          onLongPress: () => run(Command.copyLocation),
-                          child: _path(context, line),
-                        ),
+                      : _path(context, line),
                 ),
               if (panel.searchError case final error?)
                 Text(
@@ -171,7 +168,8 @@ class PanelView extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               Expanded(child: _body(context, t)),
-              if (panel.message case final message? when panel.search.isEmpty)
+              if (panel.message case final message?
+                  when panel.search.isEmpty && !low)
                 _line(
                   ink,
                   font,
@@ -180,7 +178,7 @@ class PanelView extends StatelessWidget {
                     child: Semantics(liveRegion: true, child: _fit(message)),
                   ),
                 )
-              else if (!short)
+              else if (!short || panel.search.isNotEmpty && !low)
                 _line(
                   bg,
                   font,
@@ -257,6 +255,16 @@ class PanelView extends StatelessWidget {
         ),
       ),
     );
+    Widget path(Widget child) => Expanded(
+      child: GestureDetector(
+        onSecondaryTap: () => run(Command.copyLocation),
+        onLongPress: () => run(Command.copyLocation),
+        child: ColoredBox(
+          color: wash,
+          child: Align(alignment: Alignment.centerLeft, child: child),
+        ),
+      ),
+    );
 
     if (panel.results) {
       final query = panel.query!;
@@ -269,8 +277,8 @@ class PanelView extends StatelessWidget {
               Command.search.tooltip(context, settings),
               () => run(Command.search),
             ),
-            Expanded(
-              child: Text(
+            path(
+              Text(
                 [
                   if (panel.searching) t.panelRunning,
                   query.name.pattern,
@@ -302,53 +310,45 @@ class PanelView extends StatelessWidget {
         final compact = box.maxWidth < extent * 7 || phone;
         return Row(
           children: [
-            Expanded(
-              child: ColoredBox(
-                color: wash,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SingleChildScrollView(
-                    reverse: true,
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final item in crumbs.reversed) ...[
-                          if (!item.isRoot)
-                            const Icon(
-                              Icons.chevron_right,
-                              size: 18,
-                              color: secondaryInk,
-                            ),
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => item == folder
-                                ? run(Command.editPath)
-                                : panel.go(item),
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                              ),
-                              constraints: BoxConstraints(minWidth: extent),
-                              child: Text(
-                                item.path == '/'
-                                    ? panel.backend.address(item)
-                                    : item.isRoot
-                                    ? panel.backend.title(t, item)
-                                    : displayName(item.name),
-                                style: TextStyle(
-                                  color: active ? ink : secondaryInk,
-                                  fontWeight: item == folder
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                ),
-                              ),
+            path(
+              SingleChildScrollView(
+                reverse: true,
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final item in crumbs.reversed) ...[
+                      if (!item.isRoot)
+                        const Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: secondaryInk,
+                        ),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => item == folder
+                            ? run(Command.editPath)
+                            : panel.go(item),
+                        child: Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 7),
+                          constraints: BoxConstraints(minWidth: extent),
+                          child: Text(
+                            item.path == '/'
+                                ? panel.backend.address(item)
+                                : item.isRoot
+                                ? panel.backend.title(t, item)
+                                : displayName(item.name),
+                            style: TextStyle(
+                              color: active ? ink : secondaryInk,
+                              fontWeight: item == folder
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
                             ),
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),

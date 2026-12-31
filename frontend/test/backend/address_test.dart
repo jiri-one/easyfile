@@ -12,7 +12,12 @@ void main() {
 
   setUp(() {
     backend = TestBackend(TestClient());
-    for (final (id, name) in [('c1', 'NAS'), ('c2', 'Old'), ('c3', 'Old')]) {
+    for (final (id, name) in [
+      ('c1', 'NAS'),
+      ('c2', 'Old'),
+      ('c3', 'Old'),
+      ('c4', 'Home/NAS'),
+    ]) {
       backend.peers[id] = Connection(
         id: id,
         name: name,
@@ -34,7 +39,11 @@ void main() {
       expect(backend.locate(backend.address(place), place), place);
     }
     expect(backend.address(there), 'NAS:/srv/films');
-    expect(backend.address(const Location('/x', fs: 'c3')), 'c3:/x');
+    for (final id in ['c3', 'c4']) {
+      final place = Location('/x', fs: id);
+      expect(backend.address(place), '$id:/x');
+      expect(backend.locate('$id:/x', here), place);
+    }
     expect(backend.title(AppLocalizationsEn(), there), 'NAS: films');
   });
 

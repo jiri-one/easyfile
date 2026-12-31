@@ -5,7 +5,6 @@ import 'package:easyfile/operations/common.dart';
 import 'package:easyfile/panels/panel.dart';
 import 'package:easyfile/panels/tabs.dart';
 import 'package:easyfile/ui/ui.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
@@ -80,13 +79,9 @@ void main() {
       Stream.value(found('/home/$folder/notes.txt')),
     );
     await tester.pumpAndSettle();
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer();
-    addTearDown(mouse.removePointer);
+    final mouse = await addMouse(tester);
     await mouse.moveTo(tester.getCenter(find.textContaining('notes  long')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pumpAndSettle();
+    await rest(tester);
     expect(find.text('notes.txt\n$folder'), findsOneWidget);
   });
 

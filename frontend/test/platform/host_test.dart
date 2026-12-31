@@ -174,22 +174,33 @@ void main() {
     expect(next.files, [const Location('/other')]);
   });
 
-  test('a delayed remote Cut cannot replace a newer Copy', () async {
+  test('a delayed remote Cut cannot replace a newer copy', () async {
     final client = _Client()..exporting = Completer<String>();
     addTearDown(client.close);
-    final writes = <bool>[];
+    final writes = <Object>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method == 'paste') return {'owned': true};
       writes.add(call.arguments['cut'] as bool);
       return null;
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      writes.add(call.arguments['text'] as String);
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
     final host = NativeHost('/config');
-    final cut = host.copyFiles(client, (files: [remote], cut: true));
+    final cuts = [
+      host.copyFiles(client, (files: [remote], cut: true)),
+    ];
     await host.copyFiles(client, (files: [localFile], cut: false));
+    cuts.add(host.copyFiles(client, (files: [remote], cut: true)));
+    await host.copyText('/srv');
     client.exporting!.complete('/mount/one.txt');
-    await cut;
-    expect(writes, [false]);
+    await Future.wait(cuts);
+    expect(writes, [false, '/srv']);
     final paste = await host.pasteFiles();
     expect(paste!.files, [localFile]);
     expect(paste.cut, isFalse);

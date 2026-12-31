@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -141,7 +142,6 @@ Widget markedValue(String value, bool larger) => Text(
   style: larger ? const TextStyle(fontWeight: FontWeight.bold) : null,
 );
 
-/// Shows the whole [text] when the mouse rests on a child that had to cut it.
 class WholeText extends StatefulWidget {
   const WholeText(this.text, {super.key, required this.child});
   final String text;
@@ -152,36 +152,93 @@ class WholeText extends StatefulWidget {
 }
 
 class _WholeTextState extends State<WholeText> {
-  bool _cut = false;
+  Timer? _rest;
+  bool _shown = false;
 
-  bool _findCut() {
+  bool _cut() {
     var cut = false;
     void visit(RenderObject child) {
-      cut |= child is RenderParagraph && child.didExceedMaxLines;
-      child.visitChildren(visit);
+      cut = cut || child is RenderParagraph && child.didExceedMaxLines;
+      if (!cut) child.visitChildren(visit);
     }
 
     visit(context.findRenderObject()!);
     return cut;
   }
 
-  void _offer(bool cut) {
-    if (cut != _cut) setState(() => _cut = cut);
+  void _wait(PointerHoverEvent _) {
+    if (_shown) return;
+    _hide();
+    HardwareKeyboard.instance.addHandler(_key);
+    _rest = Timer(const Duration(milliseconds: 500), () {
+      if (_cut()) setState(() => _shown = true);
+    });
+  }
+
+  void _hide([PointerEvent? _]) {
+    _rest?.cancel();
+    HardwareKeyboard.instance.removeHandler(_key);
+    if (_shown) setState(() => _shown = false);
+  }
+
+  bool _key(KeyEvent event) {
+    // An open tooltip would keep Escape for itself.
+    RawTooltip.dismissAllToolTips();
+    _hide();
+    return false;
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    // Rows that move under a resting mouse cause onEnter, but not onHover.
-    onHover: (_) => _offer(_findCut()),
-    onExit: (_) => _offer(false),
-    child: _cut
-        ? Tooltip(
-            message: widget.text,
-            waitDuration: const Duration(milliseconds: 500),
-            triggerMode: TooltipTriggerMode.manual,
-            child: widget.child,
-          )
-        : widget.child,
+  void dispose() {
+    _rest?.cancel();
+    HardwareKeyboard.instance.removeHandler(_key);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _hide,
+    onPointerSignal: _hide,
+    child: MouseRegion(
+      // Rows that move under a resting mouse cause onEnter, but not onHover.
+      onHover: _wait,
+      onExit: _hide,
+      child: _shown
+          ? RawTooltip(
+              semanticsTooltip: null,
+              triggerMode: TooltipTriggerMode.manual,
+              animationStyle: AnimationStyle.noAnimation,
+              ignorePointer: true,
+              positionDelegate: (place) => positionDependentBox(
+                size: place.overlaySize,
+                childSize: place.tooltipSize,
+                target: place.target,
+                verticalOffset: place.targetSize.height / 2,
+                preferBelow: true,
+              ),
+              // A wider column may show the whole name by now.
+              tooltipBuilder: (_, _) => _cut()
+                  ? ExcludeSemantics(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ink,
+                          border: Border.all(color: Colors.white),
+                        ),
+                        child: Text(
+                          widget.text,
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+              child: widget.child,
+            )
+          : widget.child,
+    ),
   );
 }
 

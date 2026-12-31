@@ -4,6 +4,7 @@ import 'package:easyfile/services.dart';
 import 'package:easyfile/settings/settings.dart';
 import 'package:easyfile/ui/ui.dart';
 import 'package:easyfile/window/window.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +53,18 @@ class Screen {
     );
     await tester.pumpAndSettle();
   }
+}
+
+Future<TestGesture> addMouse(WidgetTester tester) async {
+  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+  await mouse.addPointer();
+  addTearDown(mouse.removePointer);
+  return mouse;
+}
+
+Future<void> rest(WidgetTester tester) async {
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump();
 }
 
 Future<void> press(

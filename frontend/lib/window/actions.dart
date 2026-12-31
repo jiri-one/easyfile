@@ -182,8 +182,8 @@ extension _Actions on _FileWindowState {
       case Command.editPath:
         p.edit(path: true);
       case Command.copyLocation:
-        await Clipboard.setData(ClipboardData(text: backend.address(folder)));
-        p.tell(t.panelLocationCopied);
+        await host.copyText(backend.address(folder));
+        if (p.folder == folder) p.tell(t.panelLocationCopied);
       case Command.placesLeft:
         await _places(0);
       case Command.placesRight:

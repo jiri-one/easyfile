@@ -183,6 +183,8 @@ class TestHost extends Fake implements Host {
 
   List<Location>? opened;
   ClipboardFiles? clipboard;
+  final texts = <String>[];
+  Completer<void>? slowText;
   String? command;
   @override
   Stream<String> get requestedFolders => const Stream.empty();
@@ -202,6 +204,12 @@ class TestHost extends Fake implements Host {
     bool edit = false,
   }) async {
     opened = files;
+  }
+
+  @override
+  Future<void> copyText(String text) async {
+    texts.add(text);
+    await slowText?.future;
   }
 
   @override

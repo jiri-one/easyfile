@@ -290,7 +290,10 @@ class _FileWindowState extends State<FileWindow> {
     active: side == i,
     activate: () => activatePanel(i),
     places: i == 0 ? Command.placesLeft : Command.placesRight,
-    run: run,
+    run: (command) {
+      activatePanel(i);
+      run(command);
+    },
     save: _save,
   );
 

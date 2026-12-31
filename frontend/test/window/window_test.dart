@@ -12,21 +12,6 @@ import 'package:material_ui/material_ui.dart' hide ConnectionState;
 import '../panels/fakes.dart';
 import 'screen.dart';
 
-List<String> clipboardTexts(WidgetTester tester) {
-  final copied = <String>[];
-  final messenger = tester.binding.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    if (call.method == 'Clipboard.setData') {
-      copied.add((call.arguments as Map)['text'] as String);
-    }
-    return null;
-  });
-  addTearDown(
-    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-  );
-  return copied;
-}
-
 void main() {
   testWidgets(
     'navigate panels and tabs, restore history and show hidden entries',
@@ -373,59 +358,12 @@ void main() {
     expect(tester.getTopRight(path).dx, closeTo(field.dx, 8));
   });
 
-  testWidgets('a mouse that rests on a cut name shows all of it', (
-    tester,
-  ) async {
-    final extension = '2.${'extension' * 4}';
-    final names = [
-      for (var i = 10; i < 90; i++) '$i ${'very long name ' * 8}end.mkv',
-    ];
-    final s = Screen();
-    s.client.entries = [
-      for (final name in ['1.txt', extension, ...names]) file(name),
-    ];
-    await s.show(tester);
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer();
-    addTearDown(mouse.removePointer);
-    Future<void> rest(String name) async {
-      final stem = name.substring(0, name.lastIndexOf('.'));
-      await mouse.moveTo(tester.getCenter(find.text(stem).first));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
-    }
-
-    final hint = find.byWidgetPredicate(
-      (widget) =>
-          widget is RichText &&
-          ['1.txt', extension, ...names].contains(widget.text.toPlainText()),
-    );
-    await rest('1.txt');
-    expect(hint, findsNothing);
-    await rest(extension);
-    expect(find.text(extension), findsOneWidget);
-    await rest(names[2]);
-    expect(hint, findsOneWidget);
-    expect(find.text(names[2]), findsOneWidget);
-
-    await press(tester, LogicalKeyboardKey.arrowDown);
-    expect(hint, findsNothing);
-    await rest(names[3]);
-    expect(find.text(names[3]), findsOneWidget);
-    await press(tester, LogicalKeyboardKey.pageDown);
-    expect(find.textContaining('10 very long name'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pumpAndSettle();
-    expect(hint, findsNothing);
-  });
-
   testWidgets('the location of a folder is copied the way it can be typed', (
     tester,
   ) async {
     const message = 'Location copied to clipboard';
-    final copied = clipboardTexts(tester);
     final s = Screen();
+    final copied = s.host.texts;
     s.backend.peers['c1'] = const Connection(
       id: 'c1',
       kind: ConnectionKind.easyfile,
@@ -456,12 +394,69 @@ void main() {
     expect(copied, hasLength(3));
     expect(find.text(message), findsOneWidget);
     expect(s.host.clipboard, isNull);
+    await press(tester, LogicalKeyboardKey.keyM, alt: true);
+    await tester.ensureVisible(find.text('Copy location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copy location'));
+    await tester.pumpAndSettle();
+    expect(copied, hasLength(4));
+  });
+
+  testWidgets('a path copies itself, its buttons and the other panel do not', (
+    tester,
+  ) async {
+    final s = Screen();
+    s.settings.panels = [
+      {},
+      {
+        'tabs': [const Location('/other/place').toJson()],
+      },
+    ];
+    await s.show(tester);
+    for (final button in ['..', '/']) {
+      final finder = find.widgetWithText(TextButton, button).first;
+      await tester.tap(finder, buttons: kSecondaryMouseButton);
+      await tester.longPress(finder);
+      await tester.pumpAndSettle();
+    }
+    expect(s.host.texts, isEmpty);
+    final path = find.descendant(
+      of: find.byType(PanelView).first,
+      matching: find.text('home'),
+    );
+    final hold = await tester.startGesture(tester.getCenter(path.last));
+    await press(tester, LogicalKeyboardKey.tab);
+    await tester.pump(const Duration(milliseconds: 500));
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(s.host.texts, ['/home']);
+  });
+
+  testWidgets('another folder does not say that its location was copied', (
+    tester,
+  ) async {
+    final s = Screen();
+    await s.show(tester);
+    final message = find.text('Location copied to clipboard');
+    Future<void> copy() =>
+        press(tester, LogicalKeyboardKey.keyC, ctrl: true, shift: true);
+    await copy();
+    expect(message, findsOneWidget);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(message, findsNothing);
+    final slow = s.host.slowText = Completer<void>();
+    await copy();
+    await press(tester, LogicalKeyboardKey.backspace);
+    slow.complete();
+    await tester.pumpAndSettle();
+    expect(s.host.texts, ['/home', '/home/Projects']);
+    expect(message, findsNothing);
   });
 
   testWidgets('a copied location leaves the keys in the command line', (
     tester,
   ) async {
-    final copied = clipboardTexts(tester);
     final s = Screen();
     await s.show(tester);
     await press(tester, LogicalKeyboardKey.keyE, ctrl: true);
@@ -472,7 +467,7 @@ void main() {
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    expect(copied, ['/home']);
+    expect(s.host.texts, ['/home']);
     expect(tester.testTextInput.isVisible, isTrue);
     expect(find.text('du -sh '), findsOneWidget);
   });
@@ -480,7 +475,6 @@ void main() {
   testWidgets('a phone copies the location when the path is held', (
     tester,
   ) async {
-    final copied = clipboardTexts(tester);
     final s = Screen();
     s.settings.panels = [
       {
@@ -488,15 +482,21 @@ void main() {
       },
     ];
     await s.show(tester, size: const Size(384, 832), scale: 1.2);
+    final path = find.text('Trip').last;
     for (final size in const [Size(384, 832), Size(590, 330)]) {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
-      await tester.longPress(find.text('Trip').last);
+      await tester.longPress(path);
       await tester.pumpAndSettle();
-      expect(copied.removeLast(), '/storage/emulated/0/Trip');
+      expect(s.host.texts.removeLast(), '/storage/emulated/0/Trip');
       expect(find.text('Location copied to clipboard'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
     }
+    await tester.tap(path);
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Location copied to clipboard'), findsNothing);
   });
 
   testWidgets('Enter in the path returns keys to the panel', (tester) async {
