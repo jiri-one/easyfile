@@ -87,8 +87,8 @@ func (p *plan) restoreCheckpoint() error {
 			found++
 		}
 	}
-	if found > point.Count {
-		// A file has come back that the last run did not see. The position has passed it, and its copy can still be damaged.
+	if found > point.Count || end == 0 {
+		// The position would vouch for a file that has come back unseen, or for files that this run writes again.
 		point, end = Checkpoint{Parts: point.Parts}, 0
 	}
 	for i, t := range p.items {

@@ -495,3 +495,28 @@ func TestNewFolderMovesPositionBack(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSyncDropsAPositionWithoutItsItem(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	for _, name := range []string{from + "/a", from + "/b", to + "/a"} {
+		must(t, os.WriteFile(name, []byte("data"), 0600))
+		must(t, os.Chtimes(name, time.Unix(1, 0), time.Unix(1, 0)))
+	}
+	disk := &brokenPlace{FS: &local.FS{}, name: to + "/b", err: syscall.EIO}
+	run := &testRun{disk: disk.FS, other: disk}
+	spec := job(api.Sync, to, from+"/a", from+"/b")
+	spec.Base, spec.Dest.FS = &api.Location{Path: from}, "other"
+	p, err := scan(t.Context(), run, spec, run, Options{Resume: true, Confirmed: Checkpoint{Next: "b", Count: 1}})
+	must(t, err)
+	must(t, p.restoreCheckpoint())
+
+	// This run writes everything again, and another power cut can come before its first checkpoint.
+	must(t, os.Truncate(to+"/a", 2))
+	run.errors, disk.name = nil, ""
+	_, err = Run(t.Context(), run, spec, run, Options{Resume: true, Confirmed: p.options.Confirmed})
+	must(t, err)
+	got, err := os.ReadFile(to + "/a")
+	if err != nil || string(got) != "data" || len(run.errors) > 0 {
+		t.Fatal(string(got), err, run.errors)
+	}
+}
