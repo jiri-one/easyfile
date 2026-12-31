@@ -34,6 +34,18 @@ func (t *task) waitForUser() error {
 	return t.ctx.Err()
 }
 
+func (r *record) accept(answer api.Answer) {
+	r.Answer = answer
+	r.Job.State = api.Running
+	r.Planned = true
+	for name, target := range r.Approved {
+		if target.Choice(answer, name) == api.Skip {
+			r.Job.Skipped = true
+			break
+		}
+	}
+}
+
 func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Answer, error) {
 	t.manager.mu.Lock()
 	defer t.manager.mu.Unlock()
@@ -64,8 +76,7 @@ func (t *task) Plan(count, bytes int64, conflicts operations.Conflicts) (api.Ans
 		next.Job.ConflictCount = int64(len(conflicts.Targets))
 		next.Job.State = api.Asking
 	} else {
-		next.Job.State = api.Running
-		next.Planned = true
+		next.accept(next.Answer)
 	}
 	next.Items, next.Gone = int(count), 0
 	if t.Planned {

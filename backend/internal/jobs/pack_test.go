@@ -186,3 +186,16 @@ func TestRestartDuringLastFlushOfAnArchive(t *testing.T) {
 		t.Fatal(z.File)
 	}
 }
+
+func TestSkippedArchive(t *testing.T) {
+	dir := t.TempDir()
+	m := manager(t, t.TempDir())
+	check(t, os.WriteFile(dir+"/data", []byte("new"), 0600))
+	check(t, os.WriteFile(dir+"/out.zip", []byte("old"), 0600))
+	job, err := m.Start("", api.JobSpec{Kind: api.Pack, Sources: []api.Location{{Path: dir + "/data"}},
+		Dest: &api.Location{Path: dir + "/out.zip"}, Conflicts: api.Skip})
+	check(t, err)
+	if done := wait(t, m, job.ID, api.Done); !done.Skipped || done.ErrorCount != 0 || read(dir+"/out.zip") != "old" {
+		t.Fatal(done)
+	}
+}

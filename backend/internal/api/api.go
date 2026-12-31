@@ -132,6 +132,7 @@ type Answer struct {
 }
 
 type Job struct {
+	Skipped       bool       `json:"skipped,omitempty"`
 	Flushing      bool       `json:"flushing,omitempty"`
 	ID            string     `json:"id"`
 	Kind          JobKind    `json:"kind"`

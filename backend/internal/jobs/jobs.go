@@ -527,10 +527,8 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 				return invalid
 			}
 		}
-		next.Answer = answer
-		next.Planned = true
+		next.accept(answer)
 		next.Job.ConflictCount = 0
-		next.Job.State = api.Running
 		next.Job.Conflicts = []api.Conflict{}
 	default:
 		return invalid

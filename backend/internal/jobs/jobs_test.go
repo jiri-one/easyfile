@@ -94,7 +94,7 @@ func TestConflictBeforeFirstWriteAndRestart(t *testing.T) {
 	answer := api.Answer{Conflicts: api.Skip, Files: map[string]api.Resolution{"b": api.Overwrite}}
 	check(t, m.Action("", job.ID, "answer", answer))
 	done := wait(t, m, job.ID, api.Done)
-	if done.ErrorCount != 1 || done.Errors[0].Code != files.Exists {
+	if done.Skipped || done.ErrorCount != 1 || done.Errors[0].Code != files.Exists {
 		t.Fatal(done)
 	}
 	for name, want := range map[string]string{"a": "late", "b": "new"} {
@@ -239,7 +239,7 @@ func TestRestartKeepsSkippedSource(t *testing.T) {
 	m = manager(t, dir)
 	m.Restart()
 	done := wait(t, m, "skipped", api.Done)
-	if done.ErrorCount != 0 || done.Files.Done != 1 || undoable(t, m) != "" {
+	if !done.Skipped || done.ErrorCount != 0 || done.Files.Done != 1 || undoable(t, m) != "" {
 		t.Fatal(done)
 	}
 	for _, name := range []string{"/file", "/out/file"} {
@@ -442,7 +442,7 @@ func TestConflictLimitAndSkippedRemainder(t *testing.T) {
 	}
 	check(t, m.Action("", job.ID, "answer", api.Answer{Conflicts: api.Skip}))
 	done := wait(t, m, job.ID, api.Done)
-	if done.ErrorCount != 0 || done.ConflictCount != 0 || done.Files.Done != 1004 {
+	if !done.Skipped || done.ErrorCount != 0 || done.ConflictCount != 0 || done.Files.Done != 1004 {
 		t.Fatal(done)
 	}
 	all, err := os.ReadDir(src)

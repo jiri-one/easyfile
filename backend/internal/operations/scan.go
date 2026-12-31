@@ -390,7 +390,7 @@ func (p *plan) decide(answer api.Answer) error {
 		if item.existing != nil && !item.skip && !item.replace {
 			old := item.existing.Entry
 			rel := item.relative()
-			choice := p.conflicts.Targets[rel].choice(answer, rel)
+			choice := p.conflicts.Targets[rel].Choice(answer, rel)
 			switch {
 			case item.entry.Kind == files.Dir && old.Kind == files.Dir:
 			case choice == api.Skip:

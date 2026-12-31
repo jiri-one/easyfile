@@ -22,7 +22,7 @@ type Conflicts struct {
 	Targets   map[string]Approval
 }
 
-func (a Approval) choice(answer api.Answer, name string) api.Resolution {
+func (a Approval) Choice(answer api.Answer, name string) api.Resolution {
 	choice := answer.Conflicts
 	if one, ok := answer.Files[name]; ok {
 		choice = one
@@ -149,7 +149,7 @@ func (p *plan) previous(rel string) api.Resolution {
 		if p.spec.Kind == api.Sync {
 			return api.Overwrite
 		}
-		return approved.choice(p.options.Answer, rel)
+		return approved.Choice(p.options.Answer, rel)
 	}
 	return ""
 }
