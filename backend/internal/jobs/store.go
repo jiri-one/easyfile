@@ -181,6 +181,8 @@ func (m *Manager) Restart() {
 		}
 		if t.Keys == nil {
 			t.Keys = m.keys()
+			// Version 0.2.3 forgot what the first attempt had skipped.
+			t.Job.Skipped = len(t.Retry) > 0 || t.RetryLog.Pages > 0
 			t.saveState()
 		}
 		if err := t.restart(); err != nil {

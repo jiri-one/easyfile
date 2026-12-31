@@ -425,22 +425,32 @@ func TestSkipOutlivesCancelledRetry(t *testing.T) {
 }
 
 func TestLegacySkip(t *testing.T) {
-	state, dir, out := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, name := range []string{dir + "/skipped", dir + "/failed", out + "/failed"} {
-		check(t, os.WriteFile(name, nil, 0600))
+	for _, interrupted := range []bool{false, true} {
+		state, dir, out := t.TempDir(), t.TempDir(), t.TempDir()
+		for _, name := range []string{dir + "/skipped", dir + "/failed", out + "/failed"} {
+			check(t, os.WriteFile(name, nil, 0600))
+		}
+		old := record{Spec: orderSpec(api.Move, dir+"/skipped", out),
+			Job: api.Job{ID: "old", Started: 1, Finished: time.Now().UnixNano(), State: api.Done, ErrorCount: 1}}
+		old.Spec.Sources = append(old.Spec.Sources, api.Location{Path: dir + "/failed"})
+		old.Failed = []operations.Failure{{Location: old.Spec.Sources[1]}}
+		if interrupted {
+			old.Job = api.Job{ID: "old", Started: 2, State: api.Scanning}
+			old.Retry, old.Failed = old.Failed, nil
+		}
+		check(t, config.Save(state+"/jobs/old.json", old))
+		m := manager(t, state)
+		if interrupted {
+			m.Restart()
+		} else {
+			check(t, m.Action("", "old", "retry", api.Answer{}))
+		}
+		wait(t, m, "old", api.Asking)
+		next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
+		check(t, m.Action("", "old", "answer", api.Answer{Conflicts: api.Overwrite}))
+		wait(t, m, "old", api.Done)
+		unfinished(t, m, next)
 	}
-	old := record{Spec: orderSpec(api.Move, dir+"/skipped", out),
-		Job: api.Job{ID: "old", Started: 1, Finished: time.Now().UnixNano(), State: api.Done, ErrorCount: 1}}
-	old.Spec.Sources = append(old.Spec.Sources, api.Location{Path: dir + "/failed"})
-	old.Failed = []operations.Failure{{Location: old.Spec.Sources[1]}}
-	check(t, config.Save(state+"/jobs/old.json", old))
-	m := manager(t, state)
-	check(t, m.Action("", "old", "retry", api.Answer{}))
-	wait(t, m, "old", api.Asking)
-	next := startOrder(t, m, "", orderSpec(api.Delete, dir, ""))
-	check(t, m.Action("", "old", "answer", api.Answer{Conflicts: api.Overwrite}))
-	wait(t, m, "old", api.Done)
-	unfinished(t, m, next)
 }
 
 func TestInterruptedLegacyRemoval(t *testing.T) {
