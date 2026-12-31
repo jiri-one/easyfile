@@ -635,12 +635,13 @@ void main() {
     },
   );
 
-  testWidgets('a job that may have run says so and a deletion cannot repeat', (
+  testWidgets('a job that may have run says so and can start again', (
     tester,
   ) async {
     backend.jobs = [
       job(JobState.failed, error: 'uncertain'),
       job(JobState.failed, id: '2', kind: JobKind.delete, error: 'uncertain'),
+      job(JobState.failed, id: '3', undo: 'move', error: 'uncertain'),
     ];
     final context = await mount(tester, backend);
     showJobs(context);

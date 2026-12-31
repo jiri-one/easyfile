@@ -43,11 +43,13 @@ bool _needsAttention(Job job) =>
     job.state == JobState.failed || job.errorCount > 0;
 
 // A stopped deletion could take files that were added since it was confirmed.
-bool _canGoOn(Job job) => job.state == JobState.done
-    ? job.errorCount > 0
-    : job.kind != JobKind.delete ||
-          job.state == JobState.failed &&
-              job.errors.firstOrNull?.code == ErrorCode.unfinished;
+bool _canGoOn(Job job) =>
+    job.undo == null &&
+    (job.state == JobState.done
+        ? job.errorCount > 0
+        : job.kind != JobKind.delete ||
+              job.state == JobState.failed &&
+                  job.errors.firstOrNull?.code == ErrorCode.unfinished);
 
 mixin _LiveJobs<T extends StatefulWidget> on State<T> {
   late final backend = Services.of(context).backend;
