@@ -108,6 +108,7 @@ type life struct {
 	*local.FS
 	*fragile
 	remove    string
+	ordered   chan struct{}
 	left      atomic.Int64
 	faults    int // in a thousand operations
 	active    sync.RWMutex
@@ -115,6 +116,9 @@ type life struct {
 }
 
 func (d *life) Resolve(_ context.Context, loc api.Location) (files.FS, error) {
+	if d.ordered != nil {
+		<-d.ordered
+	}
 	if loc.Path == d.remove {
 		return d.FS, nil
 	}
@@ -146,7 +150,10 @@ func (d *life) do(ctx context.Context, action func() error) error {
 	if err := d.tick(ctx); err != nil {
 		return err
 	}
-	d.active.RLock()
+	// Put may call Stat while the power cut waits for Put to return.
+	if !d.active.TryRLock() {
+		return context.Canceled
+	}
 	defer d.active.RUnlock()
 	if d.broken() {
 		return syscall.EIO

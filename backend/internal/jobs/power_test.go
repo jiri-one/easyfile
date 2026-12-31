@@ -209,10 +209,12 @@ func (x *trial) live(cuts int, retry bool) {
 	}
 	switch {
 	case x.job.ID == "":
+		d.ordered = make(chan struct{})
 		x.job, err = m.Start("", x.spec)
 		if err == nil && d.remove != "" {
 			x.removal, err = m.Start("", orderSpec(api.Delete, x.from, ""))
 		}
+		close(d.ordered)
 	case retry:
 		err = m.Action("", x.job.ID, "retry", api.Answer{})
 	default:
