@@ -159,6 +159,8 @@ func (m *Manager) start(rec record) (api.Job, error) {
 	m.order(&rec)
 	t := &task{manager: m, record: rec}
 	if err := t.create(); err != nil {
+		// The record can be complete even though it could not be flushed.
+		os.Remove(m.path(job.ID))
 		if rec.Undo != nil || spec.Kind != api.Delete && spec.Kind != api.Trash || files.CodeOf(err) != files.NoSpace {
 			return api.Job{}, err
 		}
@@ -470,7 +472,7 @@ func (m *Manager) apply(t *task, action string, answer api.Answer) error {
 			if d := next.Remote; d != nil {
 				// A lost first reply can leave the cancelled order under its original request ID.
 				next.Request = rand.Text()
-				next.Remote = &mirror{Machine: d.Machine, Issuer: d.Issuer}
+				next.Remote = &mirror{Machine: d.Machine, Key: d.Key, Issuer: d.Issuer}
 				if d.Push {
 					next.Remote.Machine, next.Remote.Issuer = d.Issuer, d.Machine
 				}

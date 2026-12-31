@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -245,4 +246,84 @@ func TestRemoteRetryBehindLocalJob(t *testing.T) {
 	waitJob(t, pc, copy.ID, api.Cancelled)
 	call(t, pc, "POST", "jobs/"+move.ID+"/retry", "", 204)
 	waitJob(t, pc, move.ID, api.Asking)
+}
+
+func writeFiles(t *testing.T, contents string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := os.WriteFile(name, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWaitingRemovalKeepsItsMachine(t *testing.T) {
+	pc, nas, other := testServer(t), testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	from, to := t.TempDir(), t.TempDir()
+	writeFiles(t, "data", from+"/data", to+"/data")
+	first := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{Path: to}})
+	waitJob(t, pc, first.ID, api.Asking)
+	removal := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Delete, Queue: true, Sources: []api.Location{{FS: id, Path: from}}})
+	call(t, pc, "DELETE", "connections/"+id, "", 204)
+	if again := connectPeer(t, pc, other, "nas", true); again != id {
+		t.Fatal(again)
+	}
+	call(t, pc, "POST", "jobs/"+first.ID+"/cancel", "", 204)
+	done := waitJob(t, pc, removal.ID, api.Failed)
+	if done.Errors[0].Code != files.NotFound || len(other.Jobs.List("")) != 0 {
+		t.Fatal(done)
+	}
+}
+
+func TestUndoChecksAgainAfterAJobOnItsMachine(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	from, other, to := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, "copied", from+"/data")
+	writeFiles(t, "moved later", other+"/data")
+	cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}})
+	move := postJob(t, nas, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: other + "/data"}}, Dest: &api.Location{Path: to}})
+	waitJob(t, nas, move.ID, api.Asking)
+	undo := postJob(t, pc, "undo", nil)
+	waitJob(t, pc, undo.ID, api.Waiting)
+	if err := nas.Jobs.Action("", move.ID, "answer", api.Answer{Conflicts: api.Overwrite}); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, nas, move.ID, api.Done)
+	done := waitJob(t, pc, undo.ID, api.Done)
+	data, err := os.ReadFile(to + "/data")
+	if len(done.Errors) != 1 || done.Errors[0].Code != files.Changed || string(data) != "moved later" {
+		t.Fatal(done, string(data), err)
+	}
+}
+
+func TestRemovalUnderAnotherNameWaitsForUndo(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	id := connectPeer(t, pc, nas, "nas", true)
+	root, from, to := t.TempDir(), t.TempDir(), t.TempDir()
+	pc.Dirs.MountInfo = t.TempDir() + "/mounts"
+	writeFiles(t, "1 0 0:1 / "+root+" rw - nfs4 127.0.0.1:"+root+" rw\n", pc.Dirs.MountInfo)
+	writeFiles(t, "data", root+"/data", from+"/held", to+"/held")
+	if err := os.Mkdir(root+"/box", 0700); err != nil {
+		t.Fatal(err)
+	}
+	call(t, pc, "POST", "rename", fmt.Sprintf(`{"from":%q,"to":%q}`, root+"/data", root+"/box/data"), 204)
+	held := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/held"}}, Dest: &api.Location{Path: to}})
+	waitJob(t, pc, held.ID, api.Asking)
+	undo := postJob(t, pc, "undo?queue=1", nil)
+	removal := postJob(t, pc, "jobs", &api.JobSpec{Kind: api.Delete, Sources: []api.Location{{FS: id, Path: root + "/box"}}})
+	waitJob(t, pc, removal.ID, api.Waiting)
+	call(t, pc, "POST", "jobs/"+held.ID+"/cancel", "", 204)
+	waitJob(t, pc, undo.ID, api.Done)
+	waitJob(t, pc, removal.ID, api.Done)
+	if _, err := os.Stat(root + "/data"); err != nil {
+		t.Fatal(err)
+	}
 }

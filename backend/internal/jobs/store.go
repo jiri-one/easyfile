@@ -343,11 +343,23 @@ func (m *Manager) Undoable() (*api.Undo, error) {
 	return &api.Undo{Kind: last.Kind, Count: cmp.Or(last.Count, len(last.Steps))}, nil
 }
 
-func (m *Manager) Undo(queue bool) (api.Job, error) {
-	return m.UndoJob("", "", "", queue)
+// UndoPlaces lets the caller look for other names without holding up the jobs.
+func (m *Manager) UndoPlaces() (places []api.Location) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i, _ := m.nextUndo(); i >= 0 {
+		for _, step := range m.undo[i].Steps {
+			places = append(places, step.Location, step.Original)
+		}
+	}
+	return places
 }
 
-func (m *Manager) UndoJob(owner, id, request string, queue bool) (api.Job, error) {
+func (m *Manager) Undo(queue bool, aliases ...api.Location) (api.Job, error) {
+	return m.UndoJob("", "", "", queue, aliases...)
+}
+
+func (m *Manager) UndoJob(owner, id, request string, queue bool, aliases ...api.Location) (api.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if (owner == "") != (id == "") || !m.known(owner) {
@@ -385,7 +397,7 @@ func (m *Manager) UndoJob(owner, id, request string, queue bool) (api.Job, error
 	for _, step := range last.Steps {
 		spec.Sources = append(spec.Sources, step.Location)
 	}
-	rec := record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo}
+	rec := record{Owner: owner, Request: request, Spec: spec, Undo: &last.Undo, Aliases: Aliases{Sources: aliases}}
 	if last.Machine != "" {
 		rec.Remote = &mirror{Machine: last.Machine, UndoID: last.JobID}
 	}

@@ -155,7 +155,9 @@ func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
-	job, err := s.Jobs.Undo(r.URL.Query().Get("queue") == "1")
+	spec := api.JobSpec{Sources: s.Jobs.UndoPlaces()}
+	aliases, _ := mount.Aliases(r.Context(), s.Dirs.MountInfo, s.net.connections.List(), spec, spec)
+	job, err := s.Jobs.Undo(r.URL.Query().Get("queue") == "1", aliases...)
 	respond(w, job, err)
 }
 

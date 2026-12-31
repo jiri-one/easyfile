@@ -48,6 +48,10 @@ func (c *Client) Trash(ctx context.Context, p string) (string, error) {
 			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
 		}
 	}()
+	if job.State == api.Waiting {
+		// The file has to be checked again after the job that is using it there.
+		return "", &files.Error{Code: files.Offline, Path: p}
+	}
 	for job.Finished == 0 {
 		select {
 		case <-ctx.Done():

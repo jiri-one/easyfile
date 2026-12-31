@@ -25,6 +25,7 @@ import (
 )
 
 type mirror struct {
+	Key         string   `json:",omitempty"`
 	After       []string `json:",omitempty"`
 	Queue       bool     `json:",omitempty"`
 	Machine, ID string
@@ -44,7 +45,8 @@ func route(spec api.JobSpec, peers Peers) *mirror {
 		return nil
 	}
 	from := spec.Sources[0].FS
-	if _, ok := peers.Peer(from); !ok {
+	source, ok := peers.Peer(from)
+	if !ok {
 		return nil
 	}
 	for _, src := range spec.Sources {
@@ -53,7 +55,7 @@ func route(spec api.JobSpec, peers Peers) *mirror {
 		}
 	}
 	if spec.Dest == nil || spec.Dest.FS == from {
-		return &mirror{Machine: from}
+		return &mirror{Machine: from, Key: source.Key}
 	}
 	if _, ok := peers.Peer(spec.Dest.FS); !ok {
 		return nil
@@ -287,6 +289,10 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 	runner, err := m.client(ctx, d.Machine)
 	if err != nil {
 		return job, err
+	}
+	// A new connection to another machine can take over the name of a removed one.
+	if d.Key != "" && m.machine(d.Machine) != "key:"+d.Key {
+		return job, notFound
 	}
 	if d.ID != "" {
 		err = runner.JSON(ctx, "GET", "jobs/"+d.ID, url.Values{"follow": {"1"}}, nil, &job)

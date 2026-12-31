@@ -92,7 +92,7 @@ func (p places) targets(dest api.Location, spec api.JobSpec) []string {
 			}
 		}
 		for _, src := range spec.Sources {
-			if name := path.Base(path.Clean(src.Path)); wanted[name] {
+			if name := path.Base(path.Clean(src.Path)); wanted[strings.ToLower(name)] {
 				return []string{name}
 			}
 		}
@@ -111,7 +111,8 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 		if _, ok := keys[loc.FS]; !ok {
 			keys[loc.FS] = m.machine(loc.FS)
 		}
-		return api.Location{FS: keys[loc.FS], Path: path.Clean(loc.Path)}
+		// Phones and USB sticks ignore case. Elsewhere a job can only wait needlessly.
+		return api.Location{FS: keys[loc.FS], Path: strings.ToLower(path.Clean(loc.Path))}
 	}
 	mode := readSource
 	if r.Spec.Kind == api.Move || r.removal() || r.Undo != nil {
@@ -158,7 +159,12 @@ func (m *Manager) visit(r *record, visit func(api.Location, access) bool, releva
 			continue
 		}
 		for _, name := range relevant.targets(dest, r.Spec) {
-			if visit(api.Location{FS: dest.FS, Path: path.Join(dest.Path, name)}, writeTarget) {
+			if visit(place(api.Location{FS: d.FS, Path: path.Join(d.Path, name)}), writeTarget) {
+				return
+			}
+		}
+		for name, renamed := range r.Names {
+			if !strings.Contains(name, "/") && visit(place(api.Location{FS: d.FS, Path: path.Join(d.Path, renamed)}), writeTarget) {
 				return
 			}
 		}

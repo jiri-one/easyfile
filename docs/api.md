@@ -252,7 +252,7 @@ Jobs run side by side. A new job waits for an earlier unfinished job in any of t
 
 A folder includes everything below it. A copy or move writes to the names its sources get in `dest`, including a supplied `name`. A `sync` writes to the relative paths below `dest`. A `pack` writes to the archive. An `unpack` writes to its whole destination folder, but two unpack jobs can run together. Two copies can read the same folder or write different names in the same folder. A file can arrive in a folder while a backup reads it.
 
-The backend compares paths. All EasyFile connections to one machine count as the same machine. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
+The backend compares paths without regard to case, because phones and USB sticks ignore it. All EasyFile connections to one machine count as the same machine. A folder mounted over NFS also counts under its path on the server. A link or bind mount can hide a match by giving a folder another name.
 
 With `"queue": true` in `POST /v1/jobs`, a job also waits for every earlier unfinished job of the same owner. Use `POST /v1/undo?queue=1` for the same effect on an undo. A retry takes a new place in the order in either mode. A waiting job can be paused, resumed or cancelled.
 

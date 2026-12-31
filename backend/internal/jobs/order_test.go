@@ -37,6 +37,8 @@ func TestJobPairs(t *testing.T) {
 	named.Spec.Name = "new"
 	numbered := job(api.Copy, "/one/a", "/out")
 	numbered.Spec.Sources = append(numbered.Spec.Sources, api.Location{Path: "/two/a"})
+	keepBoth := job(api.Copy, "/b", "/out")
+	keepBoth.Names = map[string]string{"b": "B (2)", "dir/c": "c (2)"}
 	sync := record{Spec: syncSpec("/from", "/to", "dir/a")}
 	undo := job(api.Move, "/out/a", "")
 	undo.Undo = &operations.Undo{Kind: "move", Steps: []operations.Step{{Original: api.Location{Path: "/a"}}}}
@@ -73,6 +75,10 @@ func TestJobPairs(t *testing.T) {
 		{"renamed", named, remove("/out/new"), end},
 		{"old name", named, remove("/out/b"), parallel},
 		{"numbered", numbered, remove("/out/a (2)"), end},
+		{"keep both", keepBoth, remove("/out/b (2)"), end},
+		{"keep both below", keepBoth, remove("/out/c (2)"), parallel},
+		{"another case", move, remove("/A"), clean},
+		{"another case of target", move, remove("/Out/X"), end},
 		{"sync path", sync, remove("/to/dir"), end},
 		{"sync basename", sync, remove("/to/a"), parallel},
 		{"sync source", sync, remove("/from"), clean},
@@ -305,6 +311,20 @@ func TestForgetWhileWaitingJobIsCancelled(t *testing.T) {
 	wait(t, m, next, api.Cancelled)
 }
 
+func TestFailedStartLeavesNoRecord(t *testing.T) {
+	state := t.TempDir()
+	m := manager(t, state)
+	// The record can be written here, but the folder cannot be opened to flush it.
+	check(t, os.Chmod(state+"/jobs", 0300))
+	_, err := m.Start("", orderSpec(api.Delete, t.TempDir(), ""))
+	check(t, os.Chmod(state+"/jobs", 0700))
+	left, readErr := os.ReadDir(state + "/jobs")
+	check(t, readErr)
+	if err == nil || len(left) != 0 {
+		t.Fatal(err, left)
+	}
+}
+
 func TestLegacyAfter(t *testing.T) {
 	state, dir, out := t.TempDir(), t.TempDir(), t.TempDir()
 	check(t, os.WriteFile(dir+"/data", []byte("new"), 0600))
@@ -391,7 +411,7 @@ func TestLargeSelectionOrder(t *testing.T) {
 	}
 	move.Sources = append(move.Sources, api.Location{Path: "/other/last"})
 	m := Manager{jobs: map[string]*task{"move": {record: record{Spec: move, Job: api.Job{Started: 1}}}}}
-	for _, name := range []string{"/from", "/other/last", "/to", "/to/object (2)", "/to/last/child", "/to/extra", "/else"} {
+	for _, name := range []string{"/from", "/other/last", "/to", "/to/object (2)", "/to/Last/child", "/to/extra", "/else"} {
 		r := record{Spec: orderSpec(api.Delete, name, "")}
 		m.order(&r)
 		guard, wait := r.Behind["move"]
