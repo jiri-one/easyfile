@@ -340,6 +340,9 @@ func rename(ctx context.Context, from, to, replace string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return unix.Rename(from, to)
 }
 

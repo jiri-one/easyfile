@@ -167,11 +167,6 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", files.Wrap(path, err)
 	}
-	var current files.Details
-	Identify(&current, info, nil, p)
-	if want := files.Replacement(ctx, true); want != "*" && !current.MatchesIdentity(want) {
-		return "", &files.Error{Code: files.Changed, Path: path}
-	}
 	if info.IsDir() {
 		if err := f.checkMounts(path); err != nil {
 			return "", err
@@ -223,6 +218,12 @@ func (f *FS) Trash(ctx context.Context, path string) (string, error) {
 		}
 		if err == nil {
 			err = syncDir(meta)
+		}
+		if want := files.Replacement(ctx, true); err == nil && want != "*" {
+			var now files.Details
+			if now, err = f.Stat(ctx, path); err == nil && !now.MatchesIdentity(want) {
+				err = &files.Error{Code: files.Changed, Path: path}
+			}
 		}
 		if err == nil {
 			err = f.Announce(rename(ctx, p, b.dir+"/files/"+name, ""), p)

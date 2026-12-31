@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
+	"github.com/jiri-one/easyfile/backend/internal/files/fusetest"
 )
 
 func must(t *testing.T, err error) {
@@ -222,6 +224,50 @@ func TestResumeEmptyPartButNeverWriteThroughAnotherName(t *testing.T) {
 	must(t, os.Symlink(target, part))
 	if err := disk.DropPartial(t.Context(), target, "id"); err == nil {
 		t.Fatal("accepted a symlink")
+	}
+}
+
+type oldRename struct {
+	fs.LoopbackNode
+	called func()
+}
+
+func (n *oldRename) Rename(ctx context.Context, name string, parent fs.InodeEmbedder, target string, flags uint32) syscall.Errno {
+	if flags != 0 {
+		n.called()
+		return syscall.EOPNOTSUPP
+	}
+	return n.LoopbackNode.Rename(ctx, name, parent, target, flags)
+}
+
+func TestCancelledRenameOnSimpleDisk(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	below, disk := fusetest.Mount(t, 0, func(root *fs.LoopbackRoot) fs.InodeEmbedder {
+		return &oldRename{LoopbackNode: fs.LoopbackNode{RootData: root}, called: cancel}
+	})
+	must(t, os.WriteFile(below+"/file", nil, 0600))
+	err := (&FS{}).Rename(ctx, disk+"/file", disk+"/other", false)
+	if _, e := os.Stat(below + "/file"); e != nil || !errors.Is(err, context.Canceled) {
+		t.Fatal(err, e)
+	}
+}
+
+func TestFileReplacedWhileLookingForTrash(t *testing.T) {
+	dir := t.TempDir()
+	name := dir + "/file"
+	must(t, os.WriteFile(name, nil, 0600))
+	disk := &FS{}
+	old, err := disk.Stat(t.Context(), name)
+	must(t, err)
+	disk.Storage = func() []string {
+		os.WriteFile(name, []byte("other"), 0600)
+		return []string{dir}
+	}
+	_, err = disk.Trash(files.WithReplacement(t.Context(), old.Identity()), name)
+	left, _ := os.ReadDir(dir + "/.Trash-easyfile/info")
+	if _, e := os.Stat(name); e != nil || files.CodeOf(err) != files.Changed || len(left) != 0 {
+		t.Fatal(err, e, left)
 	}
 }
 
