@@ -18,6 +18,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	"github.com/jiri-one/easyfile/backend/internal/jobs"
 )
 
 func connectPeer(t *testing.T, pc, other *Server, name string, reachable bool) string {
@@ -173,7 +174,7 @@ func TestCancelBeforeDispatch(t *testing.T) {
 		Sources: []api.Location{{FS: c.ID, Path: other.Dirs.Home + "/file"}},
 		Dest:    &api.Location{FS: c.ID, Path: other.Dirs.Home + "/dest"},
 	}
-	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +223,7 @@ func TestInterruptedDownload(t *testing.T) {
 		spec := api.JobSpec{
 			Kind: api.Copy, Sources: []api.Location{{FS: id, Path: name}}, Dest: &api.Location{Path: pc.Dirs.Home},
 		}
-		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +257,7 @@ func TestUnpackNeedsReachableSource(t *testing.T) {
 	to := connectPeer(t, pc, b, "nas", false)
 	spec := api.JobSpec{Kind: api.Unpack, Sources: []api.Location{{FS: from, Path: a.Dirs.Home + "/f.zip"}},
 		Dest: &api.Location{FS: to, Path: b.Dirs.Home}}
-	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +299,7 @@ func TestDirectSelectionReusesConnections(t *testing.T) {
 		}
 		spec.Sources = append(spec.Sources, api.Location{FS: from, Path: name})
 	}
-	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +331,7 @@ func TestCancelAfterLostReply(t *testing.T) {
 			}
 			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}},
 				Dest: &api.Location{FS: to, Path: target.Dirs.Home + "/out"}}
-			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -374,7 +375,7 @@ func TestCancelWhenRunnerIsOff(t *testing.T) {
 	id := connectPeer(t, pc, target, "nas", true)
 	off.Store(true)
 	job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Delete,
-		Sources: []api.Location{{FS: id, Path: target.Dirs.Home + "/file"}}}, "", pc.net.connections)
+		Sources: []api.Location{{FS: id, Path: target.Dirs.Home + "/file"}}}, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +410,7 @@ func TestMoveOntoSameFolderWithTicket(t *testing.T) {
 		}
 		spec := api.JobSpec{Kind: api.Move, Conflicts: api.Overwrite,
 			Sources: []api.Location{{FS: from, Path: dir + "/item"}, {FS: from, Path: dir + "/folder"}}, Dest: &api.Location{FS: to, Path: dir}}
-		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+		job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -444,7 +445,7 @@ func TestFinishedJobUsesLocalClockAndCanBeForgotten(t *testing.T) {
 		writeJSON(w, api.Job{ID: "test", Kind: api.Copy, State: api.Done, Started: 1, Finished: 2, ErrorCount: 1})
 	})
 	id := connectPeer(t, pc, target, "nas", true)
-	job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: id, Path: "/x"}}, Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: id, Path: "/x"}}, Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +538,7 @@ func TestDirectCancellationAfterDispatch(t *testing.T) {
 			from := connectPeer(t, pc, source, "phone", true)
 			to := connectPeer(t, pc, target, "nas", true)
 			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}}, Dest: &api.Location{FS: to, Path: target.Dirs.Home}}
-			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -589,7 +590,7 @@ func TestRevocationAfterForgettingAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}}, Dest: &api.Location{FS: to, Path: target.Dirs.Home}}
-	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +679,7 @@ func TestDirectRetryAfterLostReply(t *testing.T) {
 			to := connectPeer(t, pc, runner, "nas", true)
 			spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: from, Path: source.Dirs.Home + "/file"}},
 				Dest: &api.Location{FS: to, Path: runner.Dirs.Home}}
-			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -727,7 +728,7 @@ func TestFollowChecksJobBeforePublishing(t *testing.T) {
 		t.Helper()
 		replies <- reply
 		job, err := pc.Jobs.Submit("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{FS: id, Path: "/file"}},
-			Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections)
+			Dest: &api.Location{FS: id, Path: "/out"}}, "", pc.net.connections, jobs.Aliases{})
 		if err != nil {
 			t.Fatal(err)
 		}

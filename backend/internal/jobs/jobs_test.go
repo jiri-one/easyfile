@@ -195,7 +195,7 @@ func TestRestartMidDirectory(t *testing.T) {
 			if kind == api.Move && !os.IsNotExist(err) || kind == api.Copy && err != nil {
 				t.Fatalf("source after %s: %v", kind, err)
 			}
-			undo, err := m.Undo()
+			undo, err := m.Undo(false)
 			check(t, err)
 			reversed := wait(t, m, undo.ID, api.Done)
 			if reversed.ErrorCount != 0 {
@@ -309,7 +309,7 @@ func TestUndoPreservesReplacedOutput(t *testing.T) {
 		wait(t, m, job.ID, api.Done)
 		check(t, os.Rename(out+"/in", out+"/previous"))
 		check(t, os.WriteFile(out+"/in", []byte("two"), 0600))
-		reverse, err := m.Undo()
+		reverse, err := m.Undo(false)
 		check(t, err)
 		done := wait(t, m, reverse.ID, api.Done)
 		data, err := os.ReadFile(out + "/in")
@@ -331,10 +331,10 @@ func TestOneUndoAtATime(t *testing.T) {
 	undo := operations.Undo{Kind: "mkdir", Steps: []operations.Step{{Location: api.Location{Path: dir}, Identity: info.Identity()}}}
 	m.Remember(undo)
 	m.Remember(undo)
-	_, err = m.Undo()
+	_, err = m.Undo(false)
 	check(t, err)
 	<-disk.ready
-	if _, err := m.Undo(); files.CodeOf(err) != files.Busy {
+	if _, err := m.Undo(false); files.CodeOf(err) != files.Busy {
 		t.Fatal(err)
 	}
 }

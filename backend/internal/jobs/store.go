@@ -343,8 +343,8 @@ func (m *Manager) Undoable() (*api.Undo, error) {
 	return &api.Undo{Kind: last.Kind, Count: cmp.Or(last.Count, len(last.Steps))}, nil
 }
 
-func (m *Manager) Undo() (api.Job, error) {
-	return m.UndoJob("", "", "", false)
+func (m *Manager) Undo(queue bool) (api.Job, error) {
+	return m.UndoJob("", "", "", queue)
 }
 
 func (m *Manager) UndoJob(owner, id, request string, queue bool) (api.Job, error) {

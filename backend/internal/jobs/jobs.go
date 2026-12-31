@@ -102,14 +102,10 @@ func publicSources(sources []api.Location) []api.Location {
 }
 
 func (m *Manager) Start(owner string, spec api.JobSpec) (api.Job, error) {
-	return m.Submit(owner, spec, "", nil)
+	return m.Submit(owner, spec, "", nil, Aliases{})
 }
 
-func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers Peers) (api.Job, error) {
-	return m.SubmitMapped(owner, spec, request, peers, Aliases{})
-}
-
-func (m *Manager) SubmitMapped(owner string, spec api.JobSpec, request string, peers Peers, aliases Aliases) (api.Job, error) {
+func (m *Manager) Submit(owner string, spec api.JobSpec, request string, peers Peers, aliases Aliases) (api.Job, error) {
 	if err := operations.Validate(spec); err != nil {
 		return api.Job{}, err
 	}

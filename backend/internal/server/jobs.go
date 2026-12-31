@@ -95,7 +95,7 @@ func (s *Server) startJob(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	job, err := s.Jobs.SubmitMapped(owner, spec, r.URL.Query().Get("request"), s.net.connections, aliases)
+	job, err := s.Jobs.Submit(owner, spec, r.URL.Query().Get("request"), s.net.connections, aliases)
 	respondJob(w, r, job, err)
 }
 
@@ -155,7 +155,7 @@ func (s *Server) undoable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) undo(w http.ResponseWriter, r *http.Request) {
-	job, err := s.Jobs.UndoJob("", "", "", r.URL.Query().Get("queue") == "1")
+	job, err := s.Jobs.Undo(r.URL.Query().Get("queue") == "1")
 	respond(w, job, err)
 }
 

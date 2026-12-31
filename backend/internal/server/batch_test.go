@@ -14,6 +14,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/remote"
+	"github.com/jiri-one/easyfile/backend/internal/jobs"
 )
 
 func groupRequest(t *testing.T, s *Server, action string, items ...remote.BatchItem) []remote.BatchResult {
@@ -102,7 +103,7 @@ func TestChangedFileInPeerBatch(t *testing.T) {
 				}
 			}
 			spec := api.JobSpec{Kind: api.Copy, Conflicts: api.Ask, Sources: []api.Location{from}, Dest: &to}
-			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+			job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,7 +167,7 @@ func TestLostBatchReplies(t *testing.T) {
 		}
 	}
 	spec := api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: src}}, Dest: &api.Location{FS: dest, Path: nas.Dirs.Home}}
-	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections)
+	job, err := pc.Jobs.Submit("", spec, "", pc.net.connections, jobs.Aliases{})
 	if err != nil {
 		t.Fatal(err)
 	}
