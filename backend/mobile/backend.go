@@ -152,14 +152,14 @@ func (b *backend) progress() progress {
 }
 
 func (b *backend) stopWork() error {
+	closed := make(chan error, 1)
+	// The settings can wait long for a disk that a copy keeps busy.
+	go func() { closed <- b.StopListening() }()
 	var err error
-	if settings := b.Settings(); settings.Listen {
-		settings.Listen = false
-		err = b.SaveSettings(settings)
-	}
 	for _, job := range b.jobs() {
 		err = errors.Join(err, b.Jobs.Action("", job.ID, "cancel", api.Answer{}))
 	}
+	err = errors.Join(err, <-closed)
 	b.wake()
 	return err
 }

@@ -187,7 +187,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &next) {
 			return
 		}
-		if err := s.SaveSettings(next); err != nil {
+		s.changeMu.Lock()
+		defer s.changeMu.Unlock()
+		if err := s.saveSettings(next); err != nil {
 			writeError(w, err)
 			return
 		}
@@ -195,12 +197,21 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.Settings())
 }
 
-func (s *Server) SaveSettings(next api.Settings) error {
+func (s *Server) StopListening() error {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
+	settings := s.Settings()
+	if !settings.Listen {
+		return nil
+	}
+	settings.Listen = false
+	return s.saveSettings(settings)
+}
+
+func (s *Server) saveSettings(next api.Settings) error {
 	if strings.TrimSpace(next.Name) == "" {
 		return invalid
 	}
-	s.changeMu.Lock()
-	defer s.changeMu.Unlock()
 	old := s.Settings()
 	changed := old.Listen != next.Listen && s.SetListen != nil
 	if changed {

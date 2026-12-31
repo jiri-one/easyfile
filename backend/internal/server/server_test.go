@@ -104,6 +104,26 @@ func TestSettingsAndMachine(t *testing.T) {
 		}
 	}
 }
+func TestStopListening(t *testing.T) {
+	s := testServer(t)
+	opening, stopped := make(chan bool), make(chan error)
+	s.SetListen = func(on bool) error {
+		if on {
+			close(opening)
+			time.Sleep(20 * time.Millisecond)
+		}
+		return nil
+	}
+	go func() { <-opening; stopped <- s.StopListening() }()
+	call(t, s, "PUT", "settings", `{"name":"nas","listen":true}`, 200)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	next, err := New(s.Dirs)
+	if err != nil || s.Settings() != (api.Settings{Name: "nas"}) || next.Settings() != s.Settings() {
+		t.Fatal(s.Settings(), err)
+	}
+}
 func TestSocketWatch(t *testing.T) {
 	s := testServer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

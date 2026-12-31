@@ -52,6 +52,25 @@ func TestLoopbackListener(t *testing.T) {
 	if err != nil || !address.IP.IsLoopback() || address.Port == 0 {
 		t.Fatalf("loopback address: %v, %v", address, err)
 	}
+	for _, folder := range []string{"from", "to"} {
+		if err := errors.Join(os.Mkdir(dir+"/"+folder, 0700), os.WriteFile(dir+"/"+folder+"/one", nil, 0600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, err := b.Jobs.Start("", api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: dir + "/from/one"}}, Dest: &api.Location{Path: dir + "/to"}, Conflicts: api.Ask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setListen := b.SetListen
+	b.SetListen = func(on bool) error {
+		for range 200 {
+			if job, err := b.Jobs.Get("", job.ID); err != nil || job.State == api.Cancelled {
+				return errors.Join(err, setListen(on))
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return errors.New("the job waits for the settings")
+	}
 	if err := b.stopWork(); err != nil || b.progress().Listening {
 		t.Fatal("still listening", err)
 	}
@@ -68,7 +87,7 @@ func TestFailedStart(t *testing.T) {
 	listen = "phone.invalid:0"
 	// The slow lookup holds the backend when its socket is already open.
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 		return nil, errors.New("offline")
 	}}
 	t.Cleanup(func() {
