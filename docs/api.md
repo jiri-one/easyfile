@@ -266,7 +266,7 @@ The backend receiving the order checks all jobs it knows about, including jobs f
 
 The receiving backend waits locally while a prerequisite is unconfirmed or runs elsewhere, for direct transfers and undo, and with older runners. Only the runner knows what a remote undo touches. A removal on that machine therefore waits for any unfinished undo there to finish cleanly. A remote retry is sent immediately and returns `busy` if it would have to wait elsewhere.
 
-An older runner cannot report skipped conflicts. Its job does not count as clean if its rule or an answer was `skip` or `newer`, or if another app answered there.
+An older runner cannot report skipped conflicts. Its job does not count as clean if its rule or an answer was `skip` or `newer`, or if another app answered there. Without an answer from this backend, a job that was out of sight for a while does not count either.
 
 ### Where a job runs
 

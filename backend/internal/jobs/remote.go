@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http/httptrace"
 	"net/url"
 	"os"
@@ -351,6 +352,7 @@ func (t *task) poll(ctx context.Context, d *mirror, request string, input api.Jo
 func (t *task) follow(ctx context.Context, d mirror, request string, input api.JobSpec) {
 	m := t.manager
 	delay := time.Second
+	unasked := !d.Sent
 	for ctx.Err() == nil {
 		m.mu.Lock()
 		wake := t.wake
@@ -374,6 +376,7 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 		}
 		switch {
 		case transient:
+			unasked = unasked && !d.Sent
 			if t.Job.State != api.Paused || d.Sent {
 				t.Job.State = api.Waiting
 			}
@@ -385,9 +388,12 @@ func (t *task) follow(ctx context.Context, d mirror, request string, input api.J
 			t.addError(api.Location{}, err)
 		default:
 			t.waiting = nil
-			if !d.Queue && t.Job.State == api.Asking && job.State != api.Asking && t.Answer.Conflicts == "" {
-				// Another app answered, and an older runner does not say how.
-				t.Answer.Conflicts = api.Skip
+			unasked = unasked && job.State != api.Asking
+			if !d.Queue && job.State == api.Done {
+				// An older runner does not say whether it skipped anything.
+				rules := append(slices.Collect(maps.Values(t.Answer.Files)), t.Answer.Conflicts, input.Conflicts)
+				job.Skipped = !unasked && t.Answer.Conflicts == "" ||
+					slices.Contains(rules, api.Skip) || slices.Contains(rules, api.Newer)
 			}
 			job.ID, job.Machine, job.Sources, job.Dest = t.Job.ID, d.Machine, t.Job.Sources, t.Job.Dest
 			job.Started, job.Undo, job.Base = t.Job.Started, t.Job.Undo, t.Job.Base
@@ -620,6 +626,7 @@ func (m *Manager) forward(t *task, d mirror, finished bool, action string, answe
 	if action == "retry" {
 		t.Remote = &d
 		t.Behind = nil
+		t.Answer = api.Answer{}
 		t.saveState()
 		t.launch()
 	} else {

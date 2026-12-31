@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,13 @@ import (
 )
 
 func holdMove(t *testing.T, pc, nas *Server) (api.Job, api.JobSpec) {
+	t.Helper()
+	job, removal := orderMove(t, pc, nas)
+	waitJob(t, pc, job.ID, api.Asking)
+	return job, removal
+}
+
+func orderMove(t *testing.T, pc, nas *Server) (api.Job, api.JobSpec) {
 	t.Helper()
 	id := connectPeer(t, pc, nas, "nas", true)
 	from, to := t.TempDir(), t.TempDir()
@@ -26,7 +34,6 @@ func holdMove(t *testing.T, pc, nas *Server) (api.Job, api.JobSpec) {
 	}
 	spec := api.JobSpec{Kind: api.Move, Sources: []api.Location{{FS: id, Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}}
 	job := postJob(t, pc, "jobs", &spec)
-	waitJob(t, pc, job.ID, api.Asking)
 	return job, api.JobSpec{Kind: api.Delete, Sources: []api.Location{{FS: id, Path: from}}}
 }
 
@@ -115,6 +122,78 @@ func TestOldRunnerDoesNotReportSkippedFiles(t *testing.T) {
 		waitJob(t, pc, move.ID, api.Done)
 		waitJob(t, pc, job.ID, tc.want)
 	}
+}
+
+func TestOldRunnerAsksOutOfSight(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		pc, nas := testServer(t), testServer(t)
+		defer pc.closeNetwork()
+		defer pc.Jobs.Close()
+		pretendOld(nas)
+		ordinary := nas.Mux
+		nas.Mux = http.NewServeMux()
+		nas.Mux.Handle("/", ordinary)
+		var lost atomic.Bool
+		asking, answered := make(chan struct{}), make(chan struct{})
+		nas.Mux.HandleFunc("POST /v1/jobs", func(w http.ResponseWriter, r *http.Request) {
+			if lost.Swap(true) {
+				ordinary.ServeHTTP(w, r)
+				return
+			}
+			ordinary.ServeHTTP(httptest.NewRecorder(), r)
+			close(asking)
+			<-answered
+			panic(http.ErrAbortHandler)
+		})
+		move, removal := orderMove(t, pc, nas)
+		job := postJob(t, pc, "jobs", &removal)
+		<-asking
+		if off {
+			pc.Jobs.Close()
+		}
+		id := nas.Jobs.List("")[0].ID
+		waitJob(t, nas, id, api.Asking)
+		if err := nas.Jobs.Action("", id, "answer", api.Answer{Conflicts: api.Skip}); err != nil {
+			t.Fatal(err)
+		}
+		waitJob(t, nas, id, api.Done)
+		close(answered)
+		if off {
+			pc = restartUndoServer(t, pc)
+		}
+		waitJob(t, pc, move.ID, api.Done)
+		waitJob(t, pc, job.ID, api.Failed)
+	}
+}
+
+func TestOldRunnerIsAskedAgainOnRetry(t *testing.T) {
+	pc, nas := testServer(t), testServer(t)
+	defer pc.closeNetwork()
+	defer pc.Jobs.Close()
+	pretendOld(nas)
+	move, removal := holdMove(t, pc, nas)
+	if err := os.Chmod(move.Dest.Path, 0500); err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.Jobs.Action("", move.ID, "answer", api.Answer{Conflicts: api.Overwrite}); err != nil {
+		t.Fatal(err)
+	}
+	if job := waitJob(t, pc, move.ID, api.Done); job.ErrorCount != 1 {
+		t.Fatal(job)
+	}
+	if err := os.Chmod(move.Dest.Path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := pc.Jobs.Action("", move.ID, "retry", api.Answer{}); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, pc, move.ID, api.Asking)
+	job := postJob(t, pc, "jobs", &removal)
+	if err := nas.Jobs.Action("", nas.Jobs.List("")[0].ID, "answer", api.Answer{Conflicts: api.Skip}); err != nil {
+		t.Fatal(err)
+	}
+	waitJob(t, pc, move.ID, api.Done)
+	waitJob(t, pc, job.ID, api.Failed)
 }
 
 func TestOldRunnerWaitsHere(t *testing.T) {
