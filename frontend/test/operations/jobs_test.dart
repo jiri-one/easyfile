@@ -639,7 +639,8 @@ void main() {
     tester,
   ) async {
     backend.jobs = [
-      job(JobState.failed, error: 'uncertain'),
+      job(JobState.failed, error: 'uncertain')
+        ..errors.insert(0, const BackendError(ErrorCode.notFound, 'detail')),
       job(JobState.failed, id: '2', kind: JobKind.delete, error: 'uncertain'),
       job(JobState.failed, id: '3', undo: 'move', error: 'uncertain'),
     ];
