@@ -190,10 +190,21 @@ func TestService(t *testing.T) {
 	if p.Moving || p.Kind != api.Copy {
 		t.Fatal(p)
 	}
+	removal, err := b.Jobs.Start("", api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: folder + "/one"}}})
+	if err != nil || removal.State != api.Waiting {
+		t.Fatal(removal.State, err)
+	}
 	if err = b.stopWork(); err != nil {
 		t.Fatal(err)
 	}
 	wait(idle)
+	removal, err = b.Jobs.Get("", removal.ID)
+	if err != nil || removal.State != api.Cancelled {
+		t.Fatal(removal.State, err)
+	}
+	if _, err := os.Stat(folder + "/one"); err != nil {
+		t.Fatal(err)
+	}
 	job, err = b.Jobs.Get("", job.ID)
 	if err != nil || job.State != api.Cancelled {
 		t.Fatal(job.State, err)
