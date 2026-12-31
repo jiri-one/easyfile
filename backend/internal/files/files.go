@@ -4,6 +4,7 @@ package files
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"strings"
@@ -78,6 +79,20 @@ func Replacement(ctx context.Context, replace bool) string {
 		return tag
 	}
 	return "*"
+}
+
+type requestKey struct{}
+
+// WithRequest lets a call repeated after an outage join the order it left on another machine.
+func WithRequest(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestKey{}, id)
+}
+
+func Request(ctx context.Context) string {
+	if id, ok := ctx.Value(requestKey{}).(string); ok {
+		return id
+	}
+	return rand.Text()
 }
 
 type Space struct {

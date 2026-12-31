@@ -177,7 +177,7 @@ func (m *Manager) start(rec record) (api.Job, error) {
 }
 
 func (t *task) launch() {
-	t.ctx, t.cancel = context.WithCancel(t.manager.ctx)
+	t.ctx, t.cancel = context.WithCancel(files.WithRequest(t.manager.ctx, rand.Text()))
 	t.wake = make(chan struct{})
 	t.paused = make(chan struct{}, 1)
 	t.speed.reset()

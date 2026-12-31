@@ -17,6 +17,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 		return err
 	}
 	for _, step := range undo.Steps {
+		ordered := false
 		err := retry(control, func() error {
 			place, err := resolver.Resolve(ctx, step.Location)
 			if err != nil {
@@ -33,7 +34,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				}
 				return local.MetadataError(err)
 			}
-			if undo.Kind != "trash" {
+			if undo.Kind != "trash" && !ordered {
 				info, err := place.Stat(ctx, step.Location.Path)
 				if err != nil {
 					return err
@@ -51,6 +52,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 				if undo.Kind == "trash" {
 					return bin.Restore(ctx, []string{step.TrashID})
 				}
+				ordered = true
 				_, err := bin.Trash(files.WithReplacement(ctx, step.Identity), step.Location.Path)
 				return err
 			case "mkdir":

@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"crypto/rand"
 	"net/url"
 	"strings"
 	"time"
@@ -37,41 +36,29 @@ func (c *Client) DeleteTrash(ctx context.Context, ids []string) error {
 	return c.JSON(ctx, "POST", "trash/delete", nil, map[string]any{"ids": ids}, nil)
 }
 
-func (c *Client) Trash(ctx context.Context, p string) (string, error) {
+func (c *Client) Trash(ctx context.Context, p string) (id string, err error) {
 	var job api.Job
 	// Another job there can replace the file before this one gets its turn.
 	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Replacement(ctx, true)}
-	request := url.Values{"request": {rand.Text()}}
+	if err := c.JSON(ctx, "POST", "jobs", url.Values{"request": {files.Request(ctx) + p}}, spec, &job); err != nil {
+		return "", err
+	}
 	defer func() {
-		if job.ID != "" && job.Finished == 0 {
+		// A new order would not wait for a job that ends during the outage.
+		if job.Finished == 0 && files.CodeOf(err) != files.Offline {
 			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 			defer cancel()
 			c.JSON(stop, "POST", "jobs/"+job.ID+"/cancel", nil, nil, nil)
 		}
 	}()
-	const often = 100 * time.Millisecond
-	for delay := often; job.Finished == 0; {
-		var next api.Job
-		var err error
-		if job.ID == "" {
-			err = c.JSON(ctx, "POST", "jobs", request, spec, &next)
-		} else {
-			err = c.JSON(ctx, "GET", "jobs/"+job.ID, nil, nil, &next)
+	for job.Finished == 0 {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(100 * time.Millisecond):
 		}
-		if err == nil {
-			job, delay = next, often
-		} else if files.CodeOf(err) != files.Offline {
+		if err := c.JSON(ctx, "GET", "jobs/"+job.ID, nil, nil, &job); err != nil {
 			return "", err
-		} else {
-			// A new order would not wait for a job that ends during the outage.
-			delay = min(2*delay, 30*time.Second)
-		}
-		if job.Finished == 0 {
-			select {
-			case <-ctx.Done():
-				return "", ctx.Err()
-			case <-time.After(delay):
-			}
 		}
 	}
 	if len(job.Errors) != 0 {

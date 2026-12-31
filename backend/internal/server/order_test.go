@@ -314,48 +314,59 @@ func TestRemovedConnectionStillHoldsRemoval(t *testing.T) {
 }
 
 func TestTrashWaitsOnItsMachine(t *testing.T) {
-	for _, undo := range []bool{false, true} {
-		pc, nas := testServer(t), testServer(t)
-		defer pc.closeNetwork()
-		defer pc.Jobs.Close()
-		id := connectPeer(t, pc, nas, "nas", true)
-		from, other, to := t.TempDir(), t.TempDir(), t.TempDir()
-		writeFiles(t, "copied", from+"/data")
-		writeFiles(t, "moved", other+"/data")
-		cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}})
-		move := postJob(t, nas, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: other + "/data"}}, Dest: &api.Location{Path: to}})
-		waitJob(t, nas, move.ID, api.Asking)
-		ordinary := nas.Mux
-		nas.Mux = http.NewServeMux()
-		var asked atomic.Int32
-		nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			reply := w
-			if strings.HasPrefix(r.URL.Path, "/v1/jobs") {
-				// The replies to the order and to the first question about it get lost.
-				if n := asked.Add(1); n == 1 || n == 3 {
-					reply = httptest.NewRecorder()
-					defer writeError(w, &files.Error{Code: files.Offline})
-				}
+	for _, x := range []struct {
+		undo   bool
+		choice api.Resolution
+		code   files.Code
+	}{{false, api.Skip, files.Unfinished}, {true, api.Overwrite, files.Changed}, {true, "", ""}} {
+		t.Run(string(x.code), func(t *testing.T) {
+			t.Parallel()
+			pc, nas := testServer(t), testServer(t)
+			defer pc.closeNetwork()
+			defer pc.Jobs.Close()
+			id := connectPeer(t, pc, nas, "nas", true)
+			from, other, to := t.TempDir(), t.TempDir(), t.TempDir()
+			writeFiles(t, "copied", from+"/data")
+			writeFiles(t, "moved", other+"/data")
+			cleanJob(t, pc, "jobs", &api.JobSpec{Kind: api.Copy, Sources: []api.Location{{Path: from + "/data"}}, Dest: &api.Location{FS: id, Path: to}})
+			move := postJob(t, nas, "jobs", &api.JobSpec{Kind: api.Move, Sources: []api.Location{{Path: other + "/data"}}, Dest: &api.Location{Path: to}})
+			waitJob(t, nas, move.ID, api.Asking)
+			lost, kept, endpoint := int32(1), other, "jobs"
+			spec := &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
+			if x.undo {
+				lost, endpoint, spec = 2, "undo", nil
 			}
-			ordinary.ServeHTTP(reply, r)
+			if x.choice == api.Overwrite {
+				kept = to
+			}
+			ordinary := nas.Mux
+			nas.Mux = http.NewServeMux()
+			var asked atomic.Int32
+			nas.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/v1/jobs") && asked.Add(1) == lost {
+					ordinary.ServeHTTP(httptest.NewRecorder(), r)
+					writeError(w, &files.Error{Code: files.Offline})
+					return
+				}
+				ordinary.ServeHTTP(w, r)
+			})
+			job := postJob(t, pc, endpoint, spec)
+			jobOnRunner(t, nas, api.Waiting, 2)
+			waitJob(t, pc, job.ID, api.Waiting)
+			if x.choice != "" {
+				answerJob(t, nas, move.ID, x.choice)
+			} else {
+				call(t, nas, "POST", "jobs/"+move.ID+"/cancel", "", 204)
+			}
+			done := waitJob(t, pc, job.ID, api.Done)
+			data, err := os.ReadFile(kept + "/data")
+			if string(data) != "moved" || x.code == "" && len(done.Errors) != 0 || x.code != "" && (len(done.Errors) != 1 || done.Errors[0].Code != x.code) {
+				t.Fatal(done, string(data), err)
+			}
+			if _, err := os.Stat(to + "/data"); x.code == "" && err == nil {
+				t.Fatal("the copy was not trashed")
+			}
 		})
-		choice, code, kept := api.Skip, files.Unfinished, other
-		endpoint, spec := "jobs", &api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: from + "/data"}, {FS: id, Path: other}}}
-		if undo {
-			choice, code, kept = api.Overwrite, files.Changed, to
-			endpoint, spec = "undo", nil
-		}
-		job := postJob(t, pc, endpoint, spec)
-		jobOnRunner(t, nas, api.Waiting, 2)
-		for until := time.Now().Add(5 * time.Second); asked.Load() < 4 && time.Now().Before(until); {
-			time.Sleep(time.Millisecond)
-		}
-		answerJob(t, nas, move.ID, choice)
-		done := waitJob(t, pc, job.ID, api.Done)
-		data, err := os.ReadFile(kept + "/data")
-		if len(done.Errors) != 1 || done.Errors[0].Code != code || string(data) != "moved" {
-			t.Fatal(done, string(data), err)
-		}
 	}
 }
 
