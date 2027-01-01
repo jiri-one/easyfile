@@ -3,12 +3,16 @@ package one.jiri.easyfile
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
+import android.os.SystemClock.elapsedRealtime
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.wear.protolayout.ActionBuilders.launchAction
+import androidx.wear.protolayout.LayoutElementBuilders.Layout
 import androidx.wear.protolayout.LayoutElementBuilders.LayoutElement
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
+import androidx.wear.protolayout.TimelineBuilders.TimeInterval
 import androidx.wear.protolayout.TimelineBuilders.Timeline
+import androidx.wear.protolayout.TimelineBuilders.TimelineEntry
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInt32.IntFormatter
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicString
@@ -48,10 +52,19 @@ class AccessTile : Material3TileService(allowDynamicTheme = false, defaultColorS
             Access.close()
             withTimeoutOrNull(1000) { Access.state.first { it.until == null } }
         }
-        val layout = tileLayout(Access.state.value.until)
         // Without a version the library sends nothing to Wear OS 6.
-        return tile(Timeline.fromLayoutElement(layout), resourcesVersion = "1")
+        return tile(timeline(Access.state.value.until), resourcesVersion = "1")
     }
+}
+
+/** The tile closes on time by itself, because after a crash no update comes. */
+internal fun MaterialScope.timeline(until: Long?): Timeline {
+    val left = until?.minus(elapsedRealtime()) ?: 0
+    if (left <= 0) return Timeline.fromLayoutElement(tileLayout(until))
+    val end = TimeInterval.Builder().setEndMillis(System.currentTimeMillis() + left).build()
+    val open = TimelineEntry.Builder().setLayout(Layout.fromLayoutElement(tileLayout(until))).setValidity(end)
+    return Timeline.Builder().addTimelineEntry(open.build())
+        .addTimelineEntry(TimelineEntry.fromLayoutElement(tileLayout(null))).build()
 }
 
 /** Only this app can start the component, so nobody else opens the access. */
