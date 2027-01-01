@@ -125,7 +125,8 @@ object Offers {
     }
 
     private fun Context.update() {
-        val apks = paths.mapNotNull { readApk(File(it), attempt(it).archive) }
+        val received = paths.mapNotNull { readApk(File(it), attempt(it).archive) }
+        val apks = received.filterNot { old -> received.any { it.replaces(old) } }
         paths = apks.map { it.offer.path }
         attempts.keys.retainAll(paths)
         val offers = apks.filterNot { waits(it) }.map {
@@ -150,7 +151,8 @@ object Offers {
     }
 
     private fun Context.start(path: String, quiet: Boolean) {
-        if (path !in paths) return
+        // Android can answer twice, because a new process waits again.
+        if (path !in paths || quiet && path in refused) return
         val attempt = attempt(path)
         val apk = readApk(File(path), attempt.archive)
         if (apk == null || apk.offer.obstacle != null || attempt.installing) return

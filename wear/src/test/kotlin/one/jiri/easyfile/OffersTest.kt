@@ -20,8 +20,10 @@ import android.os.Looper
 import android.os.Process
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -52,13 +55,16 @@ class WatchInstaller : ShadowPackageInstaller() {
     }
 }
 
+private var full = false
+
 @Implements(Session::class)
 class WatchSession : ShadowPackageInstaller.ShadowSession() {
     val bytes = ByteArrayOutputStream()
     lateinit var receiver: IntentSender
 
     @Implementation
-    override fun openWrite(name: String, offset: Long, length: Long): OutputStream = bytes
+    override fun openWrite(name: String, offset: Long, length: Long): OutputStream =
+        if (full) throw IOException("No space") else bytes
 
     @Implementation
     override fun commit(statusReceiver: IntentSender) {
@@ -89,6 +95,13 @@ class OffersTest {
         packages.setCanRequestPackageInstalls(true)
         file.writeText("new")
         installed.writeText("old")
+        full = false
+    }
+
+    @After
+    fun tearDown() {
+        app.filesDir.deleteRecursively()
+        refresh()
     }
 
     private fun finishWork() {
@@ -140,9 +153,9 @@ class OffersTest {
         finishWork()
     }
 
-    private fun appIsNotInUse(satisfied: Boolean = true) {
+    private fun appIsNotInUse(satisfied: Boolean = true, answer: IntentSender = waiting.last().second) {
         val result = InstallConstraintsResult::class.java.getConstructor(Boolean::class.java).newInstance(satisfied)
-        send(waiting.last().second, Intent().putExtra(PackageInstaller.EXTRA_INSTALL_CONSTRAINTS_RESULT, result))
+        send(answer, Intent().putExtra(PackageInstaller.EXTRA_INSTALL_CONSTRAINTS_RESULT, result))
     }
 
     private fun status(value: Int, message: String? = null) =
@@ -266,12 +279,61 @@ class OffersTest {
         assertEquals(1, notes.single().actions.size)
         refresh()
         assertEquals(1, waiting.size)
+        appIsNotInUse()
+        assertEquals(1, sessions.size)
         install()
         status(PackageInstaller.STATUS_PENDING_USER_ACTION)
         assertEquals("example.confirm", shadowOf(app).nextStartedActivity.action)
         receive()
         assertEquals(2, waiting.size)
         assertTrue(offers.isEmpty())
+    }
+
+    @Test
+    fun onlyTheNewestBuildThatCanBeInstalledIsOffered() {
+        old()
+        receive()
+        receive(info(4, key = "34"), File(app.filesDir, "foreign.apk").apply { writeText("foreign") })
+        assertEquals(listOf("4.0", "2.0"), offers.map { it.version })
+        receive(info(3), File(app.filesDir, "timer-3.apk").apply { writeText("newer") })
+        assertEquals(listOf("3.0", "4.0"), offers.map { it.version })
+        assertEquals(2, notes.size)
+    }
+
+    @Test
+    fun onlyTheNewerOfTwoWaitingBuildsIsInstalled() {
+        val newer = File(app.filesDir, "timer-3.apk").apply { writeText("newer") }
+        old(ours = true)
+        receive()
+        receive(info(3), newer)
+        for ((_, answer) in waiting.toList()) appIsNotInUse(answer = answer)
+        assertEquals(1, sessions.size)
+        assertArrayEquals(newer.readBytes(), session.bytes.toByteArray())
+    }
+
+    @Test
+    fun aQuietUpdateThatDoesNotFitBecomesAnOffer() {
+        old(ours = true)
+        receive()
+        full = true
+        appIsNotInUse()
+        assertEquals("No space", offer.failure)
+        assertEquals(1, notes.size)
+        assertTrue(sessions.isEmpty())
+    }
+
+    @Test
+    fun permissionGivenInTheSettingsUnlocksTheOffer() {
+        backend = Watch()
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create().start().resume()
+        packages.setCanRequestPackageInstalls(false)
+        receive()
+        assertEquals(Obstacle.PERMISSION, offer.obstacle)
+        packages.setCanRequestPackageInstalls(true)
+        activity.pause().resume()
+        finishWork()
+        assertNull(offer.obstacle)
+        backend = Backend
     }
 
     @Test
