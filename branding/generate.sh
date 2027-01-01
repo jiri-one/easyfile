@@ -16,3 +16,6 @@ for density in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
     rsvg-convert -w "$size" -o "$folder/ic_launcher.png" icon.svg
     foreground | rsvg-convert -w "$((size * 9 / 4))" -o "$folder/ic_launcher_foreground.png"
 done
+
+mkdir -p ../wear/src/main/res/mipmap-xhdpi
+foreground | rsvg-convert -w 216 -o ../wear/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png
