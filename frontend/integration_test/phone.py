@@ -101,6 +101,8 @@ try:
 finally:
     if sys.exc_info()[0]:
         adb('pull', folder + '/failure.png', root / 'log', check=False)
+        files = adb('shell', f'cd {folder} && find . -type f -exec stat -c "%y %z %s %n" {{}} +', check=False)
+        (root / 'log/files.txt').write_text(files + '\n')
     adb('shell', 'rm', '-rf', folder)
     if created:
         adb('shell', 'rmdir', storage, check=False)
