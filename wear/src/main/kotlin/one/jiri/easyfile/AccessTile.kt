@@ -57,7 +57,7 @@ class AccessTile : Material3TileService(allowDynamicTheme = false, defaultColorS
     }
 }
 
-/** The tile closes on time by itself, because after a crash no update comes. */
+/** After a crash no update comes, so the tile closes by itself, though the system may be minutes late. */
 internal fun MaterialScope.timeline(until: Long?): Timeline {
     val left = until?.minus(elapsedRealtime()) ?: 0
     if (left <= 0) return Timeline.fromLayoutElement(tileLayout(until))
