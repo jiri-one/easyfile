@@ -35,6 +35,7 @@
     <string name="no_space">na hodinkách není místo</string>
     <string name="updated">Aktualizováno na %s</string>
     <string name="received_apps">Došlé appky</string>
+    <string name="quiet_apps">Došlé appky bez upozornění</string>
 
     <string name="tile_description">Otevře hodinky spárovaným strojům na 10 minut</string>
 </resources>

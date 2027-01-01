@@ -38,6 +38,7 @@
     <string name="no_space">no space on the watch</string>
     <string name="updated">Updated to %s</string>
     <string name="received_apps">Received apps</string>
+    <string name="quiet_apps">Received apps without an alert</string>
 
     <string name="tile_description">Opens the watch to paired machines for 10 minutes</string>
 </resources>

@@ -14,7 +14,6 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 
 internal const val QUIET = "quiet"
-private const val CHANNEL = "received_apps"
 private const val OFFER = 2
 private const val UPDATED = 3
 private const val DAY = 86_400_000L
@@ -68,7 +67,8 @@ internal fun Context.notifyOffers(offers: List<Offer>, isNews: (Offer) -> Boolea
     for (offer in offers) {
         if (!isNews(offer) && offer.path !in shown) continue
         val text = listOfNotNull(offer.versions(resources), offer.note(resources)).joinToString(" · ")
-        val note = notification(offer.app, text).setContentIntent(openApp(offer.path)).setSilent(isOnScreen())
+        // An alert would cover the button of the same offer on the screen.
+        val note = notification(offer.app, text, quiet = !isNews(offer) || isOnScreen()).setContentIntent(openApp(offer.path))
         if (offer.obstacle == null && !offer.installing) {
             note.addAction(0, getString(offer.action), openApp(offer.path, Offers.INSTALL))
         }
@@ -76,7 +76,6 @@ internal fun Context.notifyOffers(offers: List<Offer>, isNews: (Offer) -> Boolea
     }
 }
 
-/** The sign of a new notification would cover the button of the same offer. */
 private fun isOnScreen(): Boolean {
     val process = RunningAppProcessInfo()
     ActivityManager.getMyMemoryState(process)
@@ -86,21 +85,21 @@ private fun isOnScreen(): Boolean {
 internal fun Context.notifyUpdated(name: String) {
     val info = packageManager.getPackageInfo(name, 0)
     val app = info.applicationInfo!!.loadLabel(packageManager).toString()
-    val note = notification(app, getString(R.string.updated, info.version()))
+    val note = notification(app, getString(R.string.updated, info.version()), quiet = true)
         .setContentIntent(openApp())
-        .setSilent(true)
         .setTimeoutAfter(600_000)
     getSystemService(NotificationManager::class.java).notify(name, UPDATED, note.build())
 }
 
-private fun Context.notification(title: String, text: String): NotificationCompat.Builder {
-    getSystemService(NotificationManager::class.java).createNotificationChannel(
-        NotificationChannel(CHANNEL, getString(R.string.received_apps), NotificationManager.IMPORTANCE_DEFAULT)
-    )
-    return NotificationCompat.Builder(this, CHANNEL)
+private fun Context.notification(title: String, text: String, quiet: Boolean): NotificationCompat.Builder {
+    // Wear OS 6 alerts even for a silent notification unless its channel is unimportant.
+    val channel =
+        if (quiet) NotificationChannel("quiet_apps", getString(R.string.quiet_apps), NotificationManager.IMPORTANCE_LOW)
+        else NotificationChannel("received_apps", getString(R.string.received_apps), NotificationManager.IMPORTANCE_DEFAULT)
+    getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    return NotificationCompat.Builder(this, channel.id)
         .setSmallIcon(R.drawable.ic_transfer)
         .setContentTitle(title)
         .setContentText(text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-        .setOnlyAlertOnce(true)
 }

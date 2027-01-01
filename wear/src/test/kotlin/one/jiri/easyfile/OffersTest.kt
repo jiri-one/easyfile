@@ -1,5 +1,7 @@
 package one.jiri.easyfile
 
+import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
@@ -15,6 +17,7 @@ import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.os.Looper
+import android.os.Process
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -310,6 +313,25 @@ class OffersTest {
         Offers.dismiss(app, offers.last())
         receive(path = second)
         assertEquals(listOf(second.path, file.path), offers.map { it.path })
+    }
+
+    @Test
+    fun onlyNewsAwayFromTheScreenAlert() {
+        fun importance() = manager.getNotificationChannel(notes.single().channelId).importance
+        fun onScreen(importance: Int) {
+            val process = RunningAppProcessInfo(app.packageName, Process.myPid(), null).also { it.importance = importance }
+            shadowOf(app.getSystemService(ActivityManager::class.java)).setProcesses(listOf(process))
+        }
+        onScreen(RunningAppProcessInfo.IMPORTANCE_TOP_SLEEPING)
+        receive()
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, importance())
+        refresh()
+        assertEquals(NotificationManager.IMPORTANCE_LOW, importance())
+        receive()
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, importance())
+        onScreen(RunningAppProcessInfo.IMPORTANCE_FOREGROUND)
+        receive()
+        assertEquals(NotificationManager.IMPORTANCE_LOW, importance())
     }
 
     @Test
