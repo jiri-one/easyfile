@@ -52,6 +52,8 @@ internal object Backend : Host {
         val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path).put("Storage", roots)
         val error = start(options.toString().encodeToByteArray()).decodeToString()
         check(error.isEmpty()) { error }
+        // A copy that a crash interrupted would go on with the access closed.
+        stop()
         socket = LocalSocketAddress(File(app.filesDir, "backend.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
         thread(name = "EasyFile apps", isDaemon = true) {
             while (true) {
