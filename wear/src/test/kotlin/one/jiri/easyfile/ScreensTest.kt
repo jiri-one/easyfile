@@ -59,7 +59,7 @@ class ScreensTest(private val language: String, private val size: Int, private v
 
     @Test fun dimmedClosed() = check("closed_ambient", ambient = true) { Closed(AccessState()) }
 
-    @Test fun open() = check("open") { Open(Wifi.READY, "192.168.0.50") }
+    @Test fun open() = check("open") { Open(Wifi.READY, "192.0.2.50") }
 
     @Test fun openOnAnotherNetwork() = check("open_other") { Open(Wifi.OTHER, "192.168.100.150", 4352) }
 
@@ -69,11 +69,11 @@ class ScreensTest(private val language: String, private val size: Int, private v
 
     @Test
     fun openWithTransfer() =
-        check("open_transfer") { Open(Wifi.READY, "192.168.0.50", transfer = Transfer("EasyCalendar-1.12.apk", 7, 15)) }
+        check("open_transfer") { Open(Wifi.READY, "192.0.2.50", transfer = Transfer("EasyCalendar-1.12.apk", 7, 15)) }
 
     @Test
     fun closing() =
-        check("open_closing") { Open(Wifi.READY, "192.168.0.50", 0, Transfer("EasyCalendar-1.12.apk", 13, 15)) }
+        check("open_closing") { Open(Wifi.READY, "192.0.2.50", 0, Transfer("EasyCalendar-1.12.apk", 13, 15)) }
 
     @Test
     fun dimmedOpen() =
