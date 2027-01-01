@@ -293,6 +293,7 @@ class FileField extends StatelessWidget {
     this.focusNode,
     this.autofocus = false,
     this.obscureText = false,
+    this.suffixIcon,
     this.onChanged,
     this.onSubmitted,
     this.error,
@@ -302,6 +303,7 @@ class FileField extends StatelessWidget {
   final FocusNode? focusNode;
   final bool autofocus;
   final bool obscureText;
+  final Widget? suffixIcon;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final Widget? error;
@@ -318,7 +320,11 @@ class FileField extends StatelessWidget {
     onEditingComplete: () {},
     autocorrect: false,
     enableSuggestions: false,
-    decoration: InputDecoration(labelText: label, error: error),
+    decoration: InputDecoration(
+      labelText: label,
+      error: error,
+      suffixIcon: suffixIcon,
+    ),
   );
 }
 

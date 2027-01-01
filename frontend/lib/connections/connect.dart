@@ -32,6 +32,7 @@ class _ConnectState extends State<_Connect> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   bool _save = false;
+  bool _showPassword = false;
   bool _invalid = false;
   bool _busy = false;
   Object? _error;
@@ -139,7 +140,16 @@ class _ConnectState extends State<_Connect> {
               _password ? t.connPassword : t.connCode,
               controller: _input,
               focusNode: _focus,
-              obscureText: _password,
+              obscureText: _password && !_showPassword,
+              suffixIcon: _password
+                  ? ToolButton(
+                      _showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      _showPassword ? t.connHidePassword : t.connShowPassword,
+                      () => setState(() => _showPassword = !_showPassword),
+                    )
+                  : null,
               onSubmitted: (_) => _tryConnect(),
             ),
             if (_invalid) Text(t.connValidCode),

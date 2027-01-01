@@ -471,6 +471,9 @@ class AppLocalizationsCs extends AppLocalizations {
   String get connFullPath => 'Začněte lomítkem, například /srv.';
 
   @override
+  String get connHidePassword => 'Skrýt heslo';
+
+  @override
   String get connHome => 'Výchozí složka';
 
   @override
@@ -543,6 +546,9 @@ class AppLocalizationsCs extends AppLocalizations {
 
   @override
   String get connSavePassword => 'Uložit heslo';
+
+  @override
+  String get connShowPassword => 'Zobrazit heslo';
 
   @override
   String get connStopCode => 'Zrušit kód';

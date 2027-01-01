@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide ConnectionState;
 
 import '../operations/harness.dart';
+import '../window/screen.dart' show press;
 
 const nas = Connection(
   id: 'nas',
@@ -178,6 +179,11 @@ void main() {
       final context = await mount(tester, backend);
       final success = connectTo(context, nas);
       await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).obscureText,
+        isFalse,
+      );
+      expect(find.byIcon(Icons.visibility_outlined), findsNothing);
       await tester.enterText(find.byType(TextField), 'IO01-M2QX-9RTA-5HJK');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
@@ -208,12 +214,33 @@ void main() {
       await tester.tap(find.text('Trust this key'));
       await tester.pumpAndSettle();
       expect(client.attempts.last.hostKey, 'SHA256:example');
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).obscureText,
-        isTrue,
-      );
+      final field = find.byType(TextField);
+      TextField password() => tester.widget<TextField>(field);
+      expect(password().obscureText, isTrue);
       await tester.tap(find.text('Save password'));
-      await tester.enterText(find.byType(TextField), 'test-only');
+      await tester.enterText(field, 'test-only');
+      const caret = TextSelection.collapsed(offset: 4);
+      password().controller!.selection = caret;
+      await tester.pumpAndSettle();
+      final size = tester.getSize(field);
+      await tester.tap(find.byTooltip('Show password'));
+      await tester.pumpAndSettle();
+      expect(password().obscureText, isFalse);
+      expect(password().controller!.text, 'test-only');
+      expect(password().controller!.selection, caret);
+      expect(password().focusNode!.hasPrimaryFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.getSize(field), size);
+      await tester.tap(find.byTooltip('Hide password'));
+      await tester.pumpAndSettle();
+      expect(password().obscureText, isTrue);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(password().obscureText, isFalse);
+      await press(tester, LogicalKeyboardKey.space);
+      expect(password().obscureText, isTrue);
+      expect(client.attempts, hasLength(2));
+      await tester.showKeyboard(field);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(await success, isTrue);

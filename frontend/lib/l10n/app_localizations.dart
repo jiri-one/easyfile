@@ -965,6 +965,12 @@ abstract class AppLocalizations {
   /// **'Begin with a slash, for example /srv.'**
   String get connFullPath;
 
+  /// No description provided for @connHidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get connHidePassword;
+
   /// No description provided for @connHome.
   ///
   /// In en, this message translates to:
@@ -1096,6 +1102,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save password'**
   String get connSavePassword;
+
+  /// No description provided for @connShowPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Show password'**
+  String get connShowPassword;
 
   /// No description provided for @connStopCode.
   ///

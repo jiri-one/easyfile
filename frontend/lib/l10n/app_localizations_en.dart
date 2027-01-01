@@ -470,6 +470,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connFullPath => 'Begin with a slash, for example /srv.';
 
   @override
+  String get connHidePassword => 'Hide password';
+
+  @override
   String get connHome => 'Starting folder';
 
   @override
@@ -542,6 +545,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connSavePassword => 'Save password';
+
+  @override
+  String get connShowPassword => 'Show password';
 
   @override
   String get connStopCode => 'Cancel code';
