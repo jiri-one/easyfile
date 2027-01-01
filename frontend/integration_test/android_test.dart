@@ -11,6 +11,11 @@ import 'driver.dart';
 
 const root = '/storage/emulated/0/EasyFileTest/e2e';
 
+// Android may later move the time of a new file by some milliseconds unless it is set.
+void write(String path, String text) => File('$root/$path')
+  ..writeAsStringSync(text)
+  ..setLastModifiedSync(DateTime.now());
+
 Future<void> tap(String label, {bool icon = false, bool hold = false}) async {
   final target =
       (icon
@@ -55,10 +60,10 @@ Future<void> localFiles() async {
   await tap('Create');
   await until('box created', Directory('$root/left/box').existsSync);
   await see('0 out of 2');
-  File('$root/left/box/message.txt').writeAsStringSync('phone');
+  write('left/box/message.txt', 'phone');
   await copy('memo.txt');
   await contents(File('$root/right/memo.txt'), 'first');
-  File('$root/left/memo.txt').writeAsStringSync('second copy');
+  write('left/memo.txt', 'second copy');
   await see('0 out of 2');
   await copy('memo.txt');
   await tap('2 Keep both');
@@ -160,7 +165,7 @@ void main() {
     for (final dir in ['left', 'right']) {
       Directory('$root/$dir').createSync();
     }
-    File('$root/left/memo.txt').writeAsStringSync('first');
+    write('left/memo.txt', 'first');
     try {
       await tester.pumpWidget(EasyFile(host));
       await localFiles();
