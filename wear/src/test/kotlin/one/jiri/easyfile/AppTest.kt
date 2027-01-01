@@ -77,7 +77,7 @@ class AppTest {
     fun onlyTheTileOpensByItself() {
         val activity = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).create()
         assertNull(Access.state.value.until)
-        activity.newIntent(Intent().setClassName(app, "${app.packageName}.Open"))
+        activity.newIntent(Intent().setClassName(app, OPEN))
         assertNotNull(Access.state.value.until)
     }
 

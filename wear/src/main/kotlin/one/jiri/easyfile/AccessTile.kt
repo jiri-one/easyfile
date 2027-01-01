@@ -56,7 +56,7 @@ class AccessTile : Material3TileService(allowDynamicTheme = false, defaultColorS
 
 /** Only this app can start the component, so nobody else opens the access. */
 private fun MaterialScope.open(): Clickable {
-    val intent = Intent().setClassName(context, "${context.packageName}.Open")
+    val intent = Intent().setClassName(context, OPEN)
     return protoLayoutScope.clickable(
         PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE),
         id = "open",

@@ -34,6 +34,8 @@ import one.jiri.easyfile.ui.OfferScreen
 import one.jiri.easyfile.ui.OpenScreen
 import one.jiri.easyfile.ui.WatchTheme
 
+internal const val OPEN = "one.jiri.easyfile.Open"
+
 class MainActivity : ComponentActivity() {
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        if (intent.component?.className == "$packageName.Open") return Access.open(this)
+        if (intent.component?.className == OPEN) return Access.open(this)
         val path = intent.identifier
         Offers.show(this, path)
         if (intent.action == Offers.INSTALL && path != null) Offers.install(this, path)
