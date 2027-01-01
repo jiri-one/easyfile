@@ -108,8 +108,8 @@ fun App(ambient: Boolean) {
                 access,
                 onOpen = { Access.open(context) },
                 onPair = {
-                    pairing = true
                     Access.open(context)
+                    pairing = Access.state.value.until != null
                 },
             )
         pairing -> {

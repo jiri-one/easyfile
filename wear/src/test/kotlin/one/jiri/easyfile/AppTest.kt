@@ -1,9 +1,15 @@
 package one.jiri.easyfile
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -13,6 +19,7 @@ import java.time.Duration
 import one.jiri.easyfile.ui.WatchTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,13 +47,15 @@ class AppTest {
         backend = Backend
     }
 
-    private fun show(paired: Boolean) {
+    private fun show(paired: Boolean, wrap: (Context) -> Context = { it }) {
         if (paired) watch.paired = 1
         Access.prepare(app)
         shadowOf(Looper.getMainLooper()).idle()
         compose.setContent {
-            WatchTheme {
-                AppScaffold { App(ambient = false) }
+            CompositionLocalProvider(LocalContext provides wrap(LocalContext.current)) {
+                WatchTheme {
+                    AppScaffold { App(ambient = false) }
+                }
             }
         }
     }
@@ -75,10 +84,28 @@ class AppTest {
 
     @Test
     fun onlyTheTileOpensByItself() {
+        fun opens(intent: Intent, saved: Bundle? = null): Boolean {
+            Access.ended()
+            Robolectric.buildActivity(MainActivity::class.java, intent).create(saved)
+            return Access.state.value.until != null
+        }
+        val tile = Intent().setClassName(app, OPEN)
+        assertTrue(opens(tile))
+        // Created again by the system, then started again from the recent apps.
+        assertFalse(opens(tile, Bundle()))
+        assertFalse(opens(Intent(tile).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
         val activity = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).create()
         assertNull(Access.state.value.until)
-        activity.newIntent(Intent().setClassName(app, OPEN))
+        activity.newIntent(tile)
         assertNotNull(Access.state.value.until)
+    }
+
+    @Test
+    fun otherAppsCannotOpenTheAccessOrReportInstallations() {
+        val packages = app.packageManager
+        assertFalse(packages.getActivityInfo(ComponentName(app, OPEN), 0).exported)
+        assertFalse(packages.getServiceInfo(ComponentName(app, AccessService::class.java), 0).exported)
+        assertFalse(packages.getReceiverInfo(ComponentName(app, InstallEvents::class.java), 0).exported)
     }
 
     @Test
@@ -106,6 +133,15 @@ class AppTest {
     }
 
     @Test
+    fun leavingTheCodeOfAPairedWatchKeepsTheAccessOpen() {
+        show(paired = true)
+        tap("Pairing code")
+        assertShown("Turning on Wi-Fi")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertShown("+10 min")
+    }
+
+    @Test
     fun theCodeGoesAwayWhenTheAccessCloses() {
         show(paired = true)
         tap("Pairing code")
@@ -113,6 +149,19 @@ class AppTest {
         Access.ended()
         assertShown("Access closed")
         tap("Open")
+        assertShown("+10 min")
+    }
+
+    @Test
+    fun afterAFailedStartTheCodeDoesNotComeUninvited() {
+        show(paired = true) {
+            object : ContextWrapper(it) {
+                override fun startForegroundService(service: Intent) = error("not allowed")
+            }
+        }
+        tap("Pairing code")
+        assertShown("not allowed")
+        Access.open(app)
         assertShown("+10 min")
     }
 

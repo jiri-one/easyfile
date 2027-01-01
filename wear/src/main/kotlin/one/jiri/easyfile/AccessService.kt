@@ -55,11 +55,10 @@ class AccessService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val end = Access.state.value.until ?: return stopSelf()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.access_open), NotificationManager.IMPORTANCE_LOW)
         )
-        show(end)
+        show(Access.state.value.until)
         val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyFile:access")
         val multicast = applicationContext.getSystemService(WifiManager::class.java).createMulticastLock("EasyFile:access")
         scope.launch {

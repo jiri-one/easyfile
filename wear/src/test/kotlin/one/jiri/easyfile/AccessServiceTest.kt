@@ -16,8 +16,11 @@ import android.os.VibratorManager
 import androidx.wear.ongoing.OngoingActivity
 import java.net.InetAddress
 import java.time.Duration
+import java.util.concurrent.Executor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -37,7 +40,7 @@ import org.robolectric.shadows.ShadowPowerManager
 import org.robolectric.shadows.ShadowSystemClock
 
 internal class Watch : Host {
-    override val io = Dispatchers.Main.immediate
+    override var io: CoroutineDispatcher = Dispatchers.Main.immediate
     override val traffic get() = Traffic(reached, moving, file)
     var moving = false
     var reached = false
@@ -167,10 +170,14 @@ class AccessServiceTest {
         main.idle()
         assertFalse(state.paired)
         assertNull(shadowOf(app).nextStartedService)
+        val work = mutableListOf<Runnable>()
+        watch.io = Executor { work += it }.asCoroutineDispatcher()
         controller.create()
+        // Android ends an app whose started service does not come to the foreground.
+        assertTrue(service.isLastForegroundNotificationAttached)
         assertEquals(Service.START_NOT_STICKY, controller.get().onStartCommand(null, 0, 1))
-        assertFalse(watch.listening)
-        assertTrue(service.isStoppedBySelf)
+        work.single().run()
+        closed()
     }
 
     @Test
@@ -182,6 +189,8 @@ class AccessServiceTest {
         advance(1)
         closed()
         assertEquals(2, updates)
+        Access.close()
+        closed()
     }
 
     @Test
@@ -329,6 +338,16 @@ class AccessServiceTest {
         assertEquals("Missing library", state.error)
     }
 
+    @Test
+    fun aFailedPreparationDoesNotEndAnOpenAccess() {
+        open()
+        watch.broken = true
+        Access.prepare(app)
+        main.idle()
+        assertNotNull(state.until)
+        assertNull(state.error)
+    }
+
     private fun connect(address: String = "192.0.2.2/24", gateway: String = "192.0.2.1") {
         val link = LinkProperties().apply {
             interfaceName = "wlan0"
@@ -372,6 +391,7 @@ class AccessServiceTest {
         connect()
         advance(15_000)
         callbacks.single().onLinkPropertiesChanged(network, LinkProperties())
+        callbacks.single().onLost(ShadowNetwork.newInstance(2))
         advance(11_000)
         assertEquals(Wifi.READY, state.wifi)
         assertEquals("192.0.2.2", state.address)
