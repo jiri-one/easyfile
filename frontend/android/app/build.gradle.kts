@@ -68,34 +68,19 @@ flutter {
 
 val backend = rootProject.file("../../backend")
 val ndk = androidComponents.sdkComponents.ndkDirectory
-val goTasks = listOf(
-    Triple("arm64-v8a", "arm64", "aarch64"),
-    Triple("x86_64", "amd64", "x86_64"),
-).map { (abi, arch, triple) ->
-    tasks.register<Exec>("buildGo_$arch") {
+val script = rootProject.file("../../scripts/android_backend.sh")
+val goTasks = listOf("arm64-v8a", "x86_64").map { abi ->
+    tasks.register<Exec>("buildGo_$abi") {
         val output = nativeLibraries.get().file("$abi/libeasyfile.so").asFile
-        inputs.files(fileTree(backend) {
+        inputs.files(script, fileTree(backend) {
             include("go.mod", "go.sum", "mobile/**", "internal/**")
             exclude("**/*_test.go")
         })
         inputs.property("ndk", android.ndkVersion!!)
         inputs.property("testApp", testApp)
         outputs.file(output)
-        workingDir(backend)
-        environment("CGO_ENABLED", "1")
-        environment("GOOS", "android")
-        environment("GOARCH", arch)
-        doFirst {
-            val bin = ndk.get().dir("toolchains/llvm/prebuilt/linux-x86_64/bin")
-            environment("CC", bin.file("$triple-linux-android30-clang").asFile.absolutePath)
-            output.parentFile.mkdirs()
-        }
-        val listen = if (testApp) " -X main.listen=127.0.0.1:0" else ""
-        commandLine(
-            "go", "build", "-buildmode=c-shared", "-mod=readonly", "-trimpath",
-            "-buildvcs=false", "-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384$listen",
-            "-o", output, "./mobile",
-        )
+        doFirst { environment("NDK", ndk.get().asFile.path) }
+        commandLine(script, abi, output, if (testApp) "-X main.listen=127.0.0.1:0" else "")
     }
 }
 
