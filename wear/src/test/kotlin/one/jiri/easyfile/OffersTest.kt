@@ -301,6 +301,13 @@ class OffersTest {
     }
 
     @Test
+    fun aBuildForPhonesDoesNotHideTheOneForTheWatch() {
+        receive()
+        receive(info(3, watch = false), File(app.filesDir, "phone.apk").apply { writeText("phone") })
+        assertEquals("2.0", offer.version)
+    }
+
+    @Test
     fun onlyTheNewerOfTwoWaitingBuildsIsInstalled() {
         val newer = File(app.filesDir, "timer-3.apk").apply { writeText("newer") }
         old(ours = true)

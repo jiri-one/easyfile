@@ -10,8 +10,15 @@ import java.io.IOException
 
 internal const val APK_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_CONFIGURATIONS
 
-internal data class Apk(val offer: Offer, val name: String = "", val version: Long = 0, val ours: Boolean = false) {
-    fun replaces(other: Apk) = name == other.name && version > other.version && offer.obstacle == null
+internal data class Apk(
+    val offer: Offer,
+    val name: String = "",
+    val watch: Boolean = false,
+    val version: Long = 0,
+    val ours: Boolean = false,
+) {
+    fun replaces(other: Apk) =
+        name == other.name && offer.obstacle == null && compareValuesBy(this, other, Apk::watch, Apk::version) > 0
 }
 
 internal fun Context.readApk(file: File, next: PackageInfo?): Apk? {
@@ -36,7 +43,7 @@ internal fun Context.readApk(file: File, next: PackageInfo?): Apk? {
         publicSourceDir = file.path
     }
     val offer = Offer(file.path, info.loadLabel(packageManager).toString(), next.version(), old?.version(), obstacle)
-    return Apk(offer, next.packageName, next.longVersionCode, ours = installer == packageName)
+    return Apk(offer, next.packageName, next.needsWatch(), next.longVersionCode, ours = installer == packageName)
 }
 
 internal fun PackageInfo.version() = versionName ?: "$longVersionCode"
