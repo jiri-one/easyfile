@@ -170,6 +170,25 @@ void main() {
       await tester.pump();
     }
     expect(find.byType(RawImage), findsOneWidget);
+    // DarkLook sets this, so that the picture and its page undo the inversion.
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(invertColors: true);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(find.byType(RawImage)).invertColors, isTrue);
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find
+                .ancestor(
+                  of: find.byType(RawImage),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color,
+      Colors.black,
+    );
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('Fit to window'), findsOneWidget);

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dark_look.dart';
 import 'theme.dart';
 
 export 'formats.dart';
@@ -426,7 +427,7 @@ Future<T?> showFileDialog<T>(BuildContext context, WidgetBuilder builder) =>
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: scrim,
+      barrierColor: keepColor(context, scrim),
       transitionDuration: Duration.zero,
       pageBuilder: (context, _, _) => CallbackShortcuts(
         bindings: {

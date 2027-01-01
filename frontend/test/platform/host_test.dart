@@ -56,6 +56,33 @@ void main() {
     },
   );
 
+  testWidgets('a dark system inverts the app but not the veil', (tester) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    messenger.setMockMethodCallHandler(channel, (call) async => false);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<int> corner() async {
+      await tester.pumpAndSettle();
+      final pixels = await tester.runAsync(() async {
+        final image = await captureImage(tester.element(find.byType(EasyFile)));
+        return image.toByteData();
+      });
+      return pixels!.getUint32(0);
+    }
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpWidget(
+      EasyFile(NativeHost('/config', androidTypes: const {})),
+    );
+    expect(await corner(), 0xffffffff);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    expect(await corner(), 0x000000ff);
+    showFileDialog<void>(
+      tester.element(find.byType(Scaffold)),
+      (_) => const FileDialog(title: 'File', child: Text('Contents')),
+    );
+    expect(await corner(), 0x000000ff);
+  });
+
   testWidgets(
     'a page key moves a long page in one frame',
     (tester) async {

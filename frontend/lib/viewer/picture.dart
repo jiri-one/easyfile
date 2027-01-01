@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_localizations.dart';
 import '../operations/common.dart';
+import '../ui/dark_look.dart';
 import 'reader.dart';
 
 class PictureView extends StatefulWidget {
@@ -82,10 +83,15 @@ class _PictureViewState extends State<PictureView> {
       if (_error is _TooLarge) return Center(child: Text(t.viewerImageLarge));
       if (_error != null) return Center(child: ErrorMessage(_error!));
       if (_image == null) return Center(child: Text(t.dialogLoading));
-      final image = RawImage(
-        image: _image,
-        scale: ratio,
-        fit: BoxFit.scaleDown,
+      final image = ColoredBox(
+        // Black drawings on transparency need a white page.
+        color: keepColor(context, Colors.white),
+        child: RawImage(
+          image: _image,
+          scale: ratio,
+          fit: BoxFit.scaleDown,
+          invertColors: MediaQuery.invertColorsOf(context),
+        ),
       );
       return Center(
         child: widget.actual

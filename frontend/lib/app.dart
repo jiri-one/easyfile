@@ -13,6 +13,7 @@ import 'operations/common.dart';
 import 'platform/host.dart';
 import 'services.dart';
 import 'settings/settings.dart';
+import 'ui/dark_look.dart';
 import 'ui/ui.dart';
 import 'window/window.dart';
 
@@ -172,9 +173,9 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                       systemNavigationBarIconBrightness: Brightness.dark,
                       systemNavigationBarContrastEnforced: false,
                     ),
-                    child: child!,
+                    child: DarkLook(child: child!),
                   )
-                : child!,
+                : DarkLook(child: child!),
           ),
         );
       },
