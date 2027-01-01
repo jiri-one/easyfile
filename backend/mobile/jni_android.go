@@ -82,9 +82,9 @@ func Java_one_jiri_easyfile_Backend_next(env *C.JNIEnv, _ C.jclass) C.jbyteArray
 	return result(env, data)
 }
 
-//export Java_one_jiri_easyfile_Backend_transfer
-func Java_one_jiri_easyfile_Backend_transfer(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
-	data, _ := json.Marshal(running.Load().transfer())
+//export Java_one_jiri_easyfile_Backend_traffic
+func Java_one_jiri_easyfile_Backend_traffic(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
+	data, _ := json.Marshal(running.Load().traffic())
 	return result(env, data)
 }
 
@@ -92,6 +92,14 @@ func Java_one_jiri_easyfile_Backend_transfer(env *C.JNIEnv, _ C.jclass) C.jbyteA
 func Java_one_jiri_easyfile_Backend_media(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
 	data, _ := json.Marshal(running.Load().media.next())
 	return result(env, data)
+}
+
+//export Java_one_jiri_easyfile_Backend_listen
+func Java_one_jiri_easyfile_Backend_listen(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
+	if err := running.Load().SetListen(true); err != nil {
+		return result(env, []byte(err.Error()))
+	}
+	return result(env, nil)
 }
 
 //export Java_one_jiri_easyfile_Backend_stop

@@ -206,7 +206,8 @@ func (s *Server) StopListening() error {
 	defer s.changeMu.Unlock()
 	settings := s.Settings()
 	if !settings.Listen {
-		return nil
+		// A watch opens access without saving it.
+		return s.SetListen(false)
 	}
 	settings.Listen = false
 	return s.saveSettings(settings)

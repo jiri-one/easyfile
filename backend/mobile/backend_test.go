@@ -28,15 +28,16 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
 
-func TestLoopbackListener(t *testing.T) {
-	dir := t.TempDir()
+func testFolder(t *testing.T) string {
+	dir, interfaces := t.TempDir(), peer.Interfaces
 	t.Setenv("HOME", dir)
-	original := peer.Interfaces
 	listen = "127.0.0.1:0"
-	t.Cleanup(func() {
-		peer.Interfaces = original
-		listen = ""
-	})
+	t.Cleanup(func() { peer.Interfaces, peer.Control, listen = interfaces, nil, "" })
+	return dir
+}
+
+func TestLoopbackListener(t *testing.T) {
+	dir := testFolder(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	b, err := start(ctx, options{Name: "phone", Dir: dir, Storage: []string{dir}})
@@ -69,49 +70,48 @@ func TestLoopbackListener(t *testing.T) {
 }
 
 func TestAccessThatWasOpenStaysClosed(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	original := peer.Interfaces
-	listen = "127.0.0.1:0"
-	t.Cleanup(func() {
-		peer.Interfaces = original
-		listen = ""
-	})
-	for range 2 {
+	dir := testFolder(t)
+	begin := func() (*backend, func()) {
 		ctx, cancel := context.WithCancel(t.Context())
-		b, err := start(ctx, options{Name: "watch", Dir: dir, Storage: []string{dir}, Closed: true})
+		b, err := start(ctx, options{Name: "watch", Dir: dir, Storage: []string{dir}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		code := func() int {
-			out := httptest.NewRecorder()
-			b.ServeHTTP(out, httptest.NewRequest("POST", "/v1/pairing", nil))
-			return out.Code
-		}
-		if code() != http.StatusBadGateway || b.progress().Listening {
-			t.Error("open at the start")
-		}
-		body := strings.NewReader(`{"name": "watch", "listen": true}`)
-		b.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/v1/settings", body))
-		if code() != http.StatusOK || !b.progress().Listening {
-			t.Error("did not open")
-		}
-		cancel()
-		if err := <-b.done; err != nil {
-			t.Error(err)
+		return b, func() {
+			cancel()
+			if err := <-b.done; err != nil {
+				t.Error(err)
+			}
 		}
 	}
+	expect := func(b *backend, status int) {
+		t.Helper()
+		out := httptest.NewRecorder()
+		b.ServeHTTP(out, httptest.NewRequest("POST", "/v1/pairing", nil))
+		if out.Code != status {
+			t.Error(out.Code)
+		}
+	}
+	b, end := begin()
+	for range 2 {
+		if err := b.stopWork(); err != nil {
+			t.Error(err)
+		}
+		expect(b, http.StatusBadGateway)
+		if err := b.SetListen(true); err != nil {
+			t.Error(err)
+		}
+		expect(b, http.StatusOK)
+	}
+	end()
+	listen = ""
+	b, end = begin()
+	expect(b, http.StatusBadGateway)
+	end()
 }
 
 func TestConnectionsKeepToTheBoundNetwork(t *testing.T) {
-	original := peer.Interfaces
-	listen = "127.0.0.1:0"
-	t.Cleanup(func() {
-		peer.Interfaces, peer.Control = original, nil
-		listen = ""
-	})
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	dir := testFolder(t)
 	b, err := start(t.Context(), options{Name: "watch", Dir: dir, Storage: []string{dir}})
 	if err != nil {
 		t.Fatal(err)
@@ -121,14 +121,14 @@ func TestConnectionsKeepToTheBoundNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	var reached atomic.Int32
+	var reached atomic.Bool
 	go func() {
 		for {
 			conn, err := other.Accept()
 			if err != nil {
 				return
 			}
-			reached.Add(1)
+			reached.Store(true)
 			conn.Close()
 		}
 	}()
@@ -136,13 +136,13 @@ func TestConnectionsKeepToTheBoundNetwork(t *testing.T) {
 		network network
 		reached bool
 	}{{network{Name: "lo", Bound: true}, true}, {network{Name: "missing", Bound: true}, false}, {network{Name: "missing"}, true}} {
-		reached.Store(0)
+		reached.Store(false)
 		b.setNetworks([]network{test.network})
 		client := remote.New(api.Peer{Address: other.Addr().String()})
 		if _, err := client.Stats(t.Context(), []string{}); err == nil {
 			t.Error("a closed connection answered")
 		}
-		if got := reached.Load() > 0; got != test.reached {
+		if got := reached.Load(); got != test.reached {
 			t.Errorf("%+v: reached %v", test.network, got)
 		}
 	}
@@ -156,42 +156,37 @@ func TestTransferOfAnotherMachine(t *testing.T) {
 		}
 		b := &backend{changed: make(chan struct{}, 1), Server: &server.Server{Jobs: manager}}
 		read := b.follow(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) }))
-		expect := func(when string, file transfer, want progress) {
+		expect := func(when string, want traffic) {
 			t.Helper()
 			synctest.Wait()
-			if got := b.transfer(); got != file {
-				t.Errorf("%s: %+v", when, got)
-			}
-			if got := b.progress(); got != want {
+			if got := b.traffic(); got != want {
 				t.Errorf("%s: %+v", when, got)
 			}
 		}
-		request := func(ctx context.Context, method, url string, body io.Reader) *http.Request {
-			return httptest.NewRequestWithContext(ctx, method, url, body)
-		}
+		request := httptest.NewRequestWithContext
 		pc := server.WithMachine(t.Context(), "pc", nil)
 
 		read.ServeHTTP(nil, request(t.Context(), "PUT", "/v1/content?path=/s/own", nil))
-		expect("own request", transfer{}, progress{})
+		expect("own request", traffic{})
 		read.ServeHTTP(nil, request(pc, "GET", "/v1/list?path=/s", nil))
-		expect("browsing", transfer{}, progress{Reached: true})
+		expect("browsing", traffic{Reached: true})
 
 		body, sender := io.Pipe()
 		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/app.apk&offset=4&size=10", body))
 		sender.Write([]byte("abc"))
-		expect("upload", transfer{"app.apk", 7, 10}, progress{Reached: true, Moving: true})
+		expect("upload", traffic{true, true, "app.apk", 7, 10})
 		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/note&size=1", strings.NewReader("")))
-		expect("a smaller file beside it", transfer{"app.apk", 7, 10}, progress{Reached: true, Moving: true})
+		expect("a smaller file beside it", traffic{true, true, "app.apk", 7, 10})
 		sender.Close()
-		expect("between two files", transfer{}, progress{Reached: true, Moving: true})
+		expect("between two files", traffic{Reached: true, Moving: true})
 		time.Sleep(pause)
-		expect("after the last one", transfer{}, progress{Reached: true})
+		expect("after the last one", traffic{Reached: true})
 
 		b.follow(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "10")
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte("0123"))
-			if got := b.transfer(); got != (transfer{"photo.png", 4, 10}) {
+			if got := b.traffic(); got != (traffic{true, true, "photo.png", 4, 10}) {
 				t.Errorf("download: %+v", got)
 			}
 			if http.NewResponseController(w).Flush() != nil {
@@ -200,8 +195,35 @@ func TestTransferOfAnotherMachine(t *testing.T) {
 		})).ServeHTTP(httptest.NewRecorder(), request(pc, "GET", "/v1/content?path=/s/photo.png", nil))
 		b.setNetworks(nil)
 		time.Sleep(pause)
-		expect("another network", transfer{}, progress{})
+		expect("another network", traffic{})
+
+		film := request(pc, "GET", "/v1/content?path=/s/film", nil)
+		go b.follow(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Write([]byte("0123"))
+		})).ServeHTTP(&asleep{ResponseWriter: httptest.NewRecorder()}, film)
+		time.Sleep(remote.Timeout)
+		expect("a machine fell asleep", traffic{Reached: true, Moving: true})
+		time.Sleep(pause)
+		expect("its download ended", traffic{Reached: true})
 	})
+}
+
+type asleep struct {
+	http.ResponseWriter
+	deadline time.Time
+}
+
+func (a *asleep) SetWriteDeadline(t time.Time) error {
+	a.deadline = t
+	return nil
+}
+
+func (a *asleep) Write([]byte) (int, error) {
+	if a.deadline.IsZero() {
+		time.Sleep(time.Hour)
+	}
+	time.Sleep(time.Until(a.deadline))
+	return 0, os.ErrDeadlineExceeded
 }
 
 func TestStopOnBusyDisk(t *testing.T) {
@@ -241,19 +263,14 @@ func TestStopOnBusyDisk(t *testing.T) {
 }
 
 func TestFailedStart(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	interfaces, resolver := peer.Interfaces, net.DefaultResolver
+	dir, resolver := testFolder(t), net.DefaultResolver
 	listen = "phone.invalid:0"
 	// The slow lookup holds the backend when its socket is already open.
 	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		time.Sleep(20 * time.Millisecond)
 		return nil, errors.New("offline")
 	}}
-	t.Cleanup(func() {
-		peer.Interfaces, net.DefaultResolver = interfaces, resolver
-		listen = ""
-	})
+	t.Cleanup(func() { net.DefaultResolver = resolver })
 	if _, err := start(t.Context(), options{Name: "phone", Dir: dir, Storage: []string{dir}}); err == nil {
 		t.Fatal("reported a backend that did not start")
 	}

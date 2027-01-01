@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/server"
 )
 
 // Many small files come in many requests, with short breaks between them.
 const pause = 5 * time.Second
 
-type transfer struct {
+type traffic struct {
+	Reached     bool // Another machine has come through the current networks.
+	Moving      bool
 	Name        string
 	Done, Total int64
 }
@@ -50,6 +53,8 @@ func (d download) WriteHeader(status int) {
 }
 
 func (d download) Write(p []byte) (int, error) {
+	// A machine that stopped reading would keep this one awake.
+	http.NewResponseController(d.ResponseWriter).SetWriteDeadline(time.Now().Add(remote.Timeout))
 	n, err := d.ResponseWriter.Write(p)
 	d.done.Add(int64(n))
 	return n, err
@@ -61,17 +66,20 @@ func (b *backend) follow(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !b.reached.Swap(true) {
-			b.wake()
-		}
+		b.reached.Store(true)
 		content := r.URL.Path == "/v1/content"
 		if r.Method == "GET" && !content {
 			next.ServeHTTP(w, r)
 			return
 		}
-		b.requests.Add(1)
-		b.wake()
-		defer time.AfterFunc(pause, func() { b.requests.Add(-1); b.wake() })
+		if b.requests.Add(1) == 1 {
+			b.wake()
+		}
+		defer time.AfterFunc(pause, func() {
+			if b.requests.Add(-1) == 0 {
+				b.wake()
+			}
+		})
 		if content {
 			query := r.URL.Query()
 			f := &file{name: path.Base(query.Get("path"))}
@@ -82,6 +90,7 @@ func (b *backend) follow(next http.Handler) http.Handler {
 				f.total.Store(total)
 				r.Body = upload{r.Body, f}
 			} else {
+				defer http.NewResponseController(w).SetWriteDeadline(time.Time{})
 				w = download{w, f}
 			}
 			b.files.Store(f, nil)
@@ -91,19 +100,19 @@ func (b *backend) follow(next http.Handler) http.Handler {
 	})
 }
 
-// transfer picks the largest file, because several go at once.
-func (b *backend) transfer() transfer {
-	var largest transfer
+// traffic names the largest file, because several go at once.
+func (b *backend) traffic() traffic {
+	t := traffic{Reached: b.reached.Load(), Moving: b.progress().Moving}
 	b.files.Range(func(key, _ any) bool {
-		if f := key.(*file); f.total.Load() >= largest.Total {
-			largest = transfer{f.name, f.done.Load(), f.total.Load()}
+		if f := key.(*file); f.total.Load() >= t.Total {
+			t.Name, t.Done, t.Total = f.name, f.done.Load(), f.total.Load()
 		}
 		return true
 	})
 	for _, job := range b.jobs() {
-		if job.State == api.Running && job.Bytes.Total > largest.Total {
-			largest = transfer{job.Current, job.Bytes.Done, job.Bytes.Total}
+		if job.State == api.Running && job.Bytes.Total > t.Total {
+			t.Name, t.Done, t.Total = job.Current, job.Bytes.Done, job.Bytes.Total
 		}
 	}
-	return largest
+	return t
 }

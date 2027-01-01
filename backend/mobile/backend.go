@@ -25,7 +25,6 @@ type options struct {
 	Name    string
 	Dir     string
 	Storage []string
-	Closed  bool // Access that was open when the app ended stays closed.
 }
 
 type network struct {
@@ -69,8 +68,8 @@ func (b *backend) setNetworks(values []network) {
 			list = append(list, n)
 		}
 	}
-	b.networks.Store(&list)
 	b.bound.Store(bound)
+	b.networks.Store(&list)
 	b.reached.Store(false)
 	select {
 	case peer.Changed <- struct{}{}:
@@ -117,11 +116,6 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	if listen != "" {
 		s.ListenOn(listen)
 	}
-	if opts.Closed {
-		if err := s.StopListening(); err != nil {
-			return nil, err
-		}
-	}
 	b.Server = s
 	s.Notify = b.wake
 	handler := s.Mux
@@ -143,7 +137,6 @@ func start(ctx context.Context, opts options) (*backend, error) {
 
 type progress struct {
 	Listening bool
-	Reached   bool // Another machine has come through the current networks.
 	Moving    bool
 	Count     int
 	Kind      api.JobKind
@@ -163,7 +156,7 @@ func (b *backend) jobs() []api.Job {
 }
 
 func (b *backend) progress() progress {
-	p := progress{Listening: b.Settings().Listen, Reached: b.reached.Load(), Moving: b.requests.Load() > 0}
+	p := progress{Listening: b.Settings().Listen, Moving: b.requests.Load() > 0}
 	for _, job := range b.jobs() {
 		p.Count++
 		p.Kind, p.State = job.Kind, job.State
