@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,7 @@ type options struct {
 	Name    string
 	Dir     string
 	Storage []string
+	Closed  bool // Access that was open when the app ended stays closed.
 }
 
 type network struct {
@@ -33,12 +35,14 @@ type network struct {
 
 type backend struct {
 	*server.Server
-	changed   chan struct{}
-	done      chan error
-	networks  atomic.Pointer[[]peer.Interface]
-	storage   atomic.Pointer[[]string]
-	transfers atomic.Int32
-	media     *media
+	changed  chan struct{}
+	done     chan error
+	networks atomic.Pointer[[]peer.Interface]
+	storage  atomic.Pointer[[]string]
+	reached  atomic.Bool
+	requests atomic.Int32
+	files    sync.Map
+	media    *media
 }
 
 func (b *backend) setNetworks(values []network) {
@@ -58,6 +62,7 @@ func (b *backend) setNetworks(values []network) {
 		}
 	}
 	b.networks.Store(&list)
+	b.reached.Store(false)
 	select {
 	case peer.Changed <- struct{}{}:
 	default:
@@ -92,18 +97,16 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	if listen != "" {
 		s.ListenOn(listen)
 	}
+	if opts.Closed {
+		if err := s.StopListening(); err != nil {
+			return nil, err
+		}
+	}
 	b.Server = s
 	s.Notify = b.wake
 	handler := s.Mux
 	s.Mux = http.NewServeMux()
-	s.Mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/content" && server.Machine(r.Context()) != "" {
-			b.transfers.Add(1)
-			b.wake()
-			defer func() { b.transfers.Add(-1); b.wake() }()
-		}
-		handler.ServeHTTP(w, r)
-	})
+	s.Mux.Handle("/", b.follow(handler))
 	b.done = make(chan error, 1)
 	go func() { b.done <- s.Serve(ctx, 0) }()
 	select {
@@ -120,6 +123,7 @@ func start(ctx context.Context, opts options) (*backend, error) {
 
 type progress struct {
 	Listening bool
+	Reached   bool // Another machine has come through the current networks.
 	Moving    bool
 	Count     int
 	Kind      api.JobKind
@@ -139,7 +143,7 @@ func (b *backend) jobs() []api.Job {
 }
 
 func (b *backend) progress() progress {
-	p := progress{Listening: b.Settings().Listen, Moving: b.transfers.Load() > 0}
+	p := progress{Listening: b.Settings().Listen, Reached: b.reached.Load(), Moving: b.requests.Load() > 0}
 	for _, job := range b.jobs() {
 		p.Count++
 		p.Kind, p.State = job.Kind, job.State

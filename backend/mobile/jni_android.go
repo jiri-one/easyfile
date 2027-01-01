@@ -82,6 +82,12 @@ func Java_one_jiri_easyfile_Backend_next(env *C.JNIEnv, _ C.jclass) C.jbyteArray
 	return result(env, data)
 }
 
+//export Java_one_jiri_easyfile_Backend_transfer
+func Java_one_jiri_easyfile_Backend_transfer(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
+	data, _ := json.Marshal(running.Load().transfer())
+	return result(env, data)
+}
+
 //export Java_one_jiri_easyfile_Backend_media
 func Java_one_jiri_easyfile_Backend_media(env *C.JNIEnv, _ C.jclass) C.jbyteArray {
 	data, _ := json.Marshal(running.Load().media.next())

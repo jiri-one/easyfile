@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -61,6 +64,97 @@ func TestLoopbackListener(t *testing.T) {
 		conn.Close()
 		t.Fatal("accepted a connection after the stop")
 	}
+}
+
+func TestAccessThatWasOpenStaysClosed(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	original := peer.Interfaces
+	listen = "127.0.0.1:0"
+	t.Cleanup(func() {
+		peer.Interfaces = original
+		listen = ""
+	})
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		b, err := start(ctx, options{Name: "watch", Dir: dir, Storage: []string{dir}, Closed: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := func() int {
+			out := httptest.NewRecorder()
+			b.ServeHTTP(out, httptest.NewRequest("POST", "/v1/pairing", nil))
+			return out.Code
+		}
+		if code() != http.StatusBadGateway || b.progress().Listening {
+			t.Error("open at the start")
+		}
+		body := strings.NewReader(`{"name": "watch", "listen": true}`)
+		b.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/v1/settings", body))
+		if code() != http.StatusOK || !b.progress().Listening {
+			t.Error("did not open")
+		}
+		cancel()
+		if err := <-b.done; err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestTransferOfAnotherMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager, err := jobs.New(t.TempDir(), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := &backend{changed: make(chan struct{}, 1), Server: &server.Server{Jobs: manager}}
+		read := b.follow(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) }))
+		expect := func(when string, file transfer, want progress) {
+			t.Helper()
+			synctest.Wait()
+			if got := b.transfer(); got != file {
+				t.Errorf("%s: %+v", when, got)
+			}
+			if got := b.progress(); got != want {
+				t.Errorf("%s: %+v", when, got)
+			}
+		}
+		request := func(ctx context.Context, method, url string, body io.Reader) *http.Request {
+			return httptest.NewRequestWithContext(ctx, method, url, body)
+		}
+		pc := server.WithMachine(t.Context(), "pc", nil)
+
+		read.ServeHTTP(nil, request(t.Context(), "PUT", "/v1/content?path=/s/own", nil))
+		expect("own request", transfer{}, progress{})
+		read.ServeHTTP(nil, request(pc, "GET", "/v1/list?path=/s", nil))
+		expect("browsing", transfer{}, progress{Reached: true})
+
+		body, sender := io.Pipe()
+		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/app.apk&offset=4&size=10", body))
+		sender.Write([]byte("abc"))
+		expect("upload", transfer{"app.apk", 7, 10}, progress{Reached: true, Moving: true})
+		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/note&size=1", strings.NewReader("")))
+		expect("a smaller file beside it", transfer{"app.apk", 7, 10}, progress{Reached: true, Moving: true})
+		sender.Close()
+		expect("between two files", transfer{}, progress{Reached: true, Moving: true})
+		time.Sleep(pause)
+		expect("after the last one", transfer{}, progress{Reached: true})
+
+		b.follow(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "10")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("0123"))
+			if got := b.transfer(); got != (transfer{"photo.png", 4, 10}) {
+				t.Errorf("download: %+v", got)
+			}
+			if http.NewResponseController(w).Flush() != nil {
+				t.Error("the handler lost the connection")
+			}
+		})).ServeHTTP(httptest.NewRecorder(), request(pc, "GET", "/v1/content?path=/s/photo.png", nil))
+		b.setNetworks(nil)
+		time.Sleep(pause)
+		expect("another network", transfer{}, progress{})
+	})
 }
 
 func TestStopOnBusyDisk(t *testing.T) {
