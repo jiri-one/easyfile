@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -48,6 +49,12 @@ func TestAnswerInNetworkThatComesLater(t *testing.T) {
 		}
 		return []Interface{{Network: net.Interface{Index: 1, Name: "lo", Flags: net.FlagMulticast}, Addresses: home.Addresses}}
 	})
+	var controlled atomic.Bool
+	Control = func(string, string, syscall.RawConn) error {
+		controlled.Store(true)
+		return nil
+	}
+	t.Cleanup(func() { Control = nil })
 	id := load(t, t.TempDir())
 	if _, _, err := id.Accept(Join{Name: "pc", Machine: otherKey(t), Code: id.Begin(nil).Code}); err != nil {
 		t.Fatal(err)
@@ -60,6 +67,9 @@ func TestAnswerInNetworkThatComesLater(t *testing.T) {
 	want := net.JoinHostPort(home.Addresses[0].String(), "13279")
 	for end := time.Now().Add(5 * time.Second); ; {
 		if got := Find(t.Context(), id.Key(), "192.0.2.1:13279"); got == want {
+			if !controlled.Load() {
+				t.Error("the answer can leave through another network")
+			}
 			return
 		} else if time.Now().After(end) {
 			t.Fatalf("found %q, not %q", got, want)
@@ -99,7 +109,7 @@ func TestLostQuestionIsRepeated(t *testing.T) {
 	}
 	go func() {
 		c.ReadFromUDP(make([]byte, 1500))
-		id.answer(t.Context(), c, 0, 13279)
+		id.answer(t.Context(), c, 13279)
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -109,38 +119,13 @@ func TestLostQuestionIsRepeated(t *testing.T) {
 	}
 }
 
-func TestAnswerLeavesThroughTheNetworkOfTheQuestion(t *testing.T) {
-	id := load(t, t.TempDir())
-	if _, _, err := id.Accept(Join{Name: "pc", Machine: otherKey(t), Code: id.Begin(nil).Code}); err != nil {
-		t.Fatal(err)
-	}
-	lo, err := net.InterfaceByName("lo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const missing = 1 << 30
-	for iface, want := range map[int]string{lo.Index: "127.0.0.1:13279", missing: ""} {
-		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		go id.answer(t.Context(), c, iface, 13279)
-		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-		r := route{network: "udp4", group: c.LocalAddr().(*net.UDPAddr)}
-		if got := r.lookup(ctx, id.Key()); got != want {
-			t.Errorf("through network %d: %q, not %q", iface, got, want)
-		}
-		cancel()
-	}
-}
-
 func TestUnicastDiscovery(t *testing.T) {
 	id := load(t, t.TempDir())
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	go id.answer(t.Context(), c, 0, 13279)
+	go id.answer(t.Context(), c, 13279)
 	r := route{network: "udp4", group: c.LocalAddr().(*net.UDPAddr)}
 	lookup := func(key string) string {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)

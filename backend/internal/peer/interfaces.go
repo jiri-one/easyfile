@@ -36,7 +36,7 @@ var Interfaces = func() ([]Interface, error) {
 	return out, nil
 }
 
-// Control can lead the connections to other machines through a network that is not the default one.
+// Control can keep the traffic with other machines in a network that is not the default one.
 var Control func(network, address string, c syscall.RawConn) error
 
 // Changed tells Respond that Interfaces have a new answer.
