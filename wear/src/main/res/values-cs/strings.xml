@@ -31,6 +31,7 @@
     <string name="obstacle_phone">Verze pro telefon, hodinky mají svoji</string>
     <string name="obstacle_unreadable">Tohle APK na hodinkách nepůjde</string>
     <string name="install_failed">Nenainstalováno: %s</string>
+    <string name="install_error">Instalace se nepovedla</string>
     <string name="updated">Aktualizováno na %s</string>
     <string name="received_apps">Došlé appky</string>
 

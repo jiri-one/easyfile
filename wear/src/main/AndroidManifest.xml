@@ -17,10 +17,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!--
-        Samsung watches freeze apps 5 s after the display goes off, even those with a foreground service.
-        They spare an app that lists Health Services.
-    -->
+    <!-- Otherwise Samsung freezes the service when the screen goes off. -->
     <queries>
         <package android:name="com.google.android.wearable.healthservices" />
     </queries>
@@ -44,6 +41,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".Open"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
+        <receiver
+            android:name=".InstallResult"
+            android:exported="false" />
 
         <service
             android:name=".AccessService"

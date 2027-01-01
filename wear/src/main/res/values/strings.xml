@@ -35,6 +35,7 @@
     <string name="obstacle_phone">This is the phone version, the watch has its own</string>
     <string name="obstacle_unreadable">This APK does not work on the watch</string>
     <string name="install_failed">Not installed: %s</string>
+    <string name="install_error">Installation failed</string>
     <string name="updated">Updated to %s</string>
     <string name="received_apps">Received apps</string>
 
