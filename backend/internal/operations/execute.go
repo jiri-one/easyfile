@@ -357,7 +357,7 @@ func (p *plan) rename(task *item) (bool, error) {
 	if !task.location().direct {
 		return false, nil
 	}
-	err := task.place().Rename(p.writeContext(task), task.source().Path, task.target(), task.replace)
+	err := task.place().Rename(identified(p.writeContext(task), task), task.source().Path, task.target(), task.replace)
 	if errors.Is(err, syscall.EXDEV) || files.CodeOf(err) == files.Unsupported {
 		return false, nil
 	}
@@ -412,11 +412,11 @@ func (p *plan) apply(task *item) error {
 		if !ok {
 			return &files.Error{Code: files.NoTrash, Path: task.source().Path}
 		}
-		id, err := bin.Trash(files.WithReplacement(p.ctx, p.spec.Identity), task.source().Path)
+		id, err := bin.Trash(files.WithIdentity(p.ctx, p.spec.Identity), task.source().Path)
 		task.paths.trashID = id
 		return err
 	case api.Delete:
-		return task.place().Remove(p.ctx, task.source().Path)
+		return task.place().Remove(identified(p.ctx, task), task.source().Path)
 	}
 	// A peer checks the replacement tag under the final rename lock.
 	_, peer := p.dest.(*remote.Client)
@@ -582,7 +582,7 @@ func (p *plan) removeOriginal(task *item) error {
 			return err
 		}
 	}
-	err := task.place().Remove(p.ctx, task.source().Path)
+	err := task.place().Remove(identified(p.ctx, task), task.source().Path)
 	if err == nil && p.options.Removed != nil {
 		p.options.Removed()
 	}
@@ -590,6 +590,17 @@ func (p *plan) removeOriginal(task *item) error {
 		return nil
 	}
 	return err
+}
+
+// A request to another machine can be held up until something newer has the name.
+func identified(ctx context.Context, task *item) context.Context {
+	if _, peer := task.place().(*remote.Client); !peer {
+		return ctx
+	}
+	if task.entry.Kind == files.Dir {
+		return files.WithIdentity(ctx, files.AnyDir)
+	}
+	return files.WithIdentity(ctx, task.stamps().source)
 }
 
 func (p *plan) removeDirectory(t *item) {
@@ -614,7 +625,7 @@ func (p *plan) finishDir(task *item) error {
 		return local.CopyDirMetadata(task.source().Path, task.target(), task.entry)
 	}
 	attrs := files.Attributes{Mode: &task.entry.Mode, Modified: &task.entry.Modified}
-	return metadataError(p.dest.SetAttributes(p.ctx, task.target(), attrs))
+	return metadataError(p.dest.SetAttributes(files.WithIdentity(p.ctx, files.AnyDir), task.target(), attrs))
 }
 
 func metadataError(err error) error {

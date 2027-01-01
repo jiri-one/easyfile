@@ -81,6 +81,21 @@ func Replacement(ctx context.Context, replace bool) string {
 	return "*"
 }
 
+type identityKey struct{}
+
+// AnyDir is an identity that every folder has.
+const AnyDir = "dir"
+
+// WithIdentity makes a late Trash, Remove, Rename or SetAttributes leave newer files alone. SFTP and FTP servers ignore it.
+func WithIdentity(ctx context.Context, tag string) context.Context {
+	return context.WithValue(ctx, identityKey{}, tag)
+}
+
+func Identity(ctx context.Context) string {
+	tag, _ := ctx.Value(identityKey{}).(string)
+	return tag
+}
+
 type requestKey struct{}
 
 // WithRequest lets a call repeated after an outage join the order it left on another machine.

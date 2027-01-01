@@ -63,7 +63,7 @@ type fileRequest struct {
 	api.Location
 	files.Attributes
 	From, To, Target string
-	Stage            string
+	Stage, Identity  string
 	Replace          replacement
 	place            files.FS
 	request          *http.Request
@@ -84,6 +84,7 @@ func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
 		req.FS = query.Get("fs")
 		req.Path = query.Get("path")
 		req.Replace = replacement(query.Get("replace"))
+		req.Identity = query.Get("identity")
 	}
 	if !local.ValidPath(req.Path) {
 		writeError(w, invalid)
@@ -102,7 +103,7 @@ func (s *Server) location(w http.ResponseWriter, r *http.Request) *fileRequest {
 func (s *Server) file(handler func(context.Context, *fileRequest) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if request := s.location(w, r); request != nil {
-			ctx := files.WithReplacement(r.Context(), string(request.Replace))
+			ctx := files.WithReplacement(files.WithIdentity(r.Context(), request.Identity), string(request.Replace))
 			result, err := handler(ctx, request)
 			respond(w, result, err)
 		}

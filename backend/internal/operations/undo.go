@@ -28,7 +28,7 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 					return err
 				}
 				attrs := files.Attributes{Mode: step.DirectoryMode}
-				err := place.SetAttributes(ctx, step.Location.Path, attrs)
+				err := place.SetAttributes(files.WithIdentity(ctx, files.AnyDir), step.Location.Path, attrs)
 				if files.CodeOf(err) == files.Unsupported {
 					return nil
 				}
@@ -54,13 +54,13 @@ func Reverse(ctx context.Context, resolver Resolver, undo Undo, control Control)
 					return bin.Restore(ctx, []string{step.TrashID})
 				}
 				ordered = true
-				_, err := bin.Trash(files.WithReplacement(ctx, step.Identity), step.Location.Path)
+				_, err := bin.Trash(files.WithIdentity(ctx, step.Identity), step.Location.Path)
 				return err
 			case "mkdir":
-				return place.Remove(ctx, step.Location.Path)
+				return place.Remove(files.WithIdentity(ctx, files.AnyDir), step.Location.Path)
 			case "move", "rename":
 				if sameFS(step.Location, step.Original) {
-					err := place.Rename(ctx, step.Location.Path, step.Original.Path, false)
+					err := place.Rename(files.WithIdentity(ctx, step.Identity), step.Location.Path, step.Original.Path, false)
 					if !errors.Is(err, syscall.EXDEV) {
 						return err
 					}

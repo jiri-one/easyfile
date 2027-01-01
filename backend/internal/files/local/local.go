@@ -312,38 +312,32 @@ func lockName(path string) (unlock func()) {
 }
 
 func rename(ctx context.Context, from, to, replace string) error {
+	source, target := expect(from, files.Identity(ctx)), expect(to, replace)
 	if replace != "" {
 		defer lockName(to)()
-		if replace != "*" {
-			info, err := os.Lstat(to)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			var current files.Details
-			if err == nil {
-				Identify(&current, info, nil, to)
-			}
-			if err != nil || !current.MatchesIdentity(replace) {
-				return unix.EEXIST
-			}
+	} else {
+		if err := cmp.Or(source.check(ctx), ctx.Err()); err != nil {
+			return err
+		}
+		err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
+		if err != unix.EINVAL && err != unix.ENOSYS && err != unix.ENOTSUP {
+			return err
+		}
+	}
+	if err := source.check(ctx); err != nil {
+		return err
+	}
+	if replace != "*" {
+		// The target comes last, because its content is lost for good.
+		info, err := os.Lstat(to)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err == nil && !target.matches(info) || err != nil && replace != "" {
+			return unix.EEXIST
 		}
 	}
 	// A cancelled job can wake up here after a later one has used these names.
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if replace != "" {
-		return unix.Rename(from, to)
-	}
-	err := unix.Renameat2(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_NOREPLACE)
-	if err != unix.EINVAL && err != unix.ENOSYS && err != unix.ENOTSUP {
-		return err
-	}
-	if _, err := os.Lstat(to); err == nil {
-		return unix.EEXIST
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -376,8 +370,8 @@ func renameCase(ctx context.Context, src, dst string) error {
 	if err := rename(ctx, src, between, ""); err != nil {
 		return err
 	}
-	// The file must not stay under the name in between.
-	ctx = context.WithoutCancel(ctx)
+	// The file must not stay under the name in between, and the first step can have changed its tag.
+	ctx = files.WithIdentity(context.WithoutCancel(ctx), "")
 	err := rename(ctx, between, dst, "")
 	if err != nil {
 		rename(ctx, between, src, "")
@@ -416,12 +410,51 @@ func singleName(dir, name, target string) bool {
 	}
 }
 
+// expected is the version that a request means.
+type expected struct {
+	name, tag string
+	stable    bool
+}
+
+// A disk can take long to say what it is, so this comes before the last look at a file.
+func expect(name, tag string) expected {
+	exact := tag != "" && tag != "*" && tag != files.AnyDir
+	return expected{name, tag, exact && stable(nil, name)}
+}
+
+func (e expected) matches(info os.FileInfo) bool {
+	var now files.Details
+	identify(&now, info, e.stable)
+	return now.MatchesIdentity(e.tag)
+}
+
+func (e expected) check(ctx context.Context) error {
+	if e.tag == "" || e.tag == "*" {
+		return nil
+	}
+	info, err := os.Lstat(e.name)
+	if err != nil {
+		return files.Wrap(Encode(e.name), err)
+	}
+	if e.tag == files.AnyDir && info.IsDir() || e.matches(info) {
+		return ctx.Err()
+	}
+	return &files.Error{Code: files.Changed, Path: Encode(e.name)}
+}
+
 func (f *FS) Remove(ctx context.Context, path string) error {
-	if err := cmp.Or(check(path), ctx.Err()); err != nil {
+	if err := check(path); err != nil {
 		return err
 	}
-	name := Decode(path)
-	return files.Wrap(path, f.Announce(os.Remove(name), name))
+	name, tag, remove := Decode(path), files.Identity(ctx), os.Remove
+	if tag == files.AnyDir {
+		// Refuses a file that takes the name at the last moment.
+		remove = unix.Rmdir
+	}
+	if err := cmp.Or(expect(name, tag).check(ctx), ctx.Err()); err != nil {
+		return err
+	}
+	return files.Wrap(path, f.Announce(remove(name), name))
 }
 
 func setTime(path string, modified int64) error {
@@ -451,6 +484,9 @@ func (f *FS) SetAttributes(ctx context.Context, path string, a files.Attributes)
 		return err
 	}
 	p := Decode(path)
+	if err := expect(p, files.Identity(ctx)).check(ctx); err != nil {
+		return err
+	}
 	if a.Mode != nil {
 		if *a.Mode > 0777 {
 			return files.Wrap(path, unix.EINVAL)

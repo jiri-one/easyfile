@@ -322,17 +322,22 @@ func (c *Client) ReplaceSymlink(ctx context.Context, target, path string) error 
 }
 
 func (c *Client) Rename(ctx context.Context, from, to string, replace bool) error {
-	body := map[string]any{"from": from, "to": to, "replace": files.Replacement(ctx, replace)}
+	body := map[string]any{"from": from, "to": to, "replace": files.Replacement(ctx, replace), "identity": files.Identity(ctx)}
 	return c.JSON(ctx, "POST", "rename", nil, body, nil)
 }
 
 func (c *Client) Remove(ctx context.Context, path string) error {
-	return c.JSON(ctx, "DELETE", "entry", query(path), nil, nil)
+	q := query(path)
+	if seen := files.Identity(ctx); seen != "" {
+		q.Set("identity", seen)
+	}
+	return c.JSON(ctx, "DELETE", "entry", q, nil, nil)
 }
 
 func (c *Client) SetAttributes(ctx context.Context, path string, a files.Attributes) error {
 	return c.JSON(ctx, "POST", "attributes", nil, struct {
-		Path string `json:"path"`
+		Path     string `json:"path"`
+		Identity string `json:"identity,omitempty"`
 		files.Attributes
-	}{path, a}, nil)
+	}{path, files.Identity(ctx), a}, nil)
 }

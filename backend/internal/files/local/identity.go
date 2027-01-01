@@ -40,10 +40,14 @@ func stable(root *os.Root, name string) bool {
 }
 
 func Identify(d *files.Details, info os.FileInfo, root *os.Root, name string) {
+	identify(d, info, stable(root, name))
+}
+
+func identify(d *files.Details, info os.FileInfo, stable bool) {
 	st := info.Sys().(*syscall.Stat_t)
 	d.Device = uint64(st.Dev)
 	d.Inode = 0
-	if stable(root, name) {
+	if stable {
 		d.Inode = st.Ino
 	}
 	if info.IsDir() {

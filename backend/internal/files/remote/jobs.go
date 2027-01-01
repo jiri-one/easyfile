@@ -39,7 +39,7 @@ func (c *Client) DeleteTrash(ctx context.Context, ids []string) error {
 func (c *Client) Trash(ctx context.Context, p string) (id string, err error) {
 	var job api.Job
 	// Another job there can replace the file before this one gets its turn.
-	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Replacement(ctx, true)}
+	spec := api.JobSpec{Kind: api.Trash, Sources: []api.Location{{Path: p}}, Identity: files.Identity(ctx)}
 	request := url.Values{"request": {files.Request(ctx) + p}}
 	// Without the id in the reply the order could not be cancelled.
 	if err := c.JSON(context.WithoutCancel(ctx), "POST", "jobs", request, spec, &job); err != nil {

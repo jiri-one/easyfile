@@ -119,10 +119,12 @@ An **entry**:
 | `POST /v1/mkdir` | `{"fs", "path", "mode"?}`. The parent must exist. |
 | `POST /v1/create` | `{"fs", "path"}`. An empty file; fails when the path exists. |
 | `POST /v1/symlink` | `{"fs", "path", "target"}`. Accepts the same replacement condition as rename. A replacement can use the optional `stage` from the upload protocol so a restarted job can reclaim its temporary link. |
-| `POST /v1/rename` | `{"fs", "from", "to", "replace"}`. Within one file system. Use the target’s `etag` from stat for `replace` to replace that exact version (otherwise `exists`), `"*"` or `true` for any, and `false` or omit it to keep existing files. |
-| `POST /v1/attributes` | `{"fs", "path", "mode", "modified"}`. Missing fields stay as they are. |
-| `DELETE /v1/entry?fs=&path=` | One file, link or empty folder, for good. |
+| `POST /v1/rename` | `{"fs", "from", "to", "replace", "identity"?}`. Within one file system. Use the target’s `etag` from stat for `replace` to replace that exact version (otherwise `exists`), `"*"` or `true` for any, and `false` or omit it to keep existing files. |
+| `POST /v1/attributes` | `{"fs", "path", "mode", "modified", "identity"?}`. Missing fields stay as they are. |
+| `DELETE /v1/entry?fs=&path=&identity=` | One file, link or empty folder, for good. |
 | `POST /v1/localpath` | `{"fs", "path"}` → `{"path"}`. A path that programs on this machine can open. Socket only. |
+
+A request can be held up until something newer has the name. Without `identity` it applies to that newer item. With `identity`, removing, renaming and setting attributes leave anything other than the given version alone and reply `changed`, or `not_found` when nothing has the name. The value is the `etag` from stat, or `dir` for any folder, a newer one included. Jobs send it when they remove or rename an item on another machine or set the attributes of a folder there. The check comes right before the operation, but another program can still change the name between the two. A tag with a zero `inode` tells files apart only by size and time. SFTP and FTP servers and older versions of the backend ignore `identity`.
 
 For a remote folder opened through `localpath`, the Linux mount resolves decoded link targets within that connection. Opening an existing file for editing fails if its contents differ in length from its listed size. The mount reads at most one extra byte to check this.
 
@@ -292,7 +294,7 @@ For a direct transfer the app’s backend sends one `peer` with the job. All loc
 
 Only backends send `peer`. The app uses its connection ids and never receives the ticket. The runner shares one client for all these locations. A backend following the job can add `follow=1` to `POST /v1/jobs` and `GET /v1/jobs/{id}` to receive an empty `sources` array. It already has the selection.
 
-A backend advertising `EasyFile-Batch: 1` on `stat` or `stats` accepts `POST /v1/batch/list`, `POST /v1/batch/mkdir` and `POST /v1/batch/attributes` from peers. Each request contains an array of 1–16 independent operations on this machine, up to 256 KiB. Every item has a `path`. Folder creation takes `mode` and setting attributes takes both `mode` and `modified`. The same ticket checks apply to each path as for individual requests. Results are in request order, each with `{"ok":true}` or `{"error": …}`. A successful listing includes `entries` when nonempty or `"separate":true` to request that folder individually. Older peers keep using individual requests.
+A backend advertising `EasyFile-Batch: 1` on `stat` or `stats` accepts `POST /v1/batch/list`, `POST /v1/batch/mkdir` and `POST /v1/batch/attributes` from peers. Each request contains an array of 1–16 independent operations on this machine, up to 256 KiB. Every item has a `path`. Folder creation takes `mode`. Setting attributes takes both `mode` and `modified` and works only for folders. The same ticket checks apply to each path as for individual requests. Results are in request order, each with `{"ok":true}` or `{"error": …}`. A successful listing includes `entries` when nonempty or `"separate":true` to request that folder individually. Older peers keep using individual requests.
 
 For regular files up to 4,096 bytes the same batch format supports `POST /v1/batch/get` and `POST /v1/batch/put`. They require the same rights as reading and writing `content`. Each item includes `size` and `modified`. A read checks both and returns base64 `data`. A write takes base64 `data`, `mode` and optionally `stage` and the exact `replace` tag. It returns the stored `etag`. Empty data and numeric zeros can be omitted. Other files use individual requests.
 

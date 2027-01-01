@@ -285,32 +285,28 @@ func (f *ticketFS) Open(ctx context.Context, p string, offset int64) (io.ReadClo
 }
 
 func (f *ticketFS) Remove(ctx context.Context, p string) error {
-	root, rel, err := f.root(p, false)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if rel != "." {
-		return files.Wrap(p, f.disk.Announce(root.Remove(rel), local.Decode(p)))
+	remove := func(at string) error { return f.disk.Remove(ctx, at) }
+	if !f.access.Paths[p] {
+		return f.write(p, false, remove)
 	}
 	raw := local.Decode(p)
 	if raw == "/" {
 		return unauthorized
 	}
-	parent, err := os.OpenRoot(path.Dir(raw))
+	parent, err := os.OpenFile(path.Dir(raw), unix.O_PATH|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return files.Wrap(p, err)
 	}
 	defer parent.Close()
-	want, err := root.Stat(".")
-	if err != nil {
-		return files.Wrap(p, err)
+	return within(parent, path.Base(raw), p, remove)
+}
+
+func within(dir *os.File, name, p string, fn func(string) error) error {
+	err := fn("/proc/self/fd/" + strconv.Itoa(int(dir.Fd())) + "/" + local.Encode(name))
+	if e, ok := errors.AsType[*files.Error](err); ok {
+		return &files.Error{Code: e.Code, Path: p, Err: e.Err}
 	}
-	got, err := parent.Lstat(path.Base(raw))
-	if err != nil || !os.SameFile(want, got) {
-		return unauthorized
-	}
-	return files.Wrap(p, f.disk.Announce(parent.Remove(path.Base(raw)), raw))
+	return err
 }
 
 func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
@@ -326,11 +322,7 @@ func (f *ticketFS) write(p string, tree bool, fn func(string) error) error {
 		return err
 	}
 	defer dir.Close()
-	err = fn("/proc/self/fd/" + strconv.Itoa(int(dir.Fd())) + "/" + local.Encode(name))
-	if e, ok := errors.AsType[*files.Error](err); ok {
-		return &files.Error{Code: e.Code, Path: p, Err: e.Err}
-	}
-	return err
+	return within(dir, name, p, fn)
 }
 
 func (f *ticketFS) Put(ctx context.Context, p string, r io.Reader, o files.PutOptions) error {

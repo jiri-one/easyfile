@@ -6,17 +6,21 @@ import (
 	"io"
 	"os"
 	"os/user"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/fusetest"
+	"golang.org/x/sys/unix"
 )
 
 func must(t *testing.T, err error) {
@@ -253,6 +257,24 @@ func TestCancelledRenameOnSimpleDisk(t *testing.T) {
 	}
 }
 
+func TestNewerFileOnSimpleDisk(t *testing.T) {
+	for newer, code := range map[string]files.Code{"file": files.Changed, "other": files.Exists} {
+		below, disk := fusetest.Mount(t, 0, func(root *fs.LoopbackRoot) fs.InodeEmbedder {
+			return &oldRename{LoopbackNode: fs.LoopbackNode{RootData: root}, called: func() {
+				os.WriteFile(root.Path+"/"+newer, []byte("newer"), 0600)
+			}}
+		})
+		must(t, os.WriteFile(below+"/file", nil, 0600))
+		f := &FS{}
+		seen, err := f.Stat(t.Context(), disk+"/file")
+		must(t, err)
+		err = f.Rename(files.WithIdentity(t.Context(), seen.Identity()), disk+"/file", disk+"/other", false)
+		if data, e := os.ReadFile(below + "/" + newer); files.CodeOf(err) != code || string(data) != "newer" {
+			t.Error(newer, err, e)
+		}
+	}
+}
+
 func TestFileReplacedWhileLookingForTrash(t *testing.T) {
 	dir := t.TempDir()
 	name := dir + "/file"
@@ -264,11 +286,14 @@ func TestFileReplacedWhileLookingForTrash(t *testing.T) {
 		os.WriteFile(name, []byte("other"), 0600)
 		return []string{dir}
 	}
-	_, err = disk.Trash(files.WithReplacement(t.Context(), old.Identity()), name)
+	_, err = disk.Trash(files.WithIdentity(t.Context(), old.Identity()), name)
 	left, _ := os.ReadDir(dir + "/.Trash-easyfile/info")
 	if _, e := os.Stat(name); e != nil || files.CodeOf(err) != files.Changed || len(left) != 0 {
 		t.Fatal(err, e, left)
 	}
+	// Machines with 0.3.1 send it for any version.
+	_, err = disk.Trash(files.WithIdentity(t.Context(), "*"), name)
+	must(t, err)
 }
 
 func TestCancelledJobLeavesTheFile(t *testing.T) {
@@ -279,7 +304,11 @@ func TestCancelledJobLeavesTheFile(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	f := &FS{}
-	for _, err := range []error{f.Remove(ctx, name), f.Rename(ctx, name, name+"2", false)} {
+	mode := uint32(0755)
+	attributes := func(ctx context.Context) error {
+		return f.SetAttributes(ctx, filepath.Dir(name), files.Attributes{Mode: &mode})
+	}
+	for _, err := range []error{f.Remove(ctx, name), f.Rename(ctx, name, name+"2", false), attributes(files.WithIdentity(ctx, files.AnyDir))} {
 		if !errors.Is(err, context.Canceled) {
 			t.Error(err)
 		}
@@ -297,6 +326,109 @@ func TestCancelledJobLeavesTheFile(t *testing.T) {
 	free()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Error(err)
+	}
+}
+
+// busyDisk lets something happen after its answer about a file and before it says what kind of disk it is.
+type busyDisk struct {
+	fs.LoopbackNode
+	found func(name string)
+	asked func()
+}
+
+func (n *busyDisk) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	inode, errno := n.LoopbackNode.Lookup(ctx, name, out)
+	n.found(name)
+	return inode, errno
+}
+
+func (n *busyDisk) Statfs(ctx context.Context, out *fuse.StatfsOut) syscall.Errno {
+	n.asked()
+	return n.LoopbackNode.Statfs(ctx, out)
+}
+
+func TestNewerFileOnABusyDisk(t *testing.T) {
+	for _, tc := range []struct {
+		name, newer, at string
+		questions       int32
+		code            files.Code
+	}{
+		{"remove", "file", "", 1, files.Changed},
+		{"remove, given up", "", "", 1, files.Internal},
+		{"rename", "file", "", 1, files.Changed},
+		{"rename over an older file", "file", "", 2, files.Changed},
+		{"rename over a newer file", "older", "", 2, files.Exists},
+		{"look at the target last", "older", "file", 2, files.Exists},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, giveUp := context.WithCancel(t.Context())
+			defer giveUp()
+			var questions atomic.Int32
+			questions.Store(-1)
+			below, above := fusetest.Mount(t, 0, func(root *fs.LoopbackRoot) fs.InodeEmbedder {
+				change := func() {
+					if tc.newer == "" {
+						giveUp()
+					} else {
+						os.WriteFile(root.Path+"/"+tc.newer, []byte("newer"), 0600)
+					}
+				}
+				return &busyDisk{fs.LoopbackNode{RootData: root}, func(name string) {
+					if name == tc.at && questions.CompareAndSwap(0, -1) {
+						change()
+					}
+				}, func() {
+					if questions.Add(-1) == 0 && tc.at == "" {
+						change()
+					}
+				}}
+			})
+			f, want := &FS{}, map[string]string{}
+			see := func(name string) string {
+				must(t, os.WriteFile(below+"/"+name, []byte("old"), 0600))
+				d, err := f.Stat(ctx, above+"/"+name)
+				must(t, err)
+				want[name] = "old"
+				return d.Identity()
+			}
+			ctx = files.WithIdentity(ctx, see("file"))
+			if tc.questions == 2 {
+				ctx = files.WithReplacement(ctx, see("older"))
+			}
+			questions.Store(tc.questions)
+			var err error
+			if strings.HasPrefix(tc.name, "remove") {
+				err = f.Remove(ctx, above+"/file")
+			} else {
+				err = f.Rename(ctx, above+"/file", above+"/older", tc.questions == 2)
+			}
+			if files.CodeOf(err) != tc.code || errors.Is(err, context.Canceled) != (tc.newer == "") {
+				t.Error(err)
+			}
+			if tc.newer != "" {
+				want[tc.newer] = "newer"
+			}
+			for name, content := range want {
+				if data, err := os.ReadFile(below + "/" + name); string(data) != content {
+					t.Error(name, string(data), err)
+				}
+			}
+		})
+	}
+}
+
+func TestRemovedFolderIsNeverAFile(t *testing.T) {
+	below, above := fusetest.Mount(t, 0, func(root *fs.LoopbackRoot) fs.InodeEmbedder {
+		return &busyDisk{fs.LoopbackNode{RootData: root}, func(string) {
+			if unix.Rmdir(root.Path+"/folder") == nil {
+				os.WriteFile(root.Path+"/folder", []byte("newer"), 0600)
+			}
+		}, func() {}}
+	})
+	must(t, os.Mkdir(below+"/folder", 0700))
+	err := new(FS).Remove(files.WithIdentity(t.Context(), files.AnyDir), above+"/folder")
+	if data, e := os.ReadFile(below + "/folder"); err == nil || string(data) != "newer" {
+		t.Fatal(err, e)
 	}
 }
 

@@ -70,6 +70,10 @@ func TestTimesOnACard(t *testing.T) {
 			copyAll(phone, card)
 			copyAll(card, phone)
 			check()
+			must(t, os.Chtimes(card+"/photo", time.Time{}, photo))
+			seen, err := f.Stat(ctx, card+"/photo")
+			must(t, err)
+			must(t, f.Remove(files.WithIdentity(ctx, seen.ETag), card+"/photo"))
 		})
 	}
 }

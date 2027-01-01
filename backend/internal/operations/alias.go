@@ -103,7 +103,7 @@ func (p *plan) probeFolders(t *item, pair folderPair) (err error) {
 				err = nil
 			}
 		}
-		remove = func(c context.Context) error { return p.dest.Remove(c, marker) }
+		remove = func(c context.Context) error { return p.dest.Remove(files.WithIdentity(c, files.AnyDir), marker) }
 	}
 	if err != nil && files.CodeOf(err) != files.Offline {
 		return err

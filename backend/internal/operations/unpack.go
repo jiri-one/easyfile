@@ -290,7 +290,7 @@ func (x *extraction) setDirectory(task *item) error {
 	if task.entry.Modified != 0 {
 		attrs.Modified = &task.entry.Modified
 	}
-	return local.MetadataError(x.dest.SetAttributes(x.ctx, task.target(), attrs))
+	return local.MetadataError(x.dest.SetAttributes(files.WithIdentity(x.ctx, files.AnyDir), task.target(), attrs))
 }
 
 type memberReader struct {

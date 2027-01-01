@@ -86,7 +86,7 @@ func (s *Server) batch(w http.ResponseWriter, r *http.Request) {
 			case "mkdir":
 				err = place.Mkdir(ctx, name, q.Mode)
 			case "attributes":
-				err = place.SetAttributes(ctx, name, files.Attributes{Mode: &q.Mode, Modified: &q.Modified})
+				err = place.SetAttributes(files.WithIdentity(ctx, files.AnyDir), name, files.Attributes{Mode: &q.Mode, Modified: &q.Modified})
 			default:
 				writeError(w, invalid)
 				return
