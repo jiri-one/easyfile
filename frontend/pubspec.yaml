@@ -1,7 +1,7 @@
 name: easyfile
 description: "A two-panel file manager for the keyboard and e-ink displays."
 publish_to: 'none'
-version: 0.3.2+8
+version: 0.3.3+9
 
 environment:
   sdk: ^3.14.0

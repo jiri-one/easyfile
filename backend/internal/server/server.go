@@ -25,7 +25,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
 
-const Version = "0.3.2"
+const Version = "0.3.3"
 
 type Resolver interface {
 	Resolve(context.Context, api.Location) (files.FS, error)
