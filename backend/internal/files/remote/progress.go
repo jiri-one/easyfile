@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jiri-one/easyfile/backend/internal/peer"
 )
 
 const Timeout = 30 * time.Second
@@ -65,7 +67,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 }
 
 func dial(ctx context.Context, network, address string) (net.Conn, error) {
-	d := net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second}
+	d := net.Dialer{Timeout: 4 * time.Second, KeepAlive: 15 * time.Second, Control: peer.Control}
 	raw, err := d.DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/files"
 	"github.com/jiri-one/easyfile/backend/internal/files/local"
+	"github.com/jiri-one/easyfile/backend/internal/files/remote"
 	"github.com/jiri-one/easyfile/backend/internal/jobs"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 	"github.com/jiri-one/easyfile/backend/internal/server"
@@ -97,6 +99,51 @@ func TestAccessThatWasOpenStaysClosed(t *testing.T) {
 		cancel()
 		if err := <-b.done; err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+func TestConnectionsKeepToTheBoundNetwork(t *testing.T) {
+	original := peer.Interfaces
+	listen = "127.0.0.1:0"
+	t.Cleanup(func() {
+		peer.Interfaces, peer.Control = original, nil
+		listen = ""
+	})
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	b, err := start(t.Context(), options{Name: "watch", Dir: dir, Storage: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	var reached atomic.Int32
+	go func() {
+		for {
+			conn, err := other.Accept()
+			if err != nil {
+				return
+			}
+			reached.Add(1)
+			conn.Close()
+		}
+	}()
+	for _, test := range []struct {
+		network network
+		reached bool
+	}{{network{Name: "lo", Bound: true}, true}, {network{Name: "missing", Bound: true}, false}, {network{Name: "missing"}, true}} {
+		reached.Store(0)
+		b.setNetworks([]network{test.network})
+		client := remote.New(api.Peer{Address: other.Addr().String()})
+		if _, err := client.Stats(t.Context(), []string{}); err == nil {
+			t.Error("a closed connection answered")
+		}
+		if got := reached.Load() > 0; got != test.reached {
+			t.Errorf("%+v: reached %v", test.network, got)
 		}
 	}
 }

@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/jiri-one/easyfile/backend/internal/api"
 	"github.com/jiri-one/easyfile/backend/internal/config"
 	"github.com/jiri-one/easyfile/backend/internal/peer"
 	"github.com/jiri-one/easyfile/backend/internal/server"
+	"golang.org/x/sys/unix"
 )
 
 // The test APK needs its own loopback port beside the installed app.
@@ -31,6 +33,7 @@ type network struct {
 	Index     int
 	Tunnel    bool
 	Addresses []string
+	Bound     bool // For a watch, which beside its phone prefers Bluetooth, ten times slower.
 }
 
 type backend struct {
@@ -38,6 +41,7 @@ type backend struct {
 	changed  chan struct{}
 	done     chan error
 	networks atomic.Pointer[[]peer.Interface]
+	bound    atomic.Pointer[string]
 	storage  atomic.Pointer[[]string]
 	reached  atomic.Bool
 	requests atomic.Int32
@@ -47,7 +51,11 @@ type backend struct {
 
 func (b *backend) setNetworks(values []network) {
 	var list []peer.Interface
+	var bound *string
 	for _, v := range values {
+		if v.Bound {
+			bound = &v.Name
+		}
 		n := peer.Interface{Network: net.Interface{Name: v.Name, Index: v.Index, Flags: net.FlagUp | net.FlagMulticast}}
 		if v.Tunnel {
 			n.Network.Flags |= net.FlagPointToPoint
@@ -62,11 +70,22 @@ func (b *backend) setNetworks(values []network) {
 		}
 	}
 	b.networks.Store(&list)
+	b.bound.Store(bound)
 	b.reached.Store(false)
 	select {
 	case peer.Changed <- struct{}{}:
 	default:
 	}
+}
+
+func (b *backend) control(_, _ string, c syscall.RawConn) error {
+	name := b.bound.Load()
+	if name == nil {
+		return nil
+	}
+	var failed error
+	err := c.Control(func(fd uintptr) { failed = unix.BindToDevice(int(fd), *name) })
+	return errors.Join(err, failed)
 }
 
 func (b *backend) wake() {
@@ -84,6 +103,7 @@ func start(ctx context.Context, opts options) (*backend, error) {
 	b.setNetworks(nil)
 	b.storage.Store(&opts.Storage)
 	peer.Interfaces = func() ([]peer.Interface, error) { return *b.networks.Load(), nil }
+	peer.Control = b.control
 	dirs := config.Dirs{
 		Name: opts.Name, Home: opts.Storage[0], Data: opts.Dir,
 		Storage: func() []string { return *b.storage.Load() }, Changed: b.media.add,
