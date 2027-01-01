@@ -96,9 +96,10 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 	if err != nil {
 		return nil, f.key, err
 	}
-	home, err := c.CurrentDir()
-	if errors.Is(err, controlLimit) {
-		return nil, f.key, controlLimit
+	home, err := workingDir(c)
+	if end := c.end(err); end != nil {
+		c.Quit()
+		return nil, f.key, end
 	}
 	if err != nil {
 		home = "/"
@@ -110,6 +111,16 @@ func Dial(ctx context.Context, conn api.Connection, answer api.Connect, key stri
 		f.slots <- nil
 	}
 	return f, f.key, nil
+}
+
+func workingDir(c *session) (dir string, err error) {
+	defer func() {
+		// The library panics when the path has only one of its quotes.
+		if recover() != nil {
+			err = errors.ErrUnsupported
+		}
+	}()
+	return c.CurrentDir()
 }
 
 type dataTLS struct {
@@ -151,7 +162,8 @@ func (t timedConn) Write(b []byte) (int, error) {
 // The FTP library collects a whole reply before returning, including the greeting.
 type controlConn struct {
 	net.Conn
-	size atomic.Int64
+	size  atomic.Int64
+	ended atomic.Pointer[error]
 }
 
 var controlLimit = &files.Error{Code: files.Invalid, Err: errors.New("FTP control reply too large")}
@@ -159,8 +171,12 @@ var controlLimit = &files.Error{Code: files.Invalid, Err: errors.New("FTP contro
 func (c *controlConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if c.size.Add(int64(n)) > 1<<20 {
+		n, err = 0, controlLimit
+	}
+	if err != nil {
+		// The next command would get the answer that comes late.
+		c.ended.CompareAndSwap(nil, &err)
 		c.Close()
-		return 0, controlLimit
 	}
 	return n, err
 }
@@ -172,6 +188,8 @@ func (c *controlConn) Write(p []byte) (int, error) {
 
 type session struct {
 	*ftp.ServerConn
+	tcp             *net.TCPConn
+	control         *controlConn
 	probed, listAll bool
 	listing         *listingConn
 }
@@ -202,14 +220,17 @@ func (f *FS) dial(ctx context.Context) (*session, error) {
 		if first {
 			call = ctx
 		}
-		c, err := d.DialContext(call, network, address)
+		raw, err := d.DialContext(call, network, address)
 		if err != nil {
 			return nil, err
 		}
-		c = timedConn{c}
+		var c net.Conn = timedConn{raw}
 		if first {
 			first = false
-			c = &controlConn{Conn: c}
+			session.tcp, session.control = raw.(*net.TCPConn), &controlConn{Conn: c}
+			// As in remote.Bound. An upload needs the ordinary end of its own connection.
+			session.tcp.SetLinger(0)
+			c = session.control
 		} else {
 			if f.tls != nil {
 				c = &dataTLS{Conn: tls.Client(c, f.tls)}
@@ -249,6 +270,22 @@ func (f *FS) dial(ctx context.Context) (*session, error) {
 	return session, nil
 }
 
+// end returns why no other command can use this session. The library accepts an answer that was cut short.
+func (c *session) end(err error) error {
+	if ended := c.control.ended.Load(); ended != nil {
+		err = *ended
+	} else if files.CodeOf(wrap("", err)) != files.Offline {
+		return nil
+	}
+	return wrap("", err)
+}
+
+func (c *session) goodbye() {
+	// No answer is awaited, and the server has to learn about the end even when the line is down just now.
+	c.tcp.SetLinger(-1)
+	c.Quit()
+}
+
 func (f *FS) Close() error {
 	defer f.discardIdle()
 	f.mu.Lock()
@@ -258,7 +295,7 @@ func (f *FS) Close() error {
 		close(f.slots)
 		for c := range f.slots {
 			if c != nil {
-				c.Quit()
+				c.goodbye()
 			}
 		}
 	}
@@ -268,12 +305,14 @@ func (f *FS) Close() error {
 func (f *FS) release(c *session, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if c != nil && (f.closed || errors.Is(err, controlLimit) || files.CodeOf(wrap("", err)) == files.Offline) {
+	if c != nil && c.end(err) != nil {
 		c.Quit()
 		c = nil
 	}
 	if !f.closed {
 		f.slots <- c
+	} else if c != nil {
+		c.goodbye()
 	}
 }
 

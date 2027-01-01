@@ -27,7 +27,8 @@ import (
 	"github.com/jiri-one/easyfile/backend/internal/files"
 )
 
-func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
+// control hangs up after an answer from last.
+func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config, last map[string]string) (quit bool) {
 	defer conn.Close()
 	send := func(s string) { fmt.Fprint(conn, s+"\r\n") }
 	send("220 ready")
@@ -38,6 +39,11 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 	for scan.Scan() {
 		cmd, arg, _ := strings.Cut(scan.Text(), " ")
 		name := strings.TrimPrefix(arg, "/")
+		if answer, ok := last[cmd]; ok {
+			io.WriteString(conn, answer)
+			conn.Close()
+			return false
+		}
 		switch cmd {
 		case "AUTH":
 			if cfg == nil {
@@ -63,7 +69,7 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 			l, err = net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
 				t.Error(err)
-				return
+				return false
 			}
 			send(fmt.Sprintf("229 (|||%d|)", l.Addr().(*net.TCPAddr).Port))
 		case "FEAT":
@@ -91,7 +97,7 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 			l.Close()
 			if err != nil {
 				t.Error(err)
-				return
+				return false
 			}
 			if cmd == "LIST" && strings.TrimPrefix(arg, "-a ") == "/many" {
 				io.WriteString(data, strings.Repeat("\n", (1<<18)+1))
@@ -115,7 +121,7 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY, 0600)
 				if err != nil {
 					t.Error(err)
-					return
+					return false
 				}
 				f.Seek(offset, io.SeekStart)
 				io.Copy(f, data)
@@ -124,7 +130,7 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 				f, err := root.Open(name)
 				if err != nil {
 					t.Error(err)
-					return
+					return false
 				}
 				f.Seek(offset, io.SeekStart)
 				io.Copy(data, f)
@@ -145,12 +151,12 @@ func control(t *testing.T, root *os.Root, conn net.Conn, cfg *tls.Config) {
 			root.Remove(name)
 			send("250 ok")
 		case "QUIT":
-			send("221 bye")
-			return
+			return true
 		default:
 			send("502 unsupported")
 		}
 	}
+	return false
 }
 
 func TestFTP(t *testing.T) {
@@ -170,7 +176,7 @@ func TestFTP(t *testing.T) {
 			if err != nil {
 				return
 			}
-			wg.Go(func() { control(t, root, c, nil) })
+			wg.Go(func() { control(t, root, c, nil, nil) })
 		}
 	})
 	defer func() { l.Close(); wg.Wait() }()
@@ -378,7 +384,7 @@ func TestExplicitTLS(t *testing.T) {
 			if err != nil {
 				return
 			}
-			wg.Go(func() { control(t, nil, c, server.TLS) })
+			wg.Go(func() { control(t, nil, c, server.TLS, nil) })
 		}
 	})
 	defer func() { l.Close(); wg.Wait() }()
@@ -434,6 +440,147 @@ func TestLocalReadError(t *testing.T) {
 	err = wrap("/file", &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET})
 	if files.CodeOf(err) != files.Offline {
 		t.Fatal(err)
+	}
+}
+
+type unclosed struct{ net.Conn }
+
+func (unclosed) Close() error { return nil }
+
+func TestEndOfTheControlConnection(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	type end struct {
+		quit bool
+		err  error
+	}
+	ended := make(chan end, 2)
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				quit := control(t, nil, unclosed{conn}, nil, nil)
+				conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				_, err := conn.Read(make([]byte, 1))
+				ended <- end{quit, err}
+			}()
+		}
+	}()
+	for _, busy := range []bool{false, true} {
+		f, _, err := Dial(t.Context(), api.Connection{Address: l.Addr().String()}, api.Connect{}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Only a reset makes the system drop what it has not sent yet, here after the attempt with TLS.
+		if end := <-ended; !errors.Is(end.err, syscall.ECONNRESET) {
+			t.Fatal(end)
+		}
+		if busy {
+			c, err := f.acquire(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+			f.release(c, nil)
+		} else {
+			f.Close()
+		}
+		if end := <-ended; !end.quit || end.err != io.EOF {
+			t.Fatal("a session in order has to say goodbye", busy, end)
+		}
+	}
+}
+
+func TestSessionThatEnded(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := root.WriteFile("file", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	dial := func(cfg *tls.Config, command, answer string) (*FS, error) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		go func() {
+			for {
+				conn, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go control(t, root, conn, cfg, map[string]string{command: answer})
+			}
+		}()
+		conn := api.Connection{Address: l.Addr().String()}
+		f, _, err := Dial(t.Context(), conn, api.Connect{}, "")
+		if files.CodeOf(err) == files.UnknownHost {
+			f, _, err = Dial(t.Context(), conn, api.Connect{HostKey: err.Error()}, "")
+		}
+		return f, err
+	}
+	long := strings.Repeat("x", 1<<20)
+	for _, tc := range []struct {
+		cfg    *tls.Config
+		answer string
+		code   files.Code
+	}{
+		{nil, "", files.Offline},
+		{nil, `257 "/wo`, files.Offline},
+		{nil, `257 "/work"`, files.Offline},
+		{nil, `257 "/"` + long, files.Invalid},
+		{server.TLS, "", files.Offline},
+		{server.TLS, "257 " + long, files.Invalid},
+	} {
+		if f, err := dial(tc.cfg, "PWD", tc.answer); f != nil || files.CodeOf(err) != tc.code {
+			t.Error(tc.cfg != nil, len(tc.answer), f, err)
+		}
+	}
+	for command, answer := range map[string]string{"DELE": "421 closing\r\n", "MDTM": ""} {
+		f, err := dial(nil, command, answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := f.Remove(t.Context(), "/file"); files.CodeOf(err) != files.Offline {
+			t.Error(command, err)
+		}
+		for range 2 {
+			// A listing can do without the exact time, but the next one needs another session.
+			if list, err := f.List(t.Context(), "/"); err != nil || len(list) != 1 {
+				t.Error(command, list, err)
+			}
+		}
+	}
+}
+
+func TestNoCommandAfterAnUnansweredOne(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	go io.Copy(io.Discard, server)
+	client.SetReadDeadline(time.Now())
+	c := &controlConn{Conn: client}
+	if _, err := c.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if _, err := c.Write([]byte("DELE file\r\n")); err == nil {
+		t.Fatal("the connection still takes commands")
+	}
+	c.Read(make([]byte, 1))
+	if err := *c.ended.Load(); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("forgot the first reason", err)
 	}
 }
 
