@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_closed">Přístup zavřený</string>
+    <string name="access_open">Přístup otevřený</string>
+    <string name="closes_by_itself">Za 10 minut se zavře</string>
+    <string name="open">Otevřít</string>
+    <string name="close">Zavřít</string>
+    <string name="add_time">+10 min</string>
+    <string name="until">do %s</string>
+    <string name="closing">Zavřu po přenosu</string>
+
+    <string name="wifi_starting">Zapínám Wi-Fi…</string>
+    <string name="wifi_missing">Wi-Fi tu není</string>
+    <string name="wifi_other">Jiná síť než posledně</string>
+
+    <string name="pair">Spárovat</string>
+    <string name="pairing_code">Párovací kód</string>
+    <string name="nothing_paired">Nejdřív spáruj počítač nebo telefon</string>
+    <string name="code_valid">platí 10 minut</string>
+    <string name="paired">Spárováno</string>
+
+    <string name="install">Nainstalovat</string>
+    <string name="update">Aktualizovat</string>
+    <string name="allow">Povolit</string>
+    <string name="installing">Instaluju…</string>
+    <string name="new_app">Nová appka</string>
+    <string name="same_signature">Podpis souhlasí</string>
+    <string name="obstacle_permission">Hodinky zatím EasyFilu nedovolí instalovat</string>
+    <string name="obstacle_signature">Jiný podpis, než má nainstalovaná appka</string>
+    <string name="obstacle_older">Nainstalovaná je novější</string>
+    <string name="obstacle_phone">Verze pro telefon, hodinky mají svoji</string>
+    <string name="obstacle_unreadable">Tohle APK na hodinkách nepůjde</string>
+    <string name="install_failed">Nenainstalováno: %s</string>
+    <string name="updated">Aktualizováno na %s</string>
+    <string name="received_apps">Došlé appky</string>
+
+    <string name="tile_description">Otevře hodinky spárovaným strojům na 10 minut</string>
+</resources>

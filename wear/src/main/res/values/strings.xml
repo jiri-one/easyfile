@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">EasyFile</string>
+    <string name="percent" translatable="false">%d %%</string>
+    <string name="versions" translatable="false">%1$s → %2$s</string>
+
+    <string name="access_closed">Access closed</string>
+    <string name="access_open">Access open</string>
+    <string name="closes_by_itself">Closes after 10 minutes</string>
+    <string name="open">Open</string>
+    <string name="close">Close</string>
+    <string name="add_time">+10 min</string>
+    <string name="until">until %s</string>
+    <string name="closing">Closing after the transfer</string>
+
+    <string name="wifi_starting">Turning on Wi-Fi…</string>
+    <string name="wifi_missing">No Wi-Fi here</string>
+    <string name="wifi_other">Not the last network</string>
+
+    <string name="pair">Pair</string>
+    <string name="pairing_code">Pairing code</string>
+    <string name="nothing_paired">Pair a computer or a phone first</string>
+    <string name="code_valid">valid for 10 minutes</string>
+    <string name="paired">Paired</string>
+
+    <string name="install">Install</string>
+    <string name="update">Update</string>
+    <string name="allow">Allow</string>
+    <string name="installing">Installing…</string>
+    <string name="new_app">New app</string>
+    <string name="same_signature">Same signature</string>
+    <string name="obstacle_permission">The watch does not let EasyFile install apps yet</string>
+    <string name="obstacle_signature">Signed with another key than the installed app</string>
+    <string name="obstacle_older">A newer version is installed</string>
+    <string name="obstacle_phone">This is the phone version, the watch has its own</string>
+    <string name="obstacle_unreadable">This APK does not work on the watch</string>
+    <string name="install_failed">Not installed: %s</string>
+    <string name="updated">Updated to %s</string>
+    <string name="received_apps">Received apps</string>
+
+    <string name="tile_description">Opens the watch to paired machines for 10 minutes</string>
+</resources>
