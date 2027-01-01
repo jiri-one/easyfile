@@ -24,7 +24,7 @@ When reading a JSON reply from another machine, the backend buffers at most 1 Mi
 | search | 1 MiB per line | |
 | other JSON object | 1 MiB | |
 
-File contents stream separately. Until the response headers arrive, and throughout a search, the client sends an empty `stats` request every 15 seconds. A reply keeps the original connection open during slow disk operations. The client retries a failed check after three seconds. The connection times out after 30 seconds without progress.
+File contents stream separately. Until the response headers arrive, and throughout a search, the client sends an empty `stats` request every 15 seconds. A reply keeps the original connection open during slow disk operations. The client retries a failed check after three seconds. The connection times out after 30 seconds without progress. The client ends its connections with a reset, so the system does not go on sending a request that was given up. A request that has already arrived can still be carried out.
 
 A **location** is a place and an absolute path in it:
 

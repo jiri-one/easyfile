@@ -2,11 +2,13 @@ package remote
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -20,6 +22,29 @@ func TestSilentConnection(t *testing.T) {
 	defer conn.Active()()
 	if _, err := conn.Read(make([]byte, 1)); err == nil {
 		t.Fatal("expected timeout")
+	}
+}
+
+func TestConnectionEndsWithReset(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	conn, err := dial(t.Context(), "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	conn.Close()
+	other.SetReadDeadline(time.Now().Add(5 * time.Second))
+	// Only a reset makes the system drop what it has not sent yet.
+	if _, err := other.Read(make([]byte, 1)); !errors.Is(err, syscall.ECONNRESET) {
+		t.Fatal(err)
 	}
 }
 

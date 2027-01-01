@@ -22,7 +22,13 @@ type Conn struct {
 	limit  time.Duration
 }
 
-func Bound(conn net.Conn) *Conn { return &Conn{Conn: conn, limit: Timeout} }
+func Bound(conn net.Conn) *Conn {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		// Otherwise the kernel goes on sending a request that was given up, and it can arrive after a repeated one.
+		tcp.SetLinger(0)
+	}
+	return &Conn{Conn: conn, limit: Timeout}
+}
 
 func (c *Conn) Active() func() {
 	c.mu.Lock()
