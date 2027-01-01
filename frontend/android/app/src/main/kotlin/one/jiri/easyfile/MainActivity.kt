@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.net.wifi.WifiManager
@@ -45,8 +46,8 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setDecorFitsSystemWindows(false)
+        paintBars(resources.configuration)
         val content = findViewById<View>(android.R.id.content)
-        content.setBackgroundColor(Color.WHITE)
         content.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -54,6 +55,14 @@ class MainActivity : FlutterActivity() {
         }
         content.requestApplyInsets()
     }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        paintBars(newConfig)
+    }
+
+    private fun paintBars(config: Configuration) = findViewById<View>(android.R.id.content)
+        .setBackgroundColor(if (config.isNightModeActive) Color.BLACK else Color.WHITE)
 
     override fun onResume() {
         super.onResume()
