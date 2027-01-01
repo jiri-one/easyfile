@@ -76,6 +76,9 @@ void main() {
     expect(await corner(), 0xffffffff);
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     expect(await corner(), 0x000000ff);
+    final bars = SystemChrome.latestStyle!;
+    expect(bars.statusBarIconBrightness, Brightness.light);
+    expect(bars.statusBarColor, Colors.black);
     showFileDialog<void>(
       tester.element(find.byType(Scaffold)),
       (_) => const FileDialog(title: 'File', child: Text('Contents')),

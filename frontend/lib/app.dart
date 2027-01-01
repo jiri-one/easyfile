@@ -156,6 +156,7 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
       builder: (context, child) {
         final media = MediaQuery.of(context);
         final scale = (font?.size ?? 14) / 14 * zoom;
+        final page = DarkLook(child: child!);
         return MediaQuery(
           data: media.copyWith(
             disableAnimations: true,
@@ -173,9 +174,9 @@ class _EasyFileState extends State<EasyFile> with WidgetsBindingObserver {
                       systemNavigationBarIconBrightness: Brightness.dark,
                       systemNavigationBarContrastEnforced: false,
                     ),
-                    child: DarkLook(child: child!),
+                    child: page,
                   )
-                : DarkLook(child: child!),
+                : page,
           ),
         );
       },
