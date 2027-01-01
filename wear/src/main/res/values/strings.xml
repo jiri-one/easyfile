@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">EasyFile</string>
-    <string name="percent" translatable="false">%d %%</string>
     <string name="versions" translatable="false">%1$s → %2$s</string>
 
     <string name="access_closed">Access closed</string>
     <string name="access_open">Access open</string>
-    <string name="closes_by_itself">Closes after 10 minutes</string>
+    <string name="access_open_until">Access open until</string>
     <string name="open">Open</string>
     <string name="close">Close</string>
     <string name="add_time">+10 min</string>
-    <string name="until">until %s</string>
     <string name="closing">Closing after the transfer</string>
+    <string name="open_failed">Could not open: %s</string>
 
     <string name="wifi_starting">Turning on Wi-Fi…</string>
     <string name="wifi_missing">No Wi-Fi here</string>
@@ -20,7 +19,7 @@
     <string name="pair">Pair</string>
     <string name="pairing_code">Pairing code</string>
     <string name="nothing_paired">Pair a computer or a phone first</string>
-    <string name="code_valid">valid for 10 minutes</string>
+    <string name="code_valid">valid for 10 min</string>
     <string name="paired">Paired</string>
 
     <string name="install">Install</string>
@@ -35,7 +34,8 @@
     <string name="obstacle_phone">This is the phone version, the watch has its own</string>
     <string name="obstacle_unreadable">This APK does not work on the watch</string>
     <string name="install_failed">Not installed: %s</string>
-    <string name="install_error">Installation failed</string>
+    <string name="incompatible">not made for this watch</string>
+    <string name="no_space">no space on the watch</string>
     <string name="updated">Updated to %s</string>
     <string name="received_apps">Received apps</string>
 

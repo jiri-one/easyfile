@@ -2,12 +2,12 @@
 <resources>
     <string name="access_closed">Přístup zavřený</string>
     <string name="access_open">Přístup otevřený</string>
-    <string name="closes_by_itself">Za 10 minut se zavře</string>
+    <string name="access_open_until">Přístup otevřený do</string>
     <string name="open">Otevřít</string>
     <string name="close">Zavřít</string>
     <string name="add_time">+10 min</string>
-    <string name="until">do %s</string>
     <string name="closing">Zavřu po přenosu</string>
+    <string name="open_failed">Nešlo otevřít: %s</string>
 
     <string name="wifi_starting">Zapínám Wi-Fi…</string>
     <string name="wifi_missing">Wi-Fi tu není</string>
@@ -31,7 +31,8 @@
     <string name="obstacle_phone">Verze pro telefon, hodinky mají svoji</string>
     <string name="obstacle_unreadable">Tohle APK na hodinkách nepůjde</string>
     <string name="install_failed">Nenainstalováno: %s</string>
-    <string name="install_error">Instalace se nepovedla</string>
+    <string name="incompatible">není pro tyhle hodinky</string>
+    <string name="no_space">na hodinkách není místo</string>
     <string name="updated">Aktualizováno na %s</string>
     <string name="received_apps">Došlé appky</string>
 

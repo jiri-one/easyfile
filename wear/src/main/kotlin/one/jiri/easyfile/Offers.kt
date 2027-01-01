@@ -2,169 +2,207 @@ package one.jiri.easyfile
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.FeatureInfo
-import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
+import android.content.pm.PackageInstaller.InstallConstraintsResult
+import android.content.res.Resources
+import androidx.core.content.edit
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
-enum class Obstacle { PERMISSION, SIGNATURE, OLDER, PHONE, UNREADABLE }
+enum class Obstacle(val text: Int) {
+    PERMISSION(R.string.obstacle_permission),
+    SIGNATURE(R.string.obstacle_signature),
+    OLDER(R.string.obstacle_older),
+    PHONE(R.string.obstacle_phone),
+    UNREADABLE(R.string.obstacle_unreadable),
+}
 
 data class Offer(
     val path: String,
     val app: String,
-    val version: String = "",
+    val version: String? = null,
     val installed: String? = null,
     val obstacle: Obstacle? = null,
     val installing: Boolean = false,
     val failure: String? = null,
-)
+) {
+    fun versions(resources: Resources) =
+        if (installed == null) version else resources.getString(R.string.versions, installed, version)
 
+    fun note(resources: Resources) =
+        when {
+            obstacle != null -> resources.getString(obstacle.text)
+            failure != null -> resources.getString(R.string.install_failed, failure)
+            installed == null -> resources.getString(R.string.new_app)
+            else -> resources.getString(R.string.same_signature)
+        }
+}
+
+/** APKs that other machines have sent. */
 object Offers {
     const val INSTALL = "one.jiri.easyfile.INSTALL"
     const val PATH = "path"
 
+    private class Attempt {
+        var news = false
+        var waiting = false
+        var installing = false
+        var dismissed = false
+        var failure: String? = null
+    }
+
     private val mutable = MutableStateFlow(emptyList<Offer>())
     val list: StateFlow<List<Offer>> = mutable.asStateFlow()
+
     internal val io = Dispatchers.IO.limitedParallelism(1)
-    private val worker = CoroutineScope(io)
-    private val copying = mutableSetOf<String>()
-    private val failures = mutableMapOf<String, String>()
+    private val scope = CoroutineScope(io)
+    private val attempts = mutableMapOf<String, Attempt>()
 
-    fun refresh(context: Context) = scan(context)
-    fun install(context: Context, path: String) = scan(context, tap = path)
-    fun forget(context: Context, path: String) = scan(context, forget = path)
-
-    internal fun arrived(app: Context, paths: List<String>) {
-        val apks = paths.filter { it.endsWith(".apk", ignoreCase = true) }
-        if (apks.isNotEmpty()) scan(app, apks)
+    fun refresh(context: Context) {
+        change(context) {}
     }
 
-    private fun scan(context: Context, arrived: List<String> = emptyList(), forget: String? = null, tap: String? = null) {
+    /** Brings back what was swiped away, [path] first. */
+    fun show(context: Context, path: String?) {
+        change(context) {
+            attempts.values.forEach { it.dismissed = false }
+            paths = paths.sortedByDescending { it == path }
+        }
+    }
+
+    /** The notification stays. An offer that can never be installed ends. */
+    fun dismiss(context: Context, offer: Offer) {
+        mutable.update { it - offer }
+        change(context) {
+            if (offer.obstacle == null || offer.obstacle == Obstacle.PERMISSION) attempt(offer.path).dismissed = true
+            else paths -= offer.path
+        }
+    }
+
+    fun install(context: Context, path: String) {
+        change(context) { start(path, quiet = false) }
+    }
+
+    internal fun arrived(context: Context, files: List<String>) {
+        val apks = files.filter { it.endsWith(".apk", ignoreCase = true) }
+        if (apks.isEmpty()) return
+        change(context) {
+            attempts.keys.removeAll(apks)
+            apks.forEach { attempt(it).news = true }
+            refused -= apks
+            paths = (apks + paths).distinct()
+        }
+    }
+
+    internal fun event(context: Context, intent: Intent) = change(context) {
+        val path = intent.getStringExtra(PATH)!!
+        val unused = intent.getParcelableExtra(PackageInstaller.EXTRA_INSTALL_CONSTRAINTS_RESULT, InstallConstraintsResult::class.java)
+        when (unused?.areAllConstraintsSatisfied()) {
+            null -> ended(path, intent)
+            true -> start(path, quiet = true)
+            false -> refuse(path)
+        }
+    }
+
+    private fun attempt(path: String) = attempts.getOrPut(path, ::Attempt)
+
+    private fun change(context: Context, block: Context.() -> Unit): Job {
         val app = context.applicationContext
-        worker.launch { app.refreshOffers(arrived, forget, tap) }
-    }
-
-    internal fun result(app: Context, intent: Intent) = worker.launch {
-        val path = intent.getStringExtra(PATH) ?: return@launch
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        val automatic = intent.getBooleanExtra("automatic", false)
-        val id = intent.getIntExtra("session", -1)
-        if (automatic) {
-            if (app.saved.getInt(path, -1) != id) return@launch
-            app.saved.edit().remove(path).apply()
-            if (status == PackageInstaller.STATUS_SUCCESS) {
-                app.updated(intent.getStringExtra("app")!!, intent.getStringExtra("version")!!)
-            } else {
-                app.packageManager.packageInstaller.discard(id)
-            }
-        } else {
-            copying.remove(path)
+        return scope.launch {
+            app.block()
+            app.update()
         }
-        if (status > PackageInstaller.STATUS_SUCCESS) {
-            failures[path] = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: app.getString(R.string.install_error)
+    }
+
+    private fun Context.update() {
+        val apks = paths.mapNotNull { readApk(File(it)) }
+        paths = apks.map { it.offer.path }
+        attempts.keys.retainAll(paths)
+        val offers = apks.filterNot { waits(it) }.map {
+            val attempt = attempt(it.offer.path)
+            it.offer.copy(installing = attempt.installing, failure = attempt.failure)
         }
-        app.refreshOffers()
+        notifyOffers(offers) { attempt(it.path).news }
+        attempts.values.forEach { it.news = false }
+        mutable.value = offers.filterNot { attempt(it.path).dismissed }
     }
 
-    private fun Context.refreshOffers(arrived: List<String> = emptyList(), forget: String? = null, tap: String? = null) {
-        val raw = JSONArray(saved.getString("paths", "[]"))
-        val previous = List(raw.length(), raw::getString)
-        val newest = arrived.sortedByDescending { File(it).lastModified() }
-        val apks = (newest + previous).distinct().filter { it != forget }.mapNotNull { readApk(File(it)) }
-        val paths = apks.map { it.offer.path }
-        if (paths != previous) saved.edit().putString("paths", JSONArray(paths).toString()).commit()
-        failures.keys.retainAll(paths)
-        failures.keys.removeAll(arrived.toSet())
-        val sessions = packageManager.packageInstaller.mySessions.associate { it.sessionId to it.appPackageName }
-        val offers = apks.mapNotNull { apk ->
-            val offer = apk.offer
-            val path = offer.path
-            val automatic = apk.ours && path in arrived
-            if (sessions[saved.getInt(path, -1)] == apk.name) return@mapNotNull null
-            if ((automatic || path == tap) && offer.obstacle == null && path !in copying) {
-                failures.remove(path)
-                if (!automatic) {
-                    copying.add(path)
-                    val busy = offer.copy(installing = true)
-                    mutable.value = if (list.value.isEmpty()) listOf(busy)
-                        else list.value.map { if (it.path == path) busy else it }
-                }
-                try {
-                    commit(apk, automatic)
-                    if (automatic) return@mapNotNull null
-                } catch (e: Exception) {
-                    copying.remove(path)
-                    failures[path] = e.message ?: getString(R.string.install_error)
-                }
-            }
-            offer.copy(installing = path in copying, failure = failures[path])
-        }
-        notifyOffers(previous, offers)
-        mutable.value = offers
-    }
-}
-
-internal data class Apk(val offer: Offer, val name: String = "", val ours: Boolean = false)
-
-internal val Context.saved get() = getSharedPreferences("apps", Context.MODE_PRIVATE)
-
-private fun PackageInfo.needsWatch() = reqFeatures?.any {
-    it.name == PackageManager.FEATURE_WATCH && it.flags and FeatureInfo.FLAG_REQUIRED != 0
-} == true
-
-private fun PackageInfo.signers() = signingInfo?.apkContentsSigners?.toSet().orEmpty()
-private fun PackageInfo.version() = versionName ?: longVersionCode.toString()
-
-private fun Context.readApk(file: File): Apk? {
-    if (!file.isFile) return null
-    val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_CONFIGURATIONS
-    val next = packageManager.getPackageArchiveInfo(file.path, flags)
-        ?: return Apk(Offer(file.path, file.name, obstacle = Obstacle.UNREADABLE))
-    val old = try {
-        packageManager.getPackageInfo(next.packageName, flags)
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
-    }
-    if (old?.applicationInfo?.sourceDir?.let { file.matches(File(it)) } == true) return null
-    val obstacle = when {
-        old != null && old.needsWatch() && !next.needsWatch() -> Obstacle.PHONE
-        old != null && (old.signers().isEmpty() || old.signers() != next.signers()) -> Obstacle.SIGNATURE
-        old != null && next.longVersionCode < old.longVersionCode -> Obstacle.OLDER
-        !packageManager.canRequestPackageInstalls() -> Obstacle.PERMISSION
-        else -> null
-    }
-    val label = next.applicationInfo?.apply {
-        sourceDir = file.path
-        publicSourceDir = file.path
-    }?.loadLabel(packageManager)?.toString() ?: next.packageName
-    val ours = old != null && runCatching {
-        packageManager.getInstallSourceInfo(next.packageName).installingPackageName == packageName
-    }.getOrDefault(false)
-    return Apk(Offer(file.path, label, next.version(), old?.version(), obstacle), next.packageName, ours)
-}
-
-private fun File.matches(installed: File): Boolean {
-    if (length() != installed.length()) return false
-    try {
-        inputStream().use { a ->
-            installed.inputStream().use { b ->
-                do {
-                    val part = a.readNBytes(65536)
-                    if (!part.contentEquals(b.readNBytes(65536))) return false
-                } while (part.isNotEmpty())
-            }
+    /** An app that EasyFile installed is updated without asking, as soon as the update does not interrupt it. */
+    private fun Context.waits(apk: Apk): Boolean {
+        val path = apk.offer.path
+        if (!apk.ours || apk.offer.obstacle != null || path in refused) return false
+        val attempt = attempt(path)
+        if (!attempt.waiting) {
+            attempt.waiting = true
+            waitUntilUnused(apk)
         }
         return true
-    } catch (_: IOException) {
-        return false
+    }
+
+    private fun Context.start(path: String, quiet: Boolean) {
+        val apk = if (path in paths) readApk(File(path)) else null
+        val attempt = attempt(path)
+        if (apk == null || apk.offer.obstacle != null || attempt.installing) return
+        attempt.installing = true
+        attempt.failure = null
+        update()
+        try {
+            commit(apk, quiet)
+        } catch (e: Exception) {
+            attempt.installing = false
+            attempt.failure = e.message
+            if (quiet) refuse(path)
+        }
+    }
+
+    private fun Context.ended(path: String, intent: Intent) {
+        val attempt = attempt(path)
+        val quiet = intent.getBooleanExtra(QUIET, false)
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        attempt.installing = false
+        attempt.failure = when (status) {
+            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_PENDING_USER_ACTION -> null
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> getString(R.string.incompatible)
+            PackageInstaller.STATUS_FAILURE_STORAGE -> getString(R.string.no_space)
+            PackageInstaller.STATUS_FAILURE_ABORTED if message?.contains("User rejected") == true -> null
+            else -> message ?: "$status"
+        }
+        if (status == PackageInstaller.STATUS_SUCCESS) {
+            if (quiet) notifyUpdated(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)!!)
+        } else if (quiet) {
+            refuse(path)
+        } else if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val question = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+            startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun Context.refuse(path: String) {
+        refused += path
+        attempt(path).news = true
     }
 }
+
+private val Context.saved get() = getSharedPreferences("apps", Context.MODE_PRIVATE)
+
+/** Newest first. */
+private var Context.paths: List<String>
+    get() = JSONArray(saved.getString("paths", "[]")).let { List(it.length(), it::getString) }
+    set(value) = saved.edit {
+        putString("paths", JSONArray(value).toString())
+        putStringSet("refused", refused intersect value.toSet())
+    }
+
+/** Updates that have to ask. */
+private var Context.refused: Set<String>
+    get() = saved.getStringSet("refused", emptySet())!!
+    set(value) = saved.edit { putStringSet("refused", value) }
