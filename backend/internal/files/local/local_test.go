@@ -300,6 +300,20 @@ func TestCancelledJobLeavesTheFile(t *testing.T) {
 	}
 }
 
+func TestLinkToAVanishedFolder(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.Mkdir(dir+"/folder", 0700))
+	open, err := os.Open(dir + "/folder")
+	must(t, err)
+	defer open.Close()
+	must(t, os.Remove(dir+"/folder"))
+	// The system still opens the folder through the link, but its path leads nowhere.
+	must(t, os.Symlink("/proc/self/fd/"+strconv.Itoa(int(open.Fd())), dir+"/link"))
+	if d, err := new(FS).Stat(t.Context(), dir+"/link"); err != nil || d.Entry.Kind != files.Link || d.Entry.TargetKind != "" {
+		t.Fatal(d, err)
+	}
+}
+
 func TestOptionalMetadataDoesNotHideIOErrors(t *testing.T) {
 	for _, err := range []error{syscall.EPERM, syscall.ENOTSUP, syscall.EINVAL, syscall.ENOSYS} {
 		if MetadataError(&os.PathError{Err: err}) != nil {

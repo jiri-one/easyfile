@@ -197,7 +197,11 @@ func (f *FS) Stat(ctx context.Context, path string) (files.Details, error) {
 	if d.Entry.Kind == files.Dir || d.Entry.TargetKind == files.Dir {
 		real, err := filepath.EvalSymlinks(p)
 		if err != nil {
-			return d, files.Wrap(path, err)
+			if i.IsDir() {
+				return d, files.Wrap(path, err)
+			}
+			// The folder has just disappeared, the link stays.
+			d.Entry.TargetKind = ""
 		}
 		d.Real = Encode(real)
 		if i.IsDir() {
