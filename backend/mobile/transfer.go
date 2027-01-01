@@ -102,7 +102,7 @@ func (b *backend) follow(next http.Handler) http.Handler {
 
 // traffic names the largest file, because several go at once.
 func (b *backend) traffic() traffic {
-	t := traffic{Reached: b.reached.Load(), Moving: b.progress().Moving}
+	t := traffic{Reached: b.reached.Load(), Moving: b.requests.Load() > 0}
 	b.files.Range(func(key, _ any) bool {
 		if f := key.(*file); f.total.Load() >= t.Total {
 			t.Name, t.Done, t.Total = f.name, f.done.Load(), f.total.Load()
@@ -110,7 +110,11 @@ func (b *backend) traffic() traffic {
 		return true
 	})
 	for _, job := range b.jobs() {
-		if job.State == api.Running && job.Bytes.Total > t.Total {
+		if job.State != api.Scanning && job.State != api.Running {
+			continue
+		}
+		t.Moving = true
+		if job.Bytes.Total > t.Total {
 			t.Name, t.Done, t.Total = job.Current, job.Bytes.Done, job.Bytes.Total
 		}
 	}

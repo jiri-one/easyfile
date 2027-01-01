@@ -163,6 +163,15 @@ func TestTransferOfAnotherMachine(t *testing.T) {
 				t.Errorf("%s: %+v", when, got)
 			}
 		}
+		told := func(want int) {
+			t.Helper()
+			if got := len(b.changed); got != want {
+				t.Errorf("told %d times", got)
+			}
+			if want > 0 {
+				<-b.changed
+			}
+		}
 		request := httptest.NewRequestWithContext
 		pc := server.WithMachine(t.Context(), "pc", nil)
 
@@ -170,17 +179,21 @@ func TestTransferOfAnotherMachine(t *testing.T) {
 		expect("own request", traffic{})
 		read.ServeHTTP(nil, request(pc, "GET", "/v1/list?path=/s", nil))
 		expect("browsing", traffic{Reached: true})
+		told(0)
 
 		body, sender := io.Pipe()
 		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/app.apk&offset=4&size=10", body))
 		sender.Write([]byte("abc"))
 		expect("upload", traffic{true, true, "app.apk", 7, 10})
+		told(1)
 		go read.ServeHTTP(nil, request(pc, "PUT", "/v1/content?path=/s/note&size=1", strings.NewReader("")))
 		expect("a smaller file beside it", traffic{true, true, "app.apk", 7, 10})
 		sender.Close()
 		expect("between two files", traffic{Reached: true, Moving: true})
+		told(0)
 		time.Sleep(pause)
 		expect("after the last one", traffic{Reached: true})
+		told(1)
 
 		b.follow(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Length", "10")
@@ -197,14 +210,17 @@ func TestTransferOfAnotherMachine(t *testing.T) {
 		time.Sleep(pause)
 		expect("another network", traffic{})
 
-		film := request(pc, "GET", "/v1/content?path=/s/film", nil)
+		film, connection := request(pc, "GET", "/v1/content?path=/s/film", nil), &asleep{ResponseWriter: httptest.NewRecorder()}
 		go b.follow(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Write([]byte("0123"))
-		})).ServeHTTP(&asleep{ResponseWriter: httptest.NewRecorder()}, film)
+		})).ServeHTTP(connection, film)
 		time.Sleep(remote.Timeout)
 		expect("a machine fell asleep", traffic{Reached: true, Moving: true})
 		time.Sleep(pause)
 		expect("its download ended", traffic{Reached: true})
+		if !connection.deadline.IsZero() {
+			t.Error("the next answer on the connection has no time left")
+		}
 	})
 }
 
@@ -224,6 +240,104 @@ func (a *asleep) Write([]byte) (int, error) {
 	}
 	time.Sleep(time.Until(a.deadline))
 	return 0, os.ErrDeadlineExceeded
+}
+
+// slow waits for the test before it lists a folder and before it writes out the data.
+type slow struct {
+	*local.FS
+	next chan struct{}
+}
+
+func (s slow) List(ctx context.Context, dir string) ([]files.Entry, error) {
+	<-s.next
+	return s.FS.List(ctx, dir)
+}
+
+func (s slow) OpenDisk(ctx context.Context, name string) (files.Disk, error) {
+	disk, err := s.FS.OpenDisk(ctx, name)
+	return slowDisk{disk, s.next}, err
+}
+
+type slowDisk struct {
+	files.Disk
+	next chan struct{}
+}
+
+func (d slowDisk) Flush(ctx context.Context) error {
+	<-d.next
+	return d.Disk.Flush(ctx)
+}
+
+func TestTransferOfThisMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, next := t.TempDir(), make(chan struct{})
+		if err := errors.Join(os.Mkdir(dir+"/album", 0700), os.Mkdir(dir+"/to", 0700), os.WriteFile(dir+"/album/song", []byte("new"), 0600)); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := jobs.New(t.TempDir(), place{slow{&local.FS{Home: dir}, next}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := backend{Server: &server.Server{Jobs: manager}}
+		job, err := manager.Start("", api.JobSpec{
+			Kind: api.Copy, Sources: []api.Location{{Path: dir + "/album"}}, Dest: &api.Location{Path: dir + "/to"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reading, writing bool
+		for {
+			synctest.Wait()
+			if job, err = manager.Get("", job.ID); err != nil || job.Finished != 0 {
+				break
+			}
+			reading = reading || job.State == api.Scanning
+			writing = writing || job.Flushing && job.Bytes.Done == job.Bytes.Total
+			if !b.traffic().Moving {
+				t.Errorf("access would close: %+v", job)
+			}
+			next <- struct{}{}
+		}
+		if job.State != api.Done || !reading || !writing || b.traffic() != (traffic{}) {
+			t.Error(err, job.State, reading, writing, b.traffic())
+		}
+	})
+}
+
+func TestStopEndsWhatACrashInterrupted(t *testing.T) {
+	dir := testFolder(t)
+	for _, folder := range []string{dir + "/from", dir + "/to"} {
+		if err := errors.Join(os.Mkdir(folder, 0700), os.WriteFile(folder+"/one", []byte(folder), 0600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var job api.Job
+	for _, state := range []api.JobState{api.Asking, api.Cancelled} {
+		ctx, cancel := context.WithCancel(t.Context())
+		b, err := start(ctx, options{Name: "watch", Dir: dir, Storage: []string{dir}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state == api.Asking {
+			job, err = b.Jobs.Start("", api.JobSpec{
+				Kind: api.Copy, Sources: []api.Location{{Path: dir + "/from/one"}}, Dest: &api.Location{Path: dir + "/to"}, Conflicts: api.Ask,
+			})
+		} else {
+			err = b.stopWork()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(3 * time.Second); job.State != state; time.Sleep(time.Millisecond) {
+			if job, err = b.Jobs.Get("", job.ID); err != nil || time.Now().After(end) {
+				t.Fatal(job.State, err)
+			}
+		}
+		cancel()
+		if err := <-b.done; err != nil {
+			t.Error(err)
+		}
+	}
 }
 
 func TestStopOnBusyDisk(t *testing.T) {
@@ -345,7 +459,7 @@ func TestService(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := wait(func(p progress) bool { return p.Count == 1 && p.State == api.Asking })
-	if p.Moving || p.Kind != api.Copy {
+	if p.Moving || b.traffic().Moving || p.Kind != api.Copy {
 		t.Fatal(p)
 	}
 	removal, err := b.Jobs.Start("", api.JobSpec{Kind: api.Delete, Sources: []api.Location{{Path: folder + "/one"}}})
