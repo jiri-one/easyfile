@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -450,9 +451,12 @@ func openOutput(path string, options files.PutOptions) (*os.File, string, bool, 
 	}
 	part := options.Part
 	if part == "" {
-		dir := filepath.Dir(Decode(path))
-		if out, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_RDWR, mode); err == nil {
-			return out, "", true, nil
+		// Android forbids apps to link files, so one without a name could never get it.
+		if runtime.GOOS != "android" {
+			dir := filepath.Dir(Decode(path))
+			if out, err := os.OpenFile(dir, unix.O_TMPFILE|os.O_RDWR, mode); err == nil {
+				return out, "", true, nil
+			}
 		}
 		part = options.Stage
 		if part == "" {
