@@ -187,10 +187,10 @@ class OffersTest {
         receive()
         assertEquals(Offer(file.path, "Timer", "2.0"), offer)
         assertEquals("Timer", notes.single().extras.getString(Notification.EXTRA_TITLE))
-        assertEquals(file.path, notes.single().tap().getStringExtra(Offers.PATH))
+        assertEquals(file.path, notes.single().tap().identifier)
         val action = shadowOf(notes.single().actions.single().actionIntent).savedIntent
         assertEquals(Offers.INSTALL, action.action)
-        assertEquals(file.path, action.getStringExtra(Offers.PATH))
+        assertEquals(file.path, action.identifier)
         install()
         assertTrue(offer.installing)
         install()
@@ -329,7 +329,8 @@ class OffersTest {
         finishWork()
         assertEquals(file.path, offer.path)
         file.delete()
-        refresh()
+        Offers.arrived(app, listOf(file.path))
+        finishWork()
         assertTrue(offers.isEmpty())
         assertTrue(notes.isEmpty())
         file.writeText("new")
@@ -341,6 +342,17 @@ class OffersTest {
         assertTrue(offers.isEmpty())
         assertTrue(notes.isEmpty())
         assertTrue(file.exists())
+    }
+
+    @Test
+    fun anAppInAReceivedFolderIsOffered() {
+        val folder = File(app.filesDir, "apps")
+        val inside = File(folder, "new/timer.APK").apply { parentFile!!.mkdirs() }
+        file.copyTo(inside)
+        packages.setPackageArchiveInfo(inside.path, info(2))
+        Offers.arrived(app, listOf(folder.path))
+        finishWork()
+        assertEquals(inside.path, offer.path)
     }
 
     @Test

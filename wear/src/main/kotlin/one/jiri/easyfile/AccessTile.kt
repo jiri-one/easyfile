@@ -2,14 +2,12 @@ package one.jiri.easyfile
 
 import android.app.PendingIntent
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.wear.protolayout.ActionBuilders.launchAction
 import androidx.wear.protolayout.LayoutElementBuilders.LayoutElement
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
-import androidx.wear.protolayout.ProtoLayoutScope
 import androidx.wear.protolayout.TimelineBuilders.Timeline
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInt32.IntFormatter
@@ -33,7 +31,6 @@ import androidx.wear.tiles.tile
 import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import one.jiri.easyfile.ui.Outline
 
 private const val CLOSE = "close"
 private val White = Color.White.toArgb().argb
@@ -43,7 +40,6 @@ val TileColors =
         primary = White,
         onPrimary = Color.Black.toArgb().argb,
         onSurface = White,
-        outline = Outline.toArgb().argb,
     )
 
 class AccessTile : Material3TileService(allowDynamicTheme = false, defaultColorScheme = TileColors) {
@@ -52,26 +48,26 @@ class AccessTile : Material3TileService(allowDynamicTheme = false, defaultColorS
             Access.close()
             withTimeoutOrNull(1000) { Access.state.first { it.until == null } }
         }
-        val layout = tileLayout(Access.state.value.until, requestParams.scope.open(context))
+        val layout = tileLayout(Access.state.value.until)
         // Without a version the library sends nothing to Wear OS 6.
         return tile(Timeline.fromLayoutElement(layout), resourcesVersion = "1")
     }
 }
 
 /** Only this app can start the component, so nobody else opens the access. */
-fun ProtoLayoutScope.open(context: Context): Clickable {
+private fun MaterialScope.open(): Clickable {
     val intent = Intent().setClassName(context, "${context.packageName}.Open")
-    return clickable(
+    return protoLayoutScope.clickable(
         PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE),
         id = "open",
         fallbackAction = launchAction(ComponentName(context, MainActivity::class.java)),
     )
 }
 
-fun MaterialScope.tileLayout(until: Long?, open: Clickable): LayoutElement {
+fun MaterialScope.tileLayout(until: Long?): LayoutElement {
     val seconds = until?.let { secondsUntil(it) }
     return primaryLayout(
-        titleSlot = { text(context.getString(R.string.app_name).layoutString, color = colorScheme.onSurface) },
+        titleSlot = { text(context.getString(R.string.app_name).layoutString) },
         mainSlot = {
             when (seconds) {
                 null -> line(R.string.access_closed)
@@ -81,7 +77,7 @@ fun MaterialScope.tileLayout(until: Long?, open: Clickable): LayoutElement {
         },
         bottomSlot =
             when (seconds) {
-                null -> ({ textEdgeButton(open) { text(context.getString(R.string.open).layoutString) } })
+                null -> ({ textEdgeButton(open()) { text(context.getString(R.string.open).layoutString) } })
                 0 -> null
                 else -> ({ textEdgeButton(clickable(loadAction(), CLOSE)) { text(context.getString(R.string.close).layoutString) } })
             },

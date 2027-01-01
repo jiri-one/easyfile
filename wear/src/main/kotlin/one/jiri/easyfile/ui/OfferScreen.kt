@@ -19,8 +19,7 @@ fun OfferScreen(offer: Offer, onInstall: () -> Unit, onAllow: () -> Unit) {
         offer.obstacle == Obstacle.PERMISSION -> R.string.allow
         offer.obstacle != null -> null
         offer.installing -> R.string.installing
-        offer.installed == null -> R.string.install
-        else -> R.string.update
+        else -> offer.action
     }
     val resources = LocalResources.current
     ActionScreen(

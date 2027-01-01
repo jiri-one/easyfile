@@ -48,8 +48,8 @@ internal fun Context.commit(apk: Apk, quiet: Boolean) {
 private fun Context.events(path: String, quiet: Boolean) =
     PendingIntent.getBroadcast(
         this,
-        if (quiet) 1 else 0,
-        Intent(this, InstallEvents::class.java).setIdentifier(path).putExtra(Offers.PATH, path).putExtra(QUIET, quiet),
+        0,
+        Intent(this, InstallEvents::class.java).setAction(if (quiet) QUIET else null).setIdentifier(path),
         PendingIntent.FLAG_MUTABLE,
     ).intentSender
 
@@ -68,10 +68,9 @@ internal fun Context.notifyOffers(offers: List<Offer>, isNews: (Offer) -> Boolea
     for (offer in offers) {
         if (!isNews(offer) && offer.path !in shown) continue
         val text = listOfNotNull(offer.versions(resources), offer.note(resources)).joinToString(" · ")
-        val note = notification(offer.app, text).setContentIntent(openOffer(offer)).setSilent(isOnScreen())
+        val note = notification(offer.app, text).setContentIntent(openApp(offer.path)).setSilent(isOnScreen())
         if (offer.obstacle == null && !offer.installing) {
-            val word = if (offer.installed == null) R.string.install else R.string.update
-            note.addAction(0, getString(word), openOffer(offer, Offers.INSTALL))
+            note.addAction(0, getString(offer.action), openApp(offer.path, Offers.INSTALL))
         }
         manager.notify(offer.path, OFFER, note.build())
     }
@@ -88,19 +87,11 @@ internal fun Context.notifyUpdated(name: String) {
     val info = packageManager.getPackageInfo(name, 0)
     val app = info.applicationInfo!!.loadLabel(packageManager).toString()
     val note = notification(app, getString(R.string.updated, info.version()))
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(openApp())
         .setSilent(true)
         .setTimeoutAfter(600_000)
     getSystemService(NotificationManager::class.java).notify(name, UPDATED, note.build())
 }
-
-private fun Context.openOffer(offer: Offer, action: String? = null) =
-    PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java).setAction(action).setIdentifier(offer.path).putExtra(Offers.PATH, offer.path),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
 
 private fun Context.notification(title: String, text: String): NotificationCompat.Builder {
     getSystemService(NotificationManager::class.java).createNotificationChannel(

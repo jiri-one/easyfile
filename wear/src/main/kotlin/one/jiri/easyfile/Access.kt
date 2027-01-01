@@ -85,7 +85,8 @@ object Access {
     fun transfer(): Flow<Transfer?> = flow {
         var last: Transfer? = null
         while (true) {
-            last = if (state.value.until != null && backend.moving) backend.current() ?: last else null
+            val now = backend.traffic
+            last = if (now.moving) now.file ?: last else null
             emit(last)
             delay(1000)
         }
@@ -98,7 +99,7 @@ object Access {
     }
 
     fun pairing(): Flow<Pairing> = channelFlow {
-        state.map { it.until != null && it.address != null }.distinctUntilChanged().collectLatest { available ->
+        state.map { it.address != null }.distinctUntilChanged().collectLatest { available ->
             if (!available) return@collectLatest send(Pairing())
             try {
                 pairingLock.withLock { pair() }
@@ -111,20 +112,19 @@ object Access {
     private suspend fun SendChannel<Pairing>.pair() {
         val before = devices().associate { it.getString("id") to it.getLong("paired") }
         var expires = 0L
-        var device: JSONObject? = null
         try {
-            while (device == null) {
+            while (true) {
                 if (System.currentTimeMillis() >= expires) {
                     val reply = JSONObject(backend.call("POST", "/v1/pairing"))
                     expires = reply.getLong("expires") / 1_000_000
                     send(Pairing(code = reply.getString("code")))
                 }
                 delay(1000)
-                device = devices().firstOrNull { before[it.getString("id")] != it.getLong("paired") }
+                val device = devices().firstOrNull { before[it.getString("id")] != it.getLong("paired") } ?: continue
+                return send(Pairing(machine = device.getString("name")))
             }
-            send(Pairing(machine = device.getString("name")))
         } finally {
-            if (device == null) backend.call("DELETE", "/v1/pairing")
+            backend.call("DELETE", "/v1/pairing")
         }
     }
 }

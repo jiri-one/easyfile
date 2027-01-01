@@ -2,6 +2,7 @@ package one.jiri.easyfile
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.InstallConstraintsResult
 import android.content.res.Resources
@@ -34,6 +35,8 @@ data class Offer(
     val installing: Boolean = false,
     val failure: String? = null,
 ) {
+    val action get() = if (installed == null) R.string.install else R.string.update
+
     fun versions(resources: Resources) =
         if (installed == null) version else resources.getString(R.string.versions, installed, version)
 
@@ -46,12 +49,10 @@ data class Offer(
         }
 }
 
-/** APKs that other machines have sent. */
 object Offers {
     const val INSTALL = "one.jiri.easyfile.INSTALL"
-    const val PATH = "path"
 
-    private class Attempt {
+    private class Attempt(val archive: PackageInfo?) {
         var news = false
         var waiting = false
         var installing = false
@@ -70,7 +71,6 @@ object Offers {
         change(context) {}
     }
 
-    /** Brings back what was swiped away, [path] first. */
     fun show(context: Context, path: String?) {
         change(context) {
             attempts.values.forEach { it.dismissed = false }
@@ -78,7 +78,6 @@ object Offers {
         }
     }
 
-    /** The notification stays. An offer that can never be installed ends. */
     fun dismiss(context: Context, offer: Offer) {
         mutable.update { it - offer }
         change(context) {
@@ -92,8 +91,9 @@ object Offers {
     }
 
     internal fun arrived(context: Context, files: List<String>) {
-        val apks = files.filter { it.endsWith(".apk", ignoreCase = true) }
-        if (apks.isEmpty()) return
+        // A new folder is reported without the files in it.
+        val apks = files.flatMap { File(it).walk() }
+            .filter { it.isFile && it.extension.equals("apk", ignoreCase = true) }.map { it.path }
         change(context) {
             attempts.keys.removeAll(apks)
             apks.forEach { attempt(it).news = true }
@@ -103,7 +103,7 @@ object Offers {
     }
 
     internal fun event(context: Context, intent: Intent) = change(context) {
-        val path = intent.getStringExtra(PATH)!!
+        val path = intent.identifier!!
         val unused = intent.getParcelableExtra(PackageInstaller.EXTRA_INSTALL_CONSTRAINTS_RESULT, InstallConstraintsResult::class.java)
         when (unused?.areAllConstraintsSatisfied()) {
             null -> ended(path, intent)
@@ -112,7 +112,9 @@ object Offers {
         }
     }
 
-    private fun attempt(path: String) = attempts.getOrPut(path, ::Attempt)
+    /** Android reads the whole file to check its signature, so the result is kept. */
+    private fun Context.attempt(path: String) =
+        attempts.getOrPut(path) { Attempt(packageManager.getPackageArchiveInfo(path, APK_FLAGS)) }
 
     private fun change(context: Context, block: Context.() -> Unit): Job {
         val app = context.applicationContext
@@ -123,7 +125,7 @@ object Offers {
     }
 
     private fun Context.update() {
-        val apks = paths.mapNotNull { readApk(File(it)) }
+        val apks = paths.mapNotNull { readApk(File(it), attempt(it).archive) }
         paths = apks.map { it.offer.path }
         attempts.keys.retainAll(paths)
         val offers = apks.filterNot { waits(it) }.map {
@@ -148,8 +150,9 @@ object Offers {
     }
 
     private fun Context.start(path: String, quiet: Boolean) {
-        val apk = if (path in paths) readApk(File(path)) else null
+        if (path !in paths) return
         val attempt = attempt(path)
+        val apk = readApk(File(path), attempt.archive)
         if (apk == null || apk.offer.obstacle != null || attempt.installing) return
         attempt.installing = true
         attempt.failure = null
@@ -165,7 +168,7 @@ object Offers {
 
     private fun Context.ended(path: String, intent: Intent) {
         val attempt = attempt(path)
-        val quiet = intent.getBooleanExtra(QUIET, false)
+        val quiet = intent.action == QUIET
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         attempt.installing = false
@@ -194,7 +197,6 @@ object Offers {
 
 private val Context.saved get() = getSharedPreferences("apps", Context.MODE_PRIVATE)
 
-/** Newest first. */
 private var Context.paths: List<String>
     get() = JSONArray(saved.getString("paths", "[]")).let { List(it.length(), it::getString) }
     set(value) = saved.edit {
@@ -202,7 +204,6 @@ private var Context.paths: List<String>
         putStringSet("refused", refused intersect value.toSet())
     }
 
-/** Updates that have to ask. */
 private var Context.refused: Set<String>
     get() = saved.getStringSet("refused", emptySet())!!
     set(value) = saved.edit { putStringSet("refused", value) }

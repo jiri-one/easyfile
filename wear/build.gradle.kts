@@ -99,7 +99,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.compose.ui.test.junit4)
-    testImplementation(libs.tiles.testing)
     debugImplementation(libs.compose.ui.test.manifest)
     // Only for tests, but as a test dependency its resources would be missing.
     debugImplementation(libs.tiles.renderer)

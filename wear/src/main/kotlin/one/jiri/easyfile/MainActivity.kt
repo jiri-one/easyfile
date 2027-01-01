@@ -1,6 +1,8 @@
 package one.jiri.easyfile
 
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock.elapsedRealtime
@@ -65,11 +67,19 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent) {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.component?.className == "$packageName.Open") return Access.open(this)
-        val path = intent.getStringExtra(Offers.PATH)
+        val path = intent.identifier
         Offers.show(this, path)
         if (intent.action == Offers.INSTALL && path != null) Offers.install(this, path)
     }
 }
+
+internal fun Context.openApp(path: String? = null, action: String? = null) =
+    PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).setAction(action).setIdentifier(path),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
 
 @Composable
 fun App(ambient: Boolean) {

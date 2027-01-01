@@ -22,7 +22,6 @@ compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
-tiles-testing = { module = "androidx.wear.tiles:tiles-testing", version.ref = "tiles" }
 tiles-renderer = { module = "androidx.wear.tiles:tiles-renderer", version.ref = "tiles" }
 
 [plugins]

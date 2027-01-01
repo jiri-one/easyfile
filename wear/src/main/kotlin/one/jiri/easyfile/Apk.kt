@@ -8,16 +8,15 @@ import android.content.pm.PackageManager.NameNotFoundException
 import java.io.File
 import java.io.IOException
 
+internal const val APK_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_CONFIGURATIONS
+
 internal data class Apk(val offer: Offer, val name: String = "", val ours: Boolean = false)
 
-/** Null when the file is gone or is already installed. */
-internal fun Context.readApk(file: File): Apk? {
+internal fun Context.readApk(file: File, next: PackageInfo?): Apk? {
     if (!file.isFile) return null
-    val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_CONFIGURATIONS
-    val next = packageManager.getPackageArchiveInfo(file.path, flags)
-        ?: return Apk(Offer(file.path, file.name, obstacle = Obstacle.UNREADABLE))
+    if (next == null) return Apk(Offer(file.path, file.name, obstacle = Obstacle.UNREADABLE))
     val (old, installer) = try {
-        packageManager.getPackageInfo(next.packageName, flags) to
+        packageManager.getPackageInfo(next.packageName, APK_FLAGS) to
             packageManager.getInstallSourceInfo(next.packageName).installingPackageName
     } catch (_: NameNotFoundException) {
         null to null

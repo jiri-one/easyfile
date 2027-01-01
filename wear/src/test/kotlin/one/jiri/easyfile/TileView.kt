@@ -24,7 +24,7 @@ fun tileView(context: Context, seconds: Int?, size: Int, fontScale: Float): Fram
     val scope = ProtoLayoutScope()
     val layout =
         materialScopeWithResources(context, scope, device, allowDynamicTheme = false, TileColors) {
-            tileLayout(seconds?.let { elapsedRealtime() + it * 1000 }, scope.open(context))
+            tileLayout(seconds?.let { elapsedRealtime() + it * 1000 })
         }
     return FrameLayout(context).also {
         TileRenderer(context, Runnable::run) {}

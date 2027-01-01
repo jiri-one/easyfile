@@ -7,10 +7,9 @@ import android.net.LocalSocketAddress
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
-import androidx.annotation.Keep
+import android.system.Os
 import java.io.File
 import java.io.IOException
-import java.net.NetworkInterface
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -19,32 +18,28 @@ import org.json.JSONObject
 
 internal var backend: Host = Backend
 
+internal data class Traffic(val reached: Boolean = false, val moving: Boolean = false, val file: Transfer? = null)
+
 internal interface Host {
     val io: CoroutineDispatcher
-    val moving: Boolean
-    val reached: Boolean
+    val traffic: Traffic
     fun ensure(app: Context)
-    fun call(method: String, path: String, body: JSONObject? = null): String
+    fun call(method: String, path: String): String
     fun network(link: LinkProperties?)
-    fun current(): Transfer?
+    fun open()
     fun stop(): Boolean
 }
 
-@Keep
 internal object Backend : Host {
     @JvmStatic private external fun start(options: ByteArray): ByteArray
     @JvmStatic private external fun storage(roots: ByteArray)
     @JvmStatic private external fun networks(interfaces: ByteArray)
-    @JvmStatic private external fun next(): ByteArray
-    @JvmStatic private external fun transfer(): ByteArray
+    @JvmStatic private external fun listen(): ByteArray
+    @JvmStatic private external fun traffic(): ByteArray
     @JvmStatic private external fun media(): ByteArray
     external override fun stop(): Boolean
 
     override val io = Dispatchers.IO.limitedParallelism(1)
-    @Volatile override var moving = false
-        private set
-    @Volatile override var reached = false
-        private set
     private var socket: LocalSocketAddress? = null
 
     override fun ensure(app: Context) {
@@ -54,18 +49,10 @@ internal object Backend : Host {
         if (socket != null) return storage(roots.toString().encodeToByteArray())
         System.loadLibrary("easyfile")
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
-        val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path)
-            .put("Storage", roots).put("Closed", true)
+        val options = JSONObject().put("Name", name).put("Dir", app.filesDir.path).put("Storage", roots)
         val error = start(options.toString().encodeToByteArray()).decodeToString()
         check(error.isEmpty()) { error }
         socket = LocalSocketAddress(File(app.filesDir, "backend.sock").path, LocalSocketAddress.Namespace.FILESYSTEM)
-        thread(name = "EasyFile access", isDaemon = true) {
-            while (true) {
-                val progress = JSONObject(next().decodeToString())
-                moving = progress.getBoolean("Moving")
-                reached = progress.getBoolean("Reached")
-            }
-        }
         thread(name = "EasyFile apps", isDaemon = true) {
             while (true) {
                 val paths = JSONArray(media().decodeToString())
@@ -77,27 +64,32 @@ internal object Backend : Host {
     override fun network(link: LinkProperties?) {
         val list = JSONArray()
         link?.interfaceName?.let { name ->
-            val index = runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() ?: 0
             val addresses = link.linkAddresses.mapNotNull { it.address.hostAddress?.substringBefore('%') }
-            list.put(JSONObject().put("Name", name).put("Index", index)
+            list.put(JSONObject().put("Name", name).put("Index", Os.if_nametoindex(name))
                 .put("Addresses", JSONArray(addresses)).put("Bound", true))
         }
         networks(list.toString().encodeToByteArray())
-        reached = false
     }
 
-    override fun current(): Transfer? {
-        val file = JSONObject(transfer().decodeToString())
-        val name = file.getString("Name").ifEmpty { return null }
-        return Transfer(name, file.getLong("Done"), file.getLong("Total"))
+    override fun open() {
+        val error = listen().decodeToString()
+        check(error.isEmpty()) { error }
     }
 
-    override fun call(method: String, path: String, body: JSONObject?): String {
-        val data = body?.toString().orEmpty().encodeToByteArray()
+    override val traffic: Traffic
+        get() {
+            if (socket == null) return Traffic()
+            val now = JSONObject(traffic().decodeToString())
+            val name = now.getString("Name")
+            val file = if (name.isEmpty()) null else Transfer(name, now.getLong("Done"), now.getLong("Total"))
+            return Traffic(now.getBoolean("Reached"), now.getBoolean("Moving"), file)
+        }
+
+    override fun call(method: String, path: String): String {
         val reply = LocalSocket().use {
             it.connect(socket)
             // HTTP/1.0 ends the reply by closing the socket.
-            it.outputStream.write("$method $path HTTP/1.0\r\nContent-Length: ${data.size}\r\n\r\n".encodeToByteArray() + data)
+            it.outputStream.write("$method $path HTTP/1.0\r\n\r\n".encodeToByteArray())
             it.inputStream.readBytes().decodeToString()
         }
         val text = reply.substringAfter("\r\n\r\n")

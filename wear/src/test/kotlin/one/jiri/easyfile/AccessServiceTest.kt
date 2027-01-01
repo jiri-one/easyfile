@@ -14,8 +14,6 @@ import android.os.Looper
 import android.os.SystemClock.elapsedRealtime
 import android.os.VibratorManager
 import androidx.wear.ongoing.OngoingActivity
-import androidx.wear.ongoing.Status
-import java.io.IOException
 import java.net.InetAddress
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -40,8 +38,9 @@ import org.robolectric.shadows.ShadowSystemClock
 
 internal class Watch : Host {
     override val io = Dispatchers.Main.immediate
-    override var moving = false
-    override var reached = false
+    override val traffic get() = Traffic(reached, moving, file)
+    var moving = false
+    var reached = false
     var file: Transfer? = null
     var link: LinkProperties? = null
     var listening = false
@@ -50,31 +49,30 @@ internal class Watch : Host {
     var paired: Long? = null
     var code: String? = null
     var expires = Long.MAX_VALUE
+    var onStop = {}
     private var codes = 0
 
     override fun ensure(app: Context) {
         if (broken) throw UnsatisfiedLinkError("Missing library")
     }
 
-    override fun current() = file
-
     override fun network(link: LinkProperties?) {
         this.link = link
         reached = false
     }
 
+    override fun open() {
+        check(!portTaken) { "Port in use" }
+        listening = true
+    }
+
     override fun stop(): Boolean {
         listening = false
+        onStop()
         return true
     }
 
-    override fun call(method: String, path: String, body: JSONObject?): String = when ("$method $path") {
-        "GET /v1/settings" -> """{"name":"watch","listen":false}"""
-        "PUT /v1/settings" -> {
-            if (portTaken) throw IOException("Port in use")
-            listening = body!!.getBoolean("listen")
-            body.toString()
-        }
+    override fun call(method: String, path: String): String = when ("$method $path") {
         "GET /v1/devices" -> JSONArray().apply {
             paired?.let { put(JSONObject().put("id", "a").put("name", "Desktop").put("paired", it)) }
         }.toString()
@@ -155,10 +153,12 @@ class AccessServiceTest {
         val note = service.lastForegroundNotification
         assertEquals(Notification.CATEGORY_SERVICE, note.category)
         assertTrue(note.flags and Notification.FLAG_ONGOING_EVENT != 0)
-        assertEquals(app.getString(if (end == null) R.string.closing else R.string.access_open), note.extras.getString(Notification.EXTRA_TEXT))
+        val word = app.getString(if (end == null) R.string.closing else R.string.access_open)
+        assertEquals(word, note.extras.getString(Notification.EXTRA_TEXT))
         val ongoing = checkNotNull(OngoingActivity.recoverOngoingActivity(app))
         assertEquals(MainActivity::class.java.name, shadowOf(ongoing.touchIntent).savedIntent.component!!.className)
-        assertEquals(end, (ongoing.status!!.getPart("time") as Status.TimerPart?)?.timeZeroMillis)
+        val text = ongoing.status!!.getText(app, (end ?: 0) - 65_000).toString()
+        assertEquals(if (end == null) word else "01:05 $word", text)
     }
 
     @Test
@@ -266,6 +266,24 @@ class AccessServiceTest {
         advance(599_999)
         assertTrue(watch.listening)
         advance(1)
+        closed()
+    }
+
+    @Test
+    fun openingWhileItClosesStartsAgain() {
+        open()
+        connect()
+        watch.onStop = {
+            watch.onStop = {}
+            Access.open(app)
+        }
+        Access.close()
+        main.idle()
+        assertTrue(watch.listening)
+        assertEquals(Wifi.STARTING, state.wifi)
+        assertNull(state.address)
+        connect()
+        advance(600_000)
         closed()
     }
 
