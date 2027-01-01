@@ -99,7 +99,7 @@ func TestLostQuestionIsRepeated(t *testing.T) {
 	}
 	go func() {
 		c.ReadFromUDP(make([]byte, 1500))
-		id.answer(t.Context(), c, 13279)
+		id.answer(t.Context(), c, 0, 13279)
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -109,13 +109,38 @@ func TestLostQuestionIsRepeated(t *testing.T) {
 	}
 }
 
+func TestAnswerLeavesThroughTheNetworkOfTheQuestion(t *testing.T) {
+	id := load(t, t.TempDir())
+	if _, _, err := id.Accept(Join{Name: "pc", Machine: otherKey(t), Code: id.Begin(nil).Code}); err != nil {
+		t.Fatal(err)
+	}
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const missing = 1 << 30
+	for iface, want := range map[int]string{lo.Index: "127.0.0.1:13279", missing: ""} {
+		c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go id.answer(t.Context(), c, iface, 13279)
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		r := route{network: "udp4", group: c.LocalAddr().(*net.UDPAddr)}
+		if got := r.lookup(ctx, id.Key()); got != want {
+			t.Errorf("through network %d: %q, not %q", iface, got, want)
+		}
+		cancel()
+	}
+}
+
 func TestUnicastDiscovery(t *testing.T) {
 	id := load(t, t.TempDir())
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	go id.answer(t.Context(), c, 13279)
+	go id.answer(t.Context(), c, 0, 13279)
 	r := route{network: "udp4", group: c.LocalAddr().(*net.UDPAddr)}
 	lookup := func(key string) string {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)

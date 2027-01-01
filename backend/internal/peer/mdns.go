@@ -11,6 +11,8 @@ import (
 	"time"
 
 	dns "golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 const unicast = dns.ClassINET | 1<<15
@@ -79,7 +81,7 @@ func (id *Identity) Respond(ctx context.Context, addr net.Addr) {
 			if err == nil {
 				listening, stop := context.WithCancel(ctx)
 				open[key] = stop
-				go id.answer(listening, c, uint16(tcp.Port))
+				go id.answer(listening, c, key.index, uint16(tcp.Port))
 			}
 		}
 		for key, stop := range gone {
@@ -96,7 +98,7 @@ func (id *Identity) Respond(ctx context.Context, addr net.Addr) {
 	}
 }
 
-func (id *Identity) answer(ctx context.Context, c *net.UDPConn, port uint16) {
+func (id *Identity) answer(ctx context.Context, c *net.UDPConn, iface int, port uint16) {
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	defer c.Close()
@@ -135,8 +137,17 @@ func (id *Identity) answer(ctx context.Context, c *net.UDPConn, port uint16) {
 			}},
 		}
 		if reply, err := m.Pack(); err == nil {
-			c.WriteToUDP(reply, source)
+			send(c, iface, reply, source)
 		}
+	}
+}
+
+// A watch beside its phone prefers Bluetooth, and an answer sent there comes from the address of the phone.
+func send(c *net.UDPConn, iface int, message []byte, to *net.UDPAddr) {
+	if to.IP.To4() != nil {
+		ipv4.NewPacketConn(c).WriteTo(message, &ipv4.ControlMessage{IfIndex: iface}, to)
+	} else {
+		ipv6.NewPacketConn(c).WriteTo(message, &ipv6.ControlMessage{IfIndex: iface}, to)
 	}
 }
 
