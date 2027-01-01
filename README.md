@@ -2,7 +2,7 @@
 
 **English** · [Čeština](README.cs.md)
 
-EasyFile is a two-panel file manager for Linux and Android, in English and Czech. It is made for the keyboard and for e-ink displays. A small backend runs on every machine, so files are copied where they lie.
+EasyFile is a two-panel file manager for Linux and Android, in English and Czech. It is made for the keyboard and for e-ink displays, and it turns black with the system's dark mode. A small backend runs on every machine, so files are copied where they lie.
 
 ![EasyFile with a folder of the computer on the left and a folder of a NAS on the right](docs/window.png)
 

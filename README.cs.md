@@ -2,7 +2,7 @@
 
 [English](README.md) · **Čeština**
 
-EasyFile je dvoupanelový správce souborů pro Linux a Android, česky a anglicky. Je dělaný pro klávesnici a e-inkové displeje. Na každém zařízení běží malý backend, takže se soubory kopírují tam, kde leží.
+EasyFile je dvoupanelový správce souborů pro Linux a Android, česky a anglicky. Je dělaný pro klávesnici a e-inkové displeje a v tmavém režimu systému se obrátí do černé. Na každém zařízení běží malý backend, takže se soubory kopírují tam, kde leží.
 
 ![EasyFile se složkou počítače vlevo a složkou NASu vpravo](docs/window.png)
 
